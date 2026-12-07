@@ -104,5 +104,9 @@ verified artifact, so this session audited it instead of redoing it:
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md` →
   `docs/sessions/S2-assembler-cli.md` → `Cpu/README.md` (semantics notes before writing `vrun`).
+- **S2 brief erratum (do not follow the brief here):** `docs/sessions/S2-assembler-cli.md` "Read
+  first" item 2 says "`li` via ADDI"; the frozen contract is **`li`/`la` expand via `LUI`+`ORI`**
+  (`docs/specs/ISA.md` §9 pseudo table, ADR-0002, `state/session-state.json` decision "supersedes
+  the earlier LUI+ADDI note"). Implement and test the `LUI`+`ORI` expansion.
 - Do not: change `docs/specs/*` without an ADR, add opcodes/CSRs, pull S3+ work forward, or put host
   I/O inside `vcpu`. S2 owns `vasm`/`vrun`/`vdev`; the core stays a library.
