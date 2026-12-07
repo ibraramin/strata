@@ -2,8 +2,8 @@
   "project": "vl-stack",
   "goal": "Self-built computing stack — custom 32-bit RISC CPU, custom GPU with shader VM, own systems language, OS + drivers + apps in that language — packaged as a browser-viewable showcase proving low-level depth.",
   "north_star_ref": "docs/NORTH-STAR.md",
-  "current_phase": "S0 complete — contract v1 panel-revised; 11 build sessions + S9 buffer written. Next: S1 vCPU core.",
-  "active_session": "none — start S1 in a fresh session",
+  "current_phase": "S1 complete — vcpu core implemented (163 vectors, gate 4/4, panel APPROVED); next: S2 assembler + CLI.",
+  "active_session": "none — start S2 in a fresh session",
   "decisions": [
     "S0: host toolchain Rust stable 1.92 / edition 2024, cargo workspace",
     "S0: fully custom 32-bit fixed-width RISC ISA, machine-mode only, no FPU/paging/U-mode",
@@ -20,20 +20,32 @@
     "S0 panel: spark v1 straight-line arithmetic only; PACK 16.16->8-bit internally; sizeof/alignof are grammar forms",
     "S0 panel: session slate split (S4a/b, S6a/b, S7a/b); all DoD gates made constructible and evidence-backed",
     "S0: supersedes the earlier LUI+ADDI note — li/la expands via LUI+ORI (verified at e0eabe8); spark math uses 64-bit intermediates with 32-bit store; plasma u0 = tick << 8",
-    "S0: founder approved docs/NORTH-STAR.md on 2026-12-08; target set to 4 weeks at 3 sessions/week (11 build + 1 buffer)"
+    "S0: founder approved docs/NORTH-STAR.md on 2026-12-08; target set to 4 weeks at 3 sessions/week (11 build + 1 buffer)",
+    "S1: Cpu/ = package vcpu, no_std+alloc, forbid(unsafe_code), zero deps; RAM 4 MiB at 0 per MEMORY-MAP §1; every other region is a Device registered with Bus::map",
+    "S1: Device methods take absolute addresses with LE 16/32-bit defaults; clone_device/as_any/as_any_mut are the boilerplate; Memory is the runner-injected RAM view (not stored by the bus)",
+    "S1: Machine API — step/run_until/gpr,set_gpr,gprs/pc,set_pc/instr_count/state/bus,csr/set_csr/set_irq_line/wake_condition; Machine: Clone is a deep snapshot (RAM + every device)",
+    "S1: run_until budgets machine steps (fetch attempt, faulted fetch, IRQ entry, WFI-wake retire) so a fetch-fault trap loop terminates; RunReport.executed stays fetch-only (R2 panel fix)",
+    "S1: eight spec interpretations pinned in Cpu/README.md v1 semantics notes (HALT fields ignored, taken-only control-transfer alignment check, mtvec==0 records CSRs then stops, derived mip, alignment before access faults, region-crossing = access fault, instr_count = fetched words, WFI wake independent of mstatus.MIE)",
+    "S1 panel: R1/Q1/Q2 APPROVED, R2 CHANGES_REQUESTED (run_until liveness) fixed and re-reviewed APPROVED; fresh confirmation lane APPROVED; 14 vectors added for coverage gaps",
+    "S1: clippy 0.1.92 available on host; DoD gate extended to 4 commands including `cargo clippy -p vcpu --all-targets -- -D warnings`"
   ],
   "open_risks": [
     "S4b (aggregates) and S6b/S7a (syscalls/FS/driver) remain the critical path; cuts ordered in ROADMAP.md",
     "Plasma/spark demo lands late (S7b) — cut list #2 keeps the S5 spark proof if it slips",
     "WASM parity risk at S8 — mitigated by crate-boundary rule from S1 and raw C ABI (no bindgen)",
     "Cross-session drift — mitigated by frozen contracts + ADR rule + handoff signposts",
-    "Determinism bugs in GPU/timer — mitigated by CPU-instruction tick model and PNG/transcript goldens"
+    "Determinism bugs in GPU/timer — mitigated by CPU-instruction tick model and PNG/transcript goldens",
+    "S1 wasm parity unverified — crate is core+alloc only with no host I/O, but no wasm32 build was made; S8 owns the check",
+    "S1: Memory trait not yet wired into a device — S5 vgpu takes &mut dyn Memory in process_pending; vrun must not hold it across a step",
+    "S1: suite is unit-level — every opcode and required edge case is covered, but S2's .s conformance corpus is the first cross-tool test",
+    "S1: fetch-fault regression test detects the old defect by timing out — CI needs a per-test timeout",
+    "S1: TestDevice::new base duplicates Bus::map base; a mismatch silently reads zeros (documented)"
   ],
   "blocked_by": [],
   "next_actions": [
-    "Founder reviews/edits docs/NORTH-STAR.md (founder-owned file)",
-    "Start a fresh session with the S1 kickoff prompt from docs/sessions/S1-vcpu-core.md",
-    "After S1: gate → 4-lane panel → state/handoff/CHANGELOG → commit → /new"
+    "Start a fresh session with the S2 kickoff prompt from docs/sessions/S2-assembler-cli.md",
+    "S2: read Cpu/README.md v1 semantics notes first; vasm round-trip + vrun hello transcript + .s conformance corpus",
+    "After S2: gate → 4-lane panel → state/handoff/CHANGELOG → commit → /new"
   ],
   "artifacts": [
     "docs/NORTH-STAR.md",
@@ -59,8 +71,21 @@
     "docs/sessions/S9-buffer.md",
     "docs/activeContext.md",
     "state/handoff/latest.md",
-    "scripts/gates/task-gate.sh"
+    "scripts/gates/task-gate.sh",
+    "Cpu/Cargo.toml",
+    "Cpu/src/lib.rs",
+    "Cpu/src/bus.rs",
+    "Cpu/src/csr.rs",
+    "Cpu/src/machine.rs",
+    "Cpu/tests/common/mod.rs",
+    "Cpu/tests/alu.rs",
+    "Cpu/tests/control.rs",
+    "Cpu/tests/memory.rs",
+    "Cpu/tests/system.rs",
+    "Cpu/tests/bus.rs",
+    "Cpu/README.md",
+    "Cargo.lock"
   ],
   "last_updated": "2026-12-08",
-  "sessions_since_alignment_audit": 0
+  "sessions_since_alignment_audit": 1
 }

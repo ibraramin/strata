@@ -5,6 +5,33 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — S1 vCPU core (`vcpu`, 2026-12-08)
+
+- `Cpu/` crate (package `vcpu`, workspace member): `no_std` + `alloc`, no `unsafe`, no
+  dependencies — a deterministic machine core for frozen ISA v1, host-I/O-free.
+- Decoder/executor for every format (R/I/U/S/B/J) and every opcode: ALU incl. `MUL`/`DIV`/`REM`
+  edge cases, LUI/AUIPC, JAL/JALR, six branches, loads/stores, ECALL/EBREAK/MRET/WFI/HALT, CSR ops.
+- Trap engine: `mtvec` direct vectoring with low-bit masking, mepc/mcause/mtval/mstatus sequencing,
+  causes 1–7/11, cause 2 for taken misaligned control transfers, cause 1 fetch faults, `mtvec==0`
+  unhandled stop.
+- Interrupts: sampling between instructions (`mstatus.MIE & mie & mip`), lowest-line priority,
+  runner-injected lines OR-ed with device levels; WFI suspend/wake/deadlock state; HALT status `a0`.
+- Bus: 4 MiB RAM at 0, `Device` regions with map validation, typed device access, `Memory` trait,
+  little-endian 8/16/32-bit accesses, access faults; `TestDevice` write recorder + IRQ lines.
+- Public API: `Machine::{step, run_until, gpr/set_gpr/gprs, pc/set_pc, instr_count, state, bus,
+  csr/set_csr, set_irq_line, wake_condition}`, deep `Clone` snapshots; `State`, `StepResult`,
+  `RunStop`, `RunReport`.
+- 163 conformance vectors (alu 41, control 23, memory 23, system 56, bus 20) + 1 doctest;
+  `Cpu/README.md` documents the API, the nine pinned interpretations and the commands.
+- `Cargo.lock` for the workspace (only `vcpu`).
+
+### Fixed — S1 panel (2026-12-08)
+
+- `run_until` could spin forever when a guest traps into an `mtvec` outside RAM (fetch fault →
+  same `mtvec`, no instruction fetched): the budget now counts machine steps (fetch attempt,
+  faulted fetch, interrupt entry, WFI-wake retire), while `RunReport::executed` stays fetch-only.
+  Found by the R2 lane, fixed, regression-tested and re-reviewed APPROVED.
+
 ### Changed — S0 revision (2026-12-08)
 
 - Contract v1 revised after the 4-lane S0 panel (ADR-0002): `li/la` expand via `LUI`+`ORI`;

@@ -2,43 +2,46 @@
 
 ## Current
 
-- **S0 complete (planning + contract revision).** Contracts frozen v1 after a 4-lane panel
-  (ADR-0002), 11 build session briefs + S9 buffer written, workspace scaffold, state skeleton,
-  gate script, two commits.
-- **Next:** S1 — vCPU core. Open a fresh session and paste the S1 kickoff prompt from
-  `docs/sessions/S1-vcpu-core.md`.
+- **S1 complete — vCPU core.** `Cpu/` (package `vcpu`) implements ISA v1: 32 GPRs, every opcode,
+  traps/CSRs/IRQs, WFI/HALT, and a bus with 4 MiB RAM + `Device` regions + `TestDevice`. `no_std`,
+  no `unsafe`, zero deps, deep `Clone` snapshots. 163 conformance vectors + 1 doctest; DoD gate
+  4/4; 4-lane panel + fresh confirmation all APPROVED.
+- **Next:** S2 — assembler + CLI (`vasm`, `vrun`, `vdev`). Fresh session, paste the kickoff from
+  `docs/sessions/S2-assembler-cli.md`.
 
 ## Recent decisions
 
-- Rust workspace, custom 32-bit RISC ISA, machine-mode only (ADR-0001).
-- GPU = MMIO framebuffer + 32-byte command ring + spark shader VM, synchronous submit.
-- V-lang: strict C-like, 32-bit ints only; freestanding runtime; spark target for shaders.
-- V-OS: single address space, 8 app slots of 64 KiB, RR preemption, VBFS flat read-only FS.
-- Showcase: wasm32 raw-C-ABI module + plain static page (no bindgen, no CDN).
-- S0 panel fixes (ADR-0002): trap stack split, LUI+ORI `li`, syscalls 16–19, `/name` paths,
-  single `_start`, staged OS init, straight-line spark (64-bit intermediates), session splits
-  (S4a/b, S6a/b, S7a/b).
+- (S0) Rust workspace; custom 32-bit RISC ISA, machine mode only (ADR-0001).
+- (S0) GPU MMIO + 32-byte ring + spark; V-lang strict C-like; V-OS single space, 8 slots, VBFS.
+- (S1) `vcpu` = `no_std` + `alloc`, no unsafe, zero deps; devices are bus regions over 4 MiB RAM.
+- (S1) `Device` absolute addresses + LE 16/32-bit defaults; `Memory` is the runner-injected RAM view.
+- (S1) `Machine: Clone` is a deep snapshot (RAM + every device); no Rc/RefCell.
+- (S1) `run_until` budgets machine steps so a fetch-fault trap loop terminates (`executed` stays
+  fetch-only) — R2 panel fix, re-reviewed APPROVED.
+- (S1) Nine spec interpretations pinned in `Cpu/README.md` §"v1 semantics notes" (HALT fields,
+  taken-only control-transfer alignment check, `mtvec==0` records CSRs then stops, derived `mip`,
+  alignment before access faults, region-crossing = access fault, `instr_count` = fetched words,
+  WFI wake independent of `mstatus.MIE`, step budget).
 
 ## In progress
 
-- Nothing yet. S1 has not started.
+- Nothing. S1 is closed; S2 has not started.
 
 ## Next up (in order)
 
-1. Founder review of `docs/NORTH-STAR.md` (founder-owned; draft v0).
-2. S1 vCPU core → `cargo test -p vcpu` (≥60 vectors).
-3. S2 assembler/CLI → hello transcript + `vrun test`.
-4. S3 frontend → S4a backend core → S4b aggregates/exec → S5 GPU/spark.
-5. S6a kernel core → S6b syscalls/shell → S7a disk/FS/GPU driver → S7b apps.
-6. S8 wasm exhibit → S9 buffer/hardening.
+1. S2 assembler + CLI → `vasm` round-trip, `vrun` hello transcript, `.s` conformance corpus.
+2. S3 frontend → S4a backend core → S4b aggregates/exec → S5 GPU/spark.
+3. S6a kernel core → S6b syscalls/shell → S7a disk/FS/GPU driver → S7b apps.
+4. S8 wasm exhibit → S9 buffer/hardening.
 
 ## Blockers
 
-- None. `docs/NORTH-STAR.md` approved by the founder on 2026-12-08; S1 may proceed.
+- None.
 
 ## Guardrails
 
 - Frozen contracts in `docs/specs/`; changes need an ADR + version bump.
 - One session = one brief; cuts only from the ROADMAP ordered list; stop at ~2× a brief.
 - Every session ends with gate → 4-lane panel → handoff/state/CHANGELOG → commit → fresh session.
+- `vcpu` is host-I/O-free and deterministic: S2 extends the bus/runner, it never forks the core.
 - Visual sessions require an inspected screenshot + vision verdict + sha256 in the handoff.
