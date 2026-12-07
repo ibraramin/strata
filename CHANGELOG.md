@@ -21,9 +21,26 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 - Public API: `Machine::{step, run_until, gpr/set_gpr/gprs, pc/set_pc, instr_count, state, bus,
   csr/set_csr, set_irq_line, wake_condition}`, deep `Clone` snapshots; `State`, `StepResult`,
   `RunStop`, `RunReport`.
-- 163 conformance vectors (alu 41, control 23, memory 23, system 56, bus 20) + 1 doctest;
+- 168 conformance vectors (alu 42, control 23, memory 23, system 59, bus 21) + 1 doctest;
   `Cpu/README.md` documents the API, the nine pinned interpretations and the commands.
 - `Cargo.lock` for the workspace (only `vcpu`).
+
+### Audited — S1 verification pass (2026-12-08)
+
+- Re-verified the S1 brief against ground truth in a fresh session instead of re-implementing it:
+  `Cpu/src/*` is byte-identical to `3366e43` (`git diff -- Cpu/src` empty), the DoD gate passes 4/4,
+  and the suite is 168 vectors + 1 doctest.
+- Added five conformance vectors for clauses the panel found untested: `CSRRC` with `rs1 = r0`,
+  the `CSRRSI` set path (`uimm4 != 0`), `CSRRCI` with `uimm4 = 0`, the U-format reserved bit 20 on
+  `AUIPC` (previously covered only through `LUI`), and a device mapped exactly at `ram_size()` —
+  the RAM→VRAM adjacency `MEMORY-MAP.md` §1 depends on.
+- Mutation-checked the adjacency vector: `base < ram.size()` → `<=` panics at
+  `Cpu/tests/bus.rs:48` (the `map(..).unwrap()`); the mutation was reverted and the tree verified
+  clean.
+- Documented the honest limit of the two CSR no-write vectors: v1 CSR writes are value-idempotent
+  (`old & !0 == old`), so they pin `rd = old` rather than the suppressed write itself.
+- Panel: R1/R2/Q1/Q2 APPROVED, R1 and R2 re-reviewed APPROVED on the new vectors; one fresh
+  confirmation lane returned CHANGES_REQUESTED on EOL count drift (docs said 163), fixed here.
 
 ### Fixed — S1 panel (2026-12-08)
 

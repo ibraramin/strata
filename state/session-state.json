@@ -2,7 +2,7 @@
   "project": "vl-stack",
   "goal": "Self-built computing stack — custom 32-bit RISC CPU, custom GPU with shader VM, own systems language, OS + drivers + apps in that language — packaged as a browser-viewable showcase proving low-level depth.",
   "north_star_ref": "docs/NORTH-STAR.md",
-  "current_phase": "S1 complete — vcpu core implemented (163 vectors, gate 4/4, panel APPROVED); next: S2 assembler + CLI.",
+  "current_phase": "S1 complete + audited — vcpu core (168 vectors, gate 4/4, 4-lane panel APPROVED, core unchanged); next: S2 assembler + CLI.",
   "active_session": "none — start S2 in a fresh session",
   "decisions": [
     "S0: host toolchain Rust stable 1.92 / edition 2024, cargo workspace",
@@ -27,7 +27,12 @@
     "S1: run_until budgets machine steps (fetch attempt, faulted fetch, IRQ entry, WFI-wake retire) so a fetch-fault trap loop terminates; RunReport.executed stays fetch-only (R2 panel fix)",
     "S1: eight spec interpretations pinned in Cpu/README.md v1 semantics notes (HALT fields ignored, taken-only control-transfer alignment check, mtvec==0 records CSRs then stops, derived mip, alignment before access faults, region-crossing = access fault, instr_count = fetched words, WFI wake independent of mstatus.MIE)",
     "S1 panel: R1/Q1/Q2 APPROVED, R2 CHANGES_REQUESTED (run_until liveness) fixed and re-reviewed APPROVED; fresh confirmation lane APPROVED; 14 vectors added for coverage gaps",
-    "S1: clippy 0.1.92 available on host; DoD gate extended to 4 commands including `cargo clippy -p vcpu --all-targets -- -D warnings`"
+    "S1: clippy 0.1.92 available on host; DoD gate extended to 4 commands including `cargo clippy -p vcpu --all-targets -- -D warnings`",
+    "S1 audit: the brief was already implemented at 3366e43; this session verified instead of re-implementing — `git diff -- Cpu/src` is empty and every change is tests + the README count",
+    "S1 audit: five coverage vectors added from panel-cited spec clauses → 168 vectors + 1 doctest (alu 42, bus 21, control 23, memory 23, system 59); commit 1fbd0ce",
+    "S1 audit: the CSRRC/rs1=r0 and CSRRCI/uimm=0 vectors pin `rd = old`, not the suppressed write — v1 CSRs are value-idempotent (`old & !0 == old`), so that branch is mutation-blind; stated in the test comments",
+    "S1 audit: the bus adjacency vector writes a marker through `ram_mut()` and reads it via the bus so 'last RAM word' cannot be satisfied by a zero-filled device; mutation `base < ram.size()` → `<=` panics at Cpu/tests/bus.rs:48 (the map unwrap)",
+    "S1 audit panel: R1/R2/Q1/Q2 APPROVED (R1 and R2 each re-reviewed APPROVED on the new vectors); a fresh lane CHANGES_REQUESTED only on EOL count drift (163 vs 168), fixed in the closing commit set"
   ],
   "open_risks": [
     "S4b (aggregates) and S6b/S7a (syscalls/FS/driver) remain the critical path; cuts ordered in ROADMAP.md",
@@ -39,7 +44,9 @@
     "S1: Memory trait not yet wired into a device — S5 vgpu takes &mut dyn Memory in process_pending; vrun must not hold it across a step",
     "S1: suite is unit-level — every opcode and required edge case is covered, but S2's .s conformance corpus is the first cross-tool test",
     "S1: fetch-fault regression test detects the old defect by timing out — CI needs a per-test timeout",
-    "S1: TestDevice::new base duplicates Bus::map base; a mismatch silently reads zeros (documented)"
+    "S1: TestDevice::new base duplicates Bus::map base; a mismatch silently reads zeros (documented)",
+    "S1 audit: the two CSR no-write vectors cannot detect a mutation of the no-write branch (v1 CSRs are value-idempotent); they guard `rd = old` only",
+    "S1 audit: fresh-run evidence must set `Cpu/README.md` and the EOL artifacts from the same test run — the 5-vector delta drifted 163→168 in README before handoff/state/CHANGELOG"
   ],
   "blocked_by": [],
   "next_actions": [
@@ -87,5 +94,5 @@
     "Cargo.lock"
   ],
   "last_updated": "2026-12-08",
-  "sessions_since_alignment_audit": 1
+  "sessions_since_alignment_audit": 2
 }

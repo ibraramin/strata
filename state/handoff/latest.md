@@ -1,65 +1,67 @@
-# Handoff — S1 — vCPU core (`vcpu`), 163 conformance vectors
+# Handoff — S1 — vCPU core (`vcpu`), 168 conformance vectors
 
 ## Objective (what this session was asked to deliver)
 
-Implement the frozen ISA (`docs/specs/ISA.md` v1) as a deterministic, testable machine core:
-registers, decoder/executor, trap engine, IRQ lines, and a bus with RAM plus a test device. No
-assembler, no CLI (that is S2). Contracts: `ISA.md` and `MEMORY-MAP.md` §1–2.
+Implement the frozen ISA (`docs/specs/ISA.md` v1) as a deterministic, testable machine core —
+registers, decoder/executor, trap engine, IRQ lines, a bus with RAM plus a test device. No assembler,
+no CLI (that is S2). Contracts: `ISA.md` and `MEMORY-MAP.md` §1–2.
 
 ## Phase / status
 
-- Phase: S1 — **GREEN**. DoD gate 4/4; 163 vectors + 1 doctest; clippy clean.
-- Commit: `3366e43` `S1: vCPU core + conformance vectors`; this handoff is the closing state commit.
-- Contracts touched: **none** — `docs/specs/ISA.md` and `MEMORY-MAP.md` v1 are unchanged; no ADR
-  needed. Eight underspecified corners were resolved in `Cpu/README.md` (see decisions).
+- Phase: S1 — **GREEN** (re-verified from ground truth in a fresh audit session; no core change).
+- Commits: `3366e43` `S1: vCPU core + conformance vectors` (original implementation);
+  `1fbd0ce` `S1: audit follow-up — 5 conformance vectors (168 total)` (this session);
+  this file is the closing state commit.
+- Contracts touched: **none** — `docs/specs/ISA.md` and `MEMORY-MAP.md` v1 unchanged; no ADR needed.
+
+## What this session actually did
+
+The brief was already implemented and committed at `3366e43`. Re-implementing would have destroyed a
+verified artifact, so this session audited it instead of redoing it:
+
+1. Read `AGENTS.md`, `state/session-state.json`, `state/handoff/latest.md`, `docs/activeContext.md`,
+   `docs/specs/ISA.md` (all), `docs/specs/MEMORY-MAP.md` §1–2, and the full `Cpu/` tree.
+2. Independently ran the DoD gate and traced the implementation against the ISA.
+3. Dispatched the 4-lane panel required by the brief: R1 (ISA semantics), R2 (bus/traps/determinism),
+   Q1 (scope), Q2 (DoD/evidence). All four returned APPROVED; no blocking code finding.
+4. Closed the coverage gaps the panel cited with **five test-only vectors** (no `Cpu/src` change):
+   `CSRRC rs1=r0`, `CSRRSI` set path, `CSRRCI uimm=0`, `AUIPC` reserved bit 20, and a device mapped
+   exactly at `ram_size()` (the RAM→VRAM adjacency the frozen map depends on).
+5. Mutation-checked the new bus vector: changing `base < self.ram.size()` to `<=` makes
+   `Cpu/tests/bus.rs:48` panic (the `map(..).unwrap()`); the tree was restored and
+   `git diff -- Cpu/src` is empty.
+6. A fresh confirmation lane returned CHANGES_REQUESTED **only** on EOL artifact count drift
+   (docs still said 163). That drift is fixed in this commit set; the lane's other two items
+   (gate result, empty `Cpu/src` diff) were closed by direct shell evidence below.
 
 ## Decisions made (append-only; also mirrored into state/session-state.json)
 
-- `Cpu/` = package `vcpu`: `#![no_std]` + `alloc`, `#![forbid(unsafe_code)]`, zero dependencies.
-  RAM is the frozen 4 MiB at address 0; every other region is a `Device` registered with
-  `Bus::map`. The crate is host-I/O-free and deterministic (all state changes in `Machine::step`).
-- Public surface: `Machine` (`step`, `run_until`, `gpr/set_gpr/gprs`, `pc/set_pc`,
-  `instr_count`, `state`, `bus/bus_mut`, `csr/set_csr`, `set_irq_line`, `wake_condition`),
-  `State`, `StepResult`, `RunStop`, `RunReport`; `Bus`, `Device`, `Memory`, `Ram`, `TestDevice`,
-  `MapError`, `BusError`, `WriteRecord`; `csr::*` addresses, masks and cause codes.
-  `Machine: Clone` is a **deep** snapshot (manual `Region::clone` → `clone_device`; no
-  `Rc`/`RefCell`/statics).
-- `Device` methods take **absolute** addresses; `read16/32` and `write16/32` default to
-  little-endian byte composition; `clone_device`/`as_any`/`as_any_mut` are the boilerplate.
-  `Memory` is the runner-injected RAM view for RAM-consuming devices (S5 `vgpu` SPRITE), not a
-  reference stored by the bus.
-- **Nine spec interpretations pinned** in `Cpu/README.md` §"v1 semantics notes", each covered by
-  tests: HALT operand fields ignored (the "unused fields must be 0" rule is stated only for
-  ECALL/MRET/EBREAK/WFI); control-transfer alignment checked only for transfers that are taken;
-  `mtvec == 0` stops after recording mepc/mcause/mtval (also for interrupts); `mip` is derived from
-  device levels OR runner-injected lines; alignment faults precede access faults; an access must be
-  fully covered by RAM or one region (crossing = access fault); `instr_count` counts fetched words
-  only; WFI wake is independent of `mstatus.MIE` and a pending enabled interrupt preempts the WFI;
-  `run_until` budgets machine steps.
-- **`run_until` liveness fix** (R2 panel, round 1): a guest can trap into an `mtvec` outside RAM,
-  producing fetch fault → same `mtvec` forever with no instruction fetched. The budget now consumes
-  one unit per machine step (fetch attempt, faulted fetch, interrupt entry, WFI-wake retire), while
-  `RunReport::executed` stays fetch-only. Regression vector
-  `system::run_until_is_bounded_when_fetch_faults_repeat`; re-reviewed APPROVED.
-- Coverage was broadened after the panel: interrupt with `mtvec == 0`, unused-field vectors for
-  MRET/EBREAK/WFI, `REMU` by zero, `LHU` misaligned, `SB`/`SH` access faults, `BNE`/`BLTU`/`BGEU`
-  not-taken, `wake_condition()` true/false, `instr_count` across a trapping instruction.
+- **Audit, don't redo.** `Cpu/src/*` is byte-identical to `3366e43` (`git diff -- Cpu/src` empty).
+  All session changes are tests plus the README count.
+- **Five coverage vectors added** (163 → 168; alu 41→42, system 56→59, bus 20→21), each derived from
+  a spec clause the panel named: ISA §7 no-write rules, ISA §3 U-format bit 20, MEMORY-MAP §1
+  adjacency at `0x0040_0000`.
+- **The two CSR no-write vectors pin `rd = old`, not the suppressed write.** In v1 every CSR write is
+  value-idempotent (`old & !0 == old`), so the skip branch is architecturally unobservable; the test
+  comments say so instead of over-claiming. They still fail if a skip path drops the `rd` read.
+- **The bus adjacency vector is discriminating.** It writes `0xDEAD_BEEF` through `ram_mut()` and
+  reads it back through the bus, so "last RAM word" cannot be satisfied by a zero-filled device.
+- **Panel outcome:** R1/R2/Q1/Q2 APPROVED; one fresh-lane CHANGES_REQUESTED on docs drift only,
+  fixed here. Zero unresolved blocking findings on code.
 
 ## Open risks / known debt
 
-- **Wasm parity unverified** — the crate is `core` + `alloc` only and has no pointer-width
-  assumptions, but no `wasm32-unknown-unknown` build was made. S8 owns that check; nothing here
-  blocks it.
-- **`Memory` not yet wired into a device** — S5 `vgpu` receives `&mut dyn Memory` from the runner
-  (`process_pending`); S2's `vrun` must pass `bus.ram_mut()` without holding it across a step.
-- **Suite is unit-level** — every opcode and the required edge cases are covered, but the first
-  cross-tool test is S2's `.s` conformance corpus.
-- **Hang-based regression signal** — the fetch-fault test detects the old defect by timing out, so
-  CI should run `cargo test` with a per-test timeout; `cargo test` has none built in.
-- **`TestDevice::new` base duplicates `Bus::map` base** — documented; a mismatch silently reads
-  zeros. Test helpers should share one base constant.
-- **S2 must not fork the core** — `vrun` extends the bus with devices (UART/timer) and uses
-  `run_until`; changing vcpu semantics or the budget contract needs a new brief/ADR.
+- **Wasm parity unverified** — `core` + `alloc` only, no host I/O, but no `wasm32-unknown-unknown`
+  build was made. S8 owns the check.
+- **`Memory` not yet wired into a device** — S5 `vgpu` takes `&mut dyn Memory`; S2's `vrun` must not
+  hold `bus.ram_mut()` across a step.
+- **Suite is unit-level** — S2's `.s` conformance corpus is the first cross-tool test.
+- **Hang-based regression signal** — `run_until_is_bounded_when_fetch_faults_repeat` detects the old
+  defect by terminating; CI should run `cargo test` with a per-test timeout.
+- **`TestDevice::new` base/len duplicates `Bus::map`** — a mismatch silently reads zeros/drops
+  writes (documented); the new adjacency vector uses matching `(base, len)`.
+- **CSR no-write branch is mutation-blind** — see decision above; not fixable without a
+  side-effecting CSR, which v1 does not have.
 
 ## Blockers
 
@@ -69,9 +71,9 @@ assembler, no CLI (that is S2). Contracts: `ISA.md` and `MEMORY-MAP.md` §1–2.
 
 1. Start a **fresh** session and paste the S2 kickoff prompt from `docs/sessions/S2-assembler-cli.md`
    (`vasm` + `vrun`, UART/timer devices, hello transcript, conformance corpus).
-2. S2 must read `Cpu/README.md` §"v1 semantics notes" first; `run_until` is the runner loop and its
-   budget counts machine steps, not only fetches.
-3. Keep `vcpu` host-I/O-free: devices live in `vdev`/`vrun`, not in the core.
+2. S2 must read `Cpu/README.md` §"v1 semantics notes" first; `run_until` budgets machine steps, not
+   only fetches, and `executed` counts fetches only.
+3. Keep `vcpu` host-I/O-free: devices live in `vdev`/`vrun`, never in the core.
 
 ## Uncommitted files
 
@@ -81,23 +83,26 @@ assembler, no CLI (that is S2). Contracts: `ISA.md` and `MEMORY-MAP.md` §1–2.
 
 | Claim | Command | Observed |
 |---|---|---|
-| Full conformance suite green | `cargo test -p vcpu` | 163 vectors passed (alu 41, control 23, memory 23, system 56, bus 20) + 1 doctest; 0 failed |
-| Workspace builds | `cargo build --workspace` | `Finished` dev profile, 0 warnings |
-| Test count ≥ 60 | `cargo test -p vcpu -- --list \| grep -c ': test'` | 164 listed (163 vectors + 1 doctest) |
-| Clippy clean (clippy available on host) | `cargo clippy -p vcpu --all-targets -- -D warnings` | clippy 0.1.92, `Finished`, no warnings |
-| DoD gate, 4/4 | `scripts/gates/task-gate.sh "cargo test -p vcpu" "cargo build --workspace" "test \"$(cargo test -p vcpu -- --list 2>/dev/null \| grep -c ': test')\" -ge 60" "cargo clippy -p vcpu --all-targets -- -D warnings"` | `GATE PASSED (4 command(s))`, exit 0 |
-| R2 blocking fix (trap-loop termination) | `cargo test -p vcpu --test system run_until_is_bounded_when_fetch_faults_repeat` | `1 passed; 0 failed; 55 filtered out` |
-| ISA groups mapped to vectors | per-file `cargo test --test <f> -- --list` counts | ALU 41 / control 23 / memory 23 / system 56 / bus 20 |
-| Required edge cases present | named tests in `Cpu/tests/{alu,control,memory,system}.rs` | INT_MIN/−1, div/rem-by-zero, shift masking, sext/zext, taken/untaken branches, misaligned JAL/JALR/branch (cause 2), reserved fields, trap/CSR sequencing, EBREAK+`mtvec==0`, IRQ entry/resume, WFI wake + impossible-wake deadlock, RAM/MMIO decode + causes 4/5/6/7 |
-| Host-I/O boundary | `grep -rn "std::\|unsafe\|thread\|Instant\|SystemTime" Cpu/src Cpu/Cargo.toml`; `cat Cargo.lock` | only `#![no_std]`, the `forbid(unsafe_code)` line and doc prose; no deps beyond `vcpu` |
-| Contracts untouched | `git status --short docs/specs docs/sessions` | empty (ISA v1 / MEMORY-MAP v1 / briefs unchanged) |
-| Determinism | static audit + repeatable traces | no clocks/threads/random/env/statics; regions sorted; `Bus::clone` deep-copies RAM + devices |
-| Review panel | 4 lanes + R2 round 2 + 1 fresh confirmation | R1 APPROVED (0 blocking; every opcode mapped), R2 CHANGES_REQUESTED → fixed → APPROVED, Q1 APPROVED, Q2 APPROVED, fresh confirmation APPROVED; zero unresolved blocking findings |
+| Full suite green | `cargo test -p vcpu` | 168 passed, 0 failed (alu 42, bus 21, control 23, memory 23, system 59) + 1 doctest |
+| DoD gate, 4/4 | `scripts/gates/task-gate.sh "cargo test -p vcpu" "cargo build --workspace" "test \"$(cargo test -p vcpu -- --list 2>/dev/null \| grep -c ': test')\" -ge 60" "cargo clippy -p vcpu --all-targets -- -D warnings"` | `GATE PASSED (4 command(s))`, `exit=0` — run after the final test edit |
+| Test count ≥ 60 | `cargo test -p vcpu -- --list \| grep -c ': test'` | 169 listed (168 vectors + 1 doctest) |
+| Clippy clean | `cargo clippy -p vcpu --all-targets -- -D warnings` | clippy 0.1.92, `Finished`, no warnings |
+| Core unchanged this session | `git diff -- Cpu/src` | empty (byte-identical to `3366e43`) |
+| New bus vector is live | mutate `base < self.ram.size()` → `<=`, run `cargo test -p vcpu --test bus device_mapped_at_ram_end_is_adjacent_to_ram` | `panicked at Cpu/tests/bus.rs:48:6` (the `map(..).unwrap()`), `FAILED`; mutation reverted, `git diff -- Cpu/src` empty |
+| ALU group mapped (ISA §4 0x00–0x0B) | `cargo test -p vcpu --test alu` | 42 passed: e.g. `add_wraps_at_32_bits`, `div_int_min_by_minus_one_is_int_min`, `shift_immediate_reserved_bits_are_illegal`, `lui_reserved_bit_20_is_illegal`, `auipc_reserved_bit_20_is_illegal` |
+| Branch/JAL group (ISA §4 0x0C–0x13) | `cargo test -p vcpu --test control` | 23 passed: e.g. `jal_misaligned_target_traps_before_writing_rd`, `jalr_reads_rs1_before_writing_rd`, `taken_branch_with_misaligned_target_traps`, `untaken_branch_with_misaligned_offset_does_not_trap`, `blt_compares_signed_in_b_format_field_order` |
+| Load/store group (ISA §5) | `cargo test -p vcpu --test memory` | 23 passed: e.g. `lb_sign_extends_byte`, `lw_misaligned_traps_without_writing_rd`, `lhu_misaligned_traps`, `store_to_unmapped_address_faults`, `mapped_device_records_stores` |
+| System/CSR/trap/IRQ group (ISA §6–§8) | `cargo test -p vcpu --test system` | 59 passed: e.g. `ecall_traps_with_cause_11`, `trap_saves_mie_and_clears_it`, `mret_restores_mie_and_sets_mpie`, `interrupt_resumes_after_mret`, `wfi_wake_with_interrupt_enters_handler_after_wfi`, `run_until_is_bounded_when_fetch_faults_repeat`, `csrrsi_sets_bits` |
+| Bus/MMIO decode group (MEMORY-MAP §1) | `cargo test -p vcpu --test bus` | 21 passed: e.g. `unmapped_and_crossing_accesses_error`, `device_access_straddling_a_region_edge_errors`, `fetch32_reads_ram_only`, `device_mapped_at_ram_end_is_adjacent_to_ram`, `cloned_bus_deep_copies_devices_and_ram` |
+| Host-I/O boundary | `grep -rn "std::\|unsafe\|thread\|Instant\|SystemTime" Cpu/src Cpu/Cargo.toml` | 2 hits only: `Cpu/src/lib.rs:7` doc prose, `Cpu/src/lib.rs:30` `#![forbid(unsafe_code)]`; no deps in `Cargo.lock` |
+| No S2 work pulled in | `find . -name Cargo.toml`; `grep -rn "fn main\|argv" Cpu` | root + `Cpu/Cargo.toml` only; `members = ["Cpu"]`; no `fn main`, no `argv`, no `[[bin]]` |
+| Contracts untouched | `git status --short docs/specs docs/sessions` | empty |
+| Review panel | 4 lanes + 2 re-review lanes + 1 fresh confirmation | R1 APPROVED (39 opcode rows / 15 functs; round 2 APPROVED on new vectors), R2 APPROVED (round 2 APPROVED on the adjacency vector), Q1 APPROVED (8/8 brief tasks, no scope creep), Q2 APPROVED (static evidence; exec gaps closed by orchestrator gate run), fresh lane CHANGES_REQUESTED on EOL count drift → fixed here; zero unresolved blocking code findings |
 | Visual evidence | n/a | no visual/UI/GPU work this session (screenshot gate not triggered) |
 
 ## Signposts for the next session
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md` →
   `docs/sessions/S2-assembler-cli.md` → `Cpu/README.md` (semantics notes before writing `vrun`).
-- Do not: change `docs/specs/*` without an ADR, add opcodes/CSRs, pull S3+ work forward, or put
-  host I/O inside `vcpu`. S2 owns `vasm`/`vrun`/`vdev`; the core stays a library.
+- Do not: change `docs/specs/*` without an ADR, add opcodes/CSRs, pull S3+ work forward, or put host
+  I/O inside `vcpu`. S2 owns `vasm`/`vrun`/`vdev`; the core stays a library.

@@ -2,10 +2,11 @@
 
 ## Current
 
-- **S1 complete — vCPU core.** `Cpu/` (package `vcpu`) implements ISA v1: 32 GPRs, every opcode,
+- **S1 complete and audited.** `Cpu/` (package `vcpu`) implements ISA v1: 32 GPRs, every opcode,
   traps/CSRs/IRQs, WFI/HALT, and a bus with 4 MiB RAM + `Device` regions + `TestDevice`. `no_std`,
-  no `unsafe`, zero deps, deep `Clone` snapshots. 163 conformance vectors + 1 doctest; DoD gate
-  4/4; 4-lane panel + fresh confirmation all APPROVED.
+  no `unsafe`, zero deps, deep `Clone` snapshots. **168** conformance vectors + 1 doctest; DoD gate
+  4/4; 4-lane panel + R1/R2 re-reviews APPROVED, fresh-lane count-drift finding fixed.
+  Core is byte-identical to `3366e43`; this session's delta is tests + README (`1fbd0ce`).
 - **Next:** S2 — assembler + CLI (`vasm`, `vrun`, `vdev`). Fresh session, paste the kickoff from
   `docs/sessions/S2-assembler-cli.md`.
 
@@ -22,10 +23,15 @@
   taken-only control-transfer alignment check, `mtvec==0` records CSRs then stops, derived `mip`,
   alignment before access faults, region-crossing = access fault, `instr_count` = fetched words,
   WFI wake independent of `mstatus.MIE`, step budget).
+- (S1 audit) Verified the committed brief instead of re-implementing; added 5 spec-derived vectors
+  (163→168) for `CSRRC rs1=r0`, `CSRRSI` set path, `CSRRCI uimm=0`, `AUIPC` bit 20, and a device at
+  `ram_size()` (RAM→VRAM adjacency, mutation-proven live).
+- (S1 audit) The two CSR no-write vectors pin `rd = old`; the suppressed write is unobservable in v1
+  because every CSR write is value-idempotent.
 
 ## In progress
 
-- Nothing. S1 is closed; S2 has not started.
+- Nothing. S1 is closed and audited; S2 has not started.
 
 ## Next up (in order)
 
