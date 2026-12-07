@@ -9,50 +9,52 @@ to `v-os>` in a real browser; screenshot evidence exists.
 
 ## Read first
 
-1. `state/*`, `docs/activeContext.md`
-2. `docs/specs/ABI.md` §6 (determinism), `docs/specs/OS.md` §10 (test hooks)
+1. `state/*`, `docs/activeContext.md`, the S7b handoff.
+2. `docs/specs/ABI.md` §6 (determinism), `docs/specs/OS.md` §10 (test hooks).
 3. This brief + `Showcase/README.md`.
 
 ## Inputs / contracts
 
-No new machine contracts. The crate-boundary rule (project AGENTS.md) is the enabler: if any lib
-pulls in host I/O, fix it here (small refactor, no contract change).
+No new machine contracts. The crate-boundary rule (project AGENTS.md) is the enabler: fix any host
+I/O leak in a lib here (small refactor, no contract change).
 
 ## Tasks
 
-1. `Showcase/vshow/` package (cdylib, `wasm32-unknown-unknown`): C-ABI exports for
-   `vshow_create(kernel_ptr, disk_ptr)`, `vshow_step(budget) -> status`, `vshow_fb_ptr()`,
-   `vshow_fb_len()`, `vshow_transcript_ptr/len()`, `vshow_key(byte)`, `vshow_instr_count()`,
-   `vshow_mtrace_ptr/len()` (last-N disassembled trace), `vshow_reset()`, `vshow_free()`.
-   Embed `build/kernel.vbin` + `build/disk.img` via `include_bytes!` at compile time (build order:
-   `OS/build.sh` first).
-2. Machine integration: drive `vcpu`+`vdev`+`vgpu` exactly like `vrun` (same step loop, GPU
-   `process_pending`, timer tick model). No host time, no threads, no randomness. Frame produced
-   on demand from VRAM.
-3. Node smoke test `Showcase/test/smoke.mjs` (Node ≥ 20): instantiate the wasm, boot, feed keys
-   `help\nls\nexit\n`, assert transcript contains `v-os>` and `README`; assert framebuffer has
-   non-background pixels; assert instruction count > 0. This is the deterministic gate.
-4. Static page `Showcase/web/`: canvas 640×480 (pixelated scaling, focus for keys), terminal pane,
-   trace pane (updating last ~16 instructions), buttons (Boot, Reset, Run paint / plasma / snake),
-   docs section with architecture diagram (inline SVG) + north-star claim, credits. No external
-   network requests, no CDN; works from `python3 -m http.server` over the `dist/` directory.
-5. `Showcase/build.sh`: `bash OS/build.sh` (or require prebuilt), cargo wasm build, copy
-   `vshow.wasm` + web assets to `Showcase/dist/`, run the node smoke test, print the serve command.
-6. Optional live window check in S5's `--window` is not part of this gate. Browser screenshot:
-   serve `dist/`, open with the available browser automation (playwright tool if present; fallback:
-   document manual steps + use the Node smoke test as the automated proof), capture
+1. Prerequisite check: `rustup target list --installed` includes `wasm32-unknown-unknown`;
+   Node ≥20 available; `python3` available. Record versions in the handoff. (If the target is
+   missing: `rustup target add wasm32-unknown-unknown`; do not change toolchain versions.)
+2. `Showcase/vshow/` package (cdylib, `wasm32-unknown-unknown`): C-ABI exports
+   `vshow_create(kernel_ptr, disk_ptr, len_kernel, len_disk)`, `vshow_step(budget) -> status`,
+   `vshow_fb_ptr()`, `vshow_fb_len()`, `vshow_transcript_ptr/len()`, `vshow_key(byte)`,
+   `vshow_instr_count()`, `vshow_trace_ptr/len()`, `vshow_reset()`, `vshow_free()`.
+   Embed `build/kernel.vbin` + `build/disk.img` via `include_bytes!` (build after `OS/build.sh`).
+3. Machine integration: same step loop as `vrun` (`vcpu`+`vdev`+`vgpu`, GPU `process_pending`,
+   tick model). No host time, no threads, no randomness. Frame read from VRAM on demand.
+4. Node smoke test `Showcase/test/smoke.mjs`: instantiate wasm, boot, feed `help\nls\ncat /README\nexit\n`,
+   assert transcript contains `v-os>` and `README`, framebuffer has non-background pixels,
+   instruction count > 0. Deterministic gate.
+5. Static page `Showcase/web/`: canvas 640×480 (pixelated), terminal pane, trace pane, buttons
+   (Boot, Reset, Run paint / plasma / snake), docs section (inline SVG architecture diagram + the
+   north-star claim). No external requests, no CDN; works from `python3 -m http.server`.
+6. `Showcase/build.sh`: require/perform `bash OS/build.sh`, cargo wasm build, copy `vshow.wasm` +
+   assets to `Showcase/dist/`, run the node smoke test, print the serve command.
+7. Browser screenshot: serve `dist/`, open with available automation (playwright if installed;
+   otherwise document manual steps and still capture via a headless browser if available), save
    `/var/tmp/opencode/shots/s8-web.png`, inspect it.
-7. README updates: root README quickstart (`bash OS/build.sh && bash Showcase/build.sh`), docs page
-   copy, `Showcase/README.md` (arch: raw wasm ABI table, why no bindgen).
+8. README updates: root README quickstart, docs page copy, `Showcase/README.md` (raw wasm ABI table,
+   why no bindgen).
 
 ## Out of scope
 
-New apps, machine features, mobile layout polish beyond a reasonable responsive min-width, deploy.
+New apps/features, deployment, mobile polish beyond a responsive min-width.
 
 ## DoD (run through the gate)
 
 ```
 scripts/gates/task-gate.sh \
+  "rm -rf /var/tmp/opencode/s8 && mkdir -p /var/tmp/opencode/s8 /var/tmp/opencode/shots" \
+  "rustup target list --installed | grep -q wasm32-unknown-unknown" \
+  "node --version" \
   "bash OS/build.sh" \
   "bash Showcase/build.sh" \
   "node Showcase/test/smoke.mjs" \
@@ -61,19 +63,20 @@ scripts/gates/task-gate.sh \
   "test -s /var/tmp/opencode/shots/s8-web.png"
 ```
 
-(If browser automation is unavailable, the screenshot step is manual but mandatory; the node smoke
-test stays as the automated gate and the handoff must say which path was used.)
+If browser automation is unavailable: the screenshot step is manual but mandatory; the node smoke
+test stays as the automated gate and the handoff must state which path was used.
 
 ## Evidence / handoff
 
-- Rows: boot in browser → screenshot + observation; smoke test → transcript/frame assertions;
-  clean-clone → clone to `/var/tmp`, run documented commands; wasm ABI → export list in README.
+- Rows: prerequisites → versions; boot in browser → screenshot + vision verdict; smoke test →
+  transcript/frame assertions; wasm ABI → export list in README; clean-clone build → documented
+  commands.
 - Commit `S8: wasm exhibit + static showcase`. EOL ritual + panel:
   R1 = wasm machine parity (same behavior as native runner); R2 = ABI/no-network/determinism;
   Q1 = scope vs north star; Q2 = DoD + screenshot actually inspected.
 
 ## Kickoff prompt
 
-> Read AGENTS.md, state/, docs/activeContext.md, then execute docs/sessions/S8-showcase.md.
-> Build `vshow` + static page with a raw C-ABI wasm module, pass the node smoke gate, capture and
-> inspect the browser screenshot, then panel/state/handoff/commit.
+> Read AGENTS.md, state/, docs/activeContext.md and the S7b handoff, then execute
+> docs/sessions/S8-showcase.md. Build `vshow` + static page with a raw C-ABI wasm module, pass the
+> node smoke gate, capture and inspect the browser screenshot, then panel/state/handoff/commit.

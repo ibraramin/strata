@@ -1,73 +1,81 @@
 # ROADMAP — VL Stack
 
-Status: **S0 done. Next: S1.** Contract-first: every session builds against `docs/specs/` v1.
+Status: **S0 complete (contracts v1, panel-revised). Next: S1.** Contract-first: every session
+builds against `docs/specs/` v1.
 
 ## Shape
 
-Five layers, eight build sessions, one buffer. One opencode session per brief, one commit per
-session, handoff regenerated at every boundary.
+Five layers, eleven build sessions, one buffer. One opencode session per brief, one commit per
+session, handoff regenerated at every boundary. Each session is budgeted as **one work-burst**;
+if a session exceeds ~2× its task list, stop and apply the ordered cut list — do not extend it.
 
 ```
-S1 vCPU ──► S2 asm+CLI ──► S3 lang frontend ──► S4 lang backend
-                │                                   │
-                │                                   ▼
-                └──────────────► S6 kernel ◄── S5 GPU (+spark)
-                                    │
-                                    ▼
-                            S7 drivers+fs+apps ──► S8 wasm exhibit
-                                                      │
-                                              S9 buffer hardening
+S1 vCPU ─► S2 asm+CLI ─► S3 lang frontend ─► S4a backend core ─► S4b aggregates+exec
+                                                        │
+                                                        ▼
+                                              S5 GPU + spark
+                                                        │
+                          S6a kernel core ─► S6b syscalls+shell
+                                                        │
+                          S7a disk+FS+GPU driver ─► S7b apps
+                                                        │
+                                              S8 wasm exhibit ─► S9 buffer
 ```
 
 ## Session slate
 
 | # | Session | Delivers | Gate (run via `scripts/gates/task-gate.sh`) |
 |---|---------|----------|----------------------------------------------|
-| S1 | vCPU core | `vcpu`: decode/execute, 32 GPRs, ALU/branch/mem/JAL/CSR, traps, IRQ lines, bus, RAM, test device; per-instruction vector suite | `cargo test -p vcpu` (≥60 cases) |
-| S2 | Assembler + CLI | `vasm` (2-pass, labels, directives, pseudo-ops, disasm, `.vbin`), `vdev` UART+timer, `vrun` `asm/run/disasm`, hello over serial | `cargo test -p vasm -p vdev` + hello transcript |
-| S3 | Lang frontend | lexer, parser, AST, spans, name resolution, strict type checker, golden diagnostics | `cargo test -p vlang` (frontend suite) |
-| S4 | Lang backend | IR, codegen to vasm, calling convention, runtime (`rt0`), freestanding mode, 20 exec golden tests, hello in V-lang on the VM | `cargo test -p vlang --test exec` + hello transcript |
-| S5 | vGPU + spark | MMIO framebuffer, 32-byte command ring (FILL/LINE/TRI/SPRITE/SHADE/PRESENT), host window, deterministic PNG screenshots, spark VM + `--target=spark` | `cargo test -p vgpu` + frame PNG looked at |
-| S6 | Kernel v0 | boot, serial+fb console, panic, allocator, trap entry, timer preemption, RR scheduler, ecall syscalls, spawn/exit/wait, shell | boot transcript to `v-os>` prompt and shell commands |
-| S7 | Drivers + FS + apps | keyboard IRQ, GPU driver, disk PIO, flat FS + disk packer, shell commands, `paint`, `snake`, `plasma`, `vtext` | boot demo + app screenshots |
-| S8 | Showcase | wasm32 build of `vcpu+vdev+vgpu+os image`, static exhibit (screen, terminal, trace inspector, docs page), one-command build | browser boot screenshot + full `cargo test --workspace` |
-| S9 | Buffer | hardening only: cut-list gaps, flaky tests, docs, demo script, final panel | full clean-clone gate |
+| S1 | vCPU core | `vcpu`: decode/execute, 32 GPRs, ALU/branch/mem/JAL/CSR, traps, IRQ lines, bus, RAM, test device, ≥60 vectors | `cargo test -p vcpu` + test-count check |
+| S2 | Assembler + CLI | `vasm` (two-pass, labels, directives, pseudo-ops, disasm, `.vbin`, injected `.include`), `vdev` UART+timer, `vrun` `asm/run/disasm/test`, conformance corpus | `cargo test -p vasm -p vdev -p vrun`, hello transcript, `vrun test` |
+| S3 | Lang frontend | lexer, parser, AST, spans, imports, const-eval, strict type checker, golden diagnostics | `cargo test -p vlang`, check/emit-ast fixtures |
+| S4a | Backend core | IR, scalar codegen, calling convention, globals, strings, builtins, `rt0-halt`, hello in V-lang | `cargo test -p vlang --test backend_core`, hello transcript |
+| S4b | Aggregates + exec | arrays, structs, pointers, runtime `mem.s`, ≥20 exec goldens, slot-base proof | `cargo test -p vlang --test exec`, fib + slot transcripts |
+| S5 | vGPU + spark | MMIO framebuffer, command ring (FILL/LINE/TRI/SPRITE/SHADE/PRESENT), deterministic PNGs, spark VM + `--target=spark` | `cargo test -p vgpu`, spark goldens, frame PNG inspected |
+| S6a | Kernel core | `rt0-kernel`, trap stub, UART/fb console + font, panic, heap, timer preemption, RR scheduler, embedded demo/ticker | boot transcript interleaving + screenshot inspected |
+| S6b | Syscalls + shell | syscalls 0–19 (staged FS/GPU errors), embedded spawn, keyboard `--keys`, pid-1 shell, panic path | `v-os>` transcript, crash run exit 1 + `PANIC:`, screenshots |
+| S7a | Disk + FS + GPU driver | keyboard/disk models, VBFS packer+FS, spawn from disk, GPU driver, `gputest`, missing-disk panic | boot+ls+cat transcript, gputest PNG inspected, panic exit 1 |
+| S7b | Apps | `paint`, `snake`, `plasma` (spark), `vtext` from disk + shell aliases | four app transcripts + four PNGs inspected |
+| S8 | Showcase | wasm32 raw-C-ABI build of the machine, static exhibit (screen/terminal/trace/docs), node smoke | `Showcase/build.sh`, node smoke, browser PNG inspected |
+| S9 | Buffer | hardening only: flakes, clean-clone proof, docs, demo runbook, final panel, tag | full suite from a clean clone + screenshots |
 
 ## Cadence & calendar
 
 Assumed **3 sessions/week** (e.g. Mon/Wed/Fri), each one work-burst:
 
-- Week 1: S1, S2, S3
-- Week 2: S4, S5, S6
-- Week 3: S7, S8, (S9 if needed)
-- Week 4: S9 buffer / polish / recruit-ready review
+- **Week 1:** S1, S2, S3
+- **Week 2:** S4a, S4b, S5
+- **Week 3:** S6a, S6b, S7a
+- **Week 4:** S7b, S8, S9 (buffer doubles as hardening/demo week)
 
-If cadence drops to 2/week, the same order holds over ~4 weeks; never reorder dependencies.
+If cadence drops to 2/week the same order holds over ~6 weeks; never reorder dependencies.
+If a single session stalls at ~2× its task list, stop, apply cuts, and record them in the handoff.
 
 ## Ordered cut list (only cuts allowed; apply top-down, record in handoff)
 
-1. Drop `SHADE`/spark demos from S7 (keep spark VM + tests from S5; exhibit shows it standalone).
-2. Drop `TRI` + `SPRITE` (keep FILL/LINE; `paint` becomes rect/line only).
-3. Drop disk FS: kernel embeds a ramfs image built at compile time (no PIO disk app loading).
-4. Reduce 8 app slots to 4.
-5. Drop framebuffer console; serial console only (hurts showcase; last resort).
-6. Drop trace inspector from exhibit (keep terminal + screen).
+1. S7b: drop `vtext` and `snake` (keep paint + plasma; north-star metric partially deferred).
+2. S7b: drop `plasma` (keep the spark VM + S5 CLI demo as the GPU-language proof; paint remains).
+3. S5/S7b: drop `TRI` + `SPRITE` implementations (keep FILL/LINE; paint becomes rect/line).
+4. S6a: drop the framebuffer console (serial-only; biggest showcase hit — last resort before apps).
+5. S8: drop the trace panel and demo buttons (keep canvas + terminal + docs).
 
-**Never cut:** browser boot to shell, the V-lang→vasm→vCPU path, GPU FILL/LINE, deterministic tests.
+**Never cut:** browser boot to shell, the V-lang→vasm→vCPU path, GPU FILL/LINE, deterministic
+tests, clean-clone quickstart.
 
 ## Risk register
 
 | Risk | Mitigation |
 |---|---|
 | Contract drift between sessions | frozen specs + ADR rule + conformance tests + handoff signposts |
-| Language/OS scope creep | explicit grammar/type list; "future" list in LANGUAGE.md; brief-level out-of-scope |
-| Emulator debugging is slow | per-instruction vectors in S1, assembler round-trip tests in S2, deterministic ticks |
-| GPU/OS integration breaks late | S5 ships headless PNG diffs before any OS integration; S7 integrates GPU early |
-| wasm build surprises | crate boundary rule from S1 (no host I/O in libs); S8 keeps a no-bindgen fallback plan |
-| Session overrun | hard stop at ~2× estimate → apply cut list, never extend a session indefinitely |
+| Language/OS scope creep | explicit grammar/type list; "future" list in LANGUAGE.md; per-brief out-of-scope |
+| Emulator debugging is slow | per-instruction vectors in S1, assembler round-trip in S2, deterministic ticks |
+| GPU/OS integration breaks late | S5 ships headless PNG diffs before OS work; S7a integrates `gputest` first |
+| wasm build surprises | crate-boundary rule from S1 (no host I/O in libs); S8 raw C ABI, no bindgen; node gate |
+| Session overrun | hard stop at ~2× estimate → cut list; splitting already done for the three largest |
+| Spark compiler scope | straight-line arithmetic only; spark VM + shader proven in S5, plasma last in S7b |
 
 ## Signposts between sessions
 
-At the end of S<N>, the handoff contains: commit hash, contracts touched (should be none),
-gate commands + observed results, open issues, and the S<N+1> kickoff line. Start the next
-session with: `Read AGENTS.md, state/, docs/activeContext.md, then execute docs/sessions/S<N+1>-*.md`.
+At the end of S<N>, the handoff contains: commit hash, contracts touched (should be none), gate
+commands + observed results, open issues, and the S<N+1> kickoff line. Start the next session with:
+`Read AGENTS.md, state/, docs/activeContext.md, then execute docs/sessions/S<N+1>-*.md`.

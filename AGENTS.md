@@ -38,7 +38,7 @@ compilable to `wasm32-unknown-unknown` at S8.
 ```
 cargo test --workspace          # full test suite
 cargo run -p vrun -- --help     # CLI
-bash OS/build.sh                # kernel + disk image (S6+)
+bash OS/build.sh                # kernel + disk image (S6a+)
 bash Showcase/build.sh          # static browser bundle (S8+)
 ```
 

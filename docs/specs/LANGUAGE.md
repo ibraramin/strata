@@ -1,7 +1,8 @@
 # V-lang v1 (FROZEN)
 
-Status: **frozen v1 (S0)** — grammar-level and semantic contract. The compiler is Rust
-(`Language/vlang`). Frontend in S3, backend in S4, shader target in S5.
+Status: **frozen v1 (S0)** — grammar-level and semantic contract; changes require an ADR + a
+version bump in this header. The compiler is Rust (`Language/vlang`). Frontend in S3, backend core
+in S4a, backend completion in S4b, shader target in S5.
 
 ## 1. Goals / non-goals
 
@@ -50,16 +51,19 @@ type         = 'i8' | 'u8' | 'i16' | 'u16' | 'i32' | 'u32' | 'bool' | 'char' | '
              | '*' type | '[' type ';' INT ] | IDENT ;
 
 block        = '{' { stmt } '}' ;
+ifstmt       = 'if' expr block ['else' ( block | ifstmt )] ;
 stmt         = block
              | 'let' IDENT ':' type '=' expr ';'
              | 'var' IDENT ':' type '=' expr ';'
-             | 'if' expr block ['else' ( block | ifstmt )]
+             | ifstmt
              | 'while' expr block
              | 'for' IDENT 'in' expr '..' expr block
              | 'break' ';' | 'continue' ';'
              | 'return' [ expr ] ';'
              | lvalue assignop expr ';'
              | expr ';' ;
+
+lvalue       = IDENT { '[' expr ']' | '.' IDENT } | '*' unary ;
 
 assignop     = '=' | '+=' | '-=' | '*=' | '/=' | '%=' | '&=' | '|=' | '^=' | '<<=' | '>>=' ;
 
@@ -77,6 +81,7 @@ multiplicative = unary { ('*' | '/' | '%') unary } ;
 unary        = ('-' | '!' | '~' | '&' | '*') unary | postfix ;
 postfix      = primary { '(' [ args ] ')' | '[' expr ']' | '.' IDENT | 'as' type } ;
 primary      = INT | CHAR | STRING | 'true' | 'false' | 'null'
+             | 'sizeof' '(' type ')' | 'alignof' '(' type ')'
              | IDENT | structlit | '(' expr ')' ;
 structlit    = IDENT '{' [ IDENT ':' expr { ',' IDENT ':' expr } ] '}' ;
 args         = expr { ',' expr } ;
@@ -85,7 +90,10 @@ args         = expr { ',' expr } ;
 Notes: `if` is a statement only (no if-expressions). Struct literals require every field, in any
 order. Calls/indexing/member/`as` are postfix and left-associative. Assignment is right-assoc
 statement level. `for i in a..b`: `i` is an immutable copy; `a..b` is half-open; both bounds typed
-`i32` or `u32` and must match. `break`/`continue` only inside loops.
+`i32` or `u32` and must match. `break`/`continue` only inside loops. A struct literal is not allowed
+as an `if`/`while`/`for` condition without parentheses (dangling-brace disambiguation).
+`sizeof(T)`/`alignof(T)` are grammar-level special forms taking a type, not expressions; `lvalue`
+covers identifiers with field/index chains and dereference-assignment (`*p = v;`).
 
 ## 5. Types & semantics
 
@@ -134,7 +142,7 @@ statement level. `for i in a..b`: `i` is an immutable copy; `a..b` is half-open;
 | Builtin | Type | Semantics |
 |---|---|---|
 | `syscall(n, a0, a1, a2, a3)` | `(u32,i32,i32,i32,i32) -> i32` | ECALL with `sn = n` |
-| `mmio_read8/16/32(addr)` | `(u32) -> i8/u16/u32` (8→`u8`) | volatile read at physical address |
+| `mmio_read8/16/32(addr)` | `(u32) -> u8/u16/u32` | volatile read at physical address |
 | `mmio_write8/16/32(addr, v)` | `(u32, v) -> void` | volatile write at physical address |
 | `sizeof(T)` | `-> u32` | size of a type name (special form, not a function) |
 | `alignof(T)` | `-> u32` | alignment of a type name (special form) |
@@ -169,11 +177,17 @@ command op 5 (`SHADE`).
 
 - Exactly one function: `fn shade(x: i32, y: i32, u0: i32, u1: i32, u2: i32, u3: i32) -> u32`,
   marked `#[shader]` or by being the only function in a `--target=spark` build.
-- Allowed: `let`/`var`, arithmetic, comparisons, `if/else` (lowered to select where possible;
-  else rejected in v1), `return`, casts between i32/u32, bitwise ops, calls to spark builtins only.
-- Forbidden: loops, `while`/`for`, pointers, structs, arrays, globals, imports, `syscall`, MMIO.
+- Allowed: `let`/`var`, straight-line arithmetic (i32/u32 add/sub/mul/div), unary minus, `return`,
+  casts between i32/u32, calls to the spark builtins below. All values are 16.16 fixed point.
+- Spark builtins (compile to one or more spark instructions): `sin(x)`, `cos(x)`, `sqrt(x)`,
+  `min(a,b)`, `max(a,b)`, `abs(x)`, `floor(x)`, `frac(x)`, `clamp01(x)`, `pack(r,g,b)`.
+- **Forbidden in v1:** comparisons, `if/else`, loops, bitwise ops, shifts, pointers, structs,
+  arrays, globals, imports, `syscall`, MMIO. (Comparisons/select are listed as future work; the
+  plasma demo is pure arithmetic.)
 - Program budget: ≤1024 spark instructions (4 KiB). Exceeding it = compile error.
 - Registers map to: `x→r0`, `y→r1`, `w→r2`, `h→r3`, `u0–u3→r4–r7`. Output: `return` value → `r31`.
+- `pack(r,g,b)`: the compiler evaluates the three arguments into `r28,r29,r30`, then emits `PACK`;
+  the result is the function's return value.
 
 ### 9.2 Spark ISA v1 (frozen encoding)
 
@@ -199,13 +213,13 @@ Registers: `r0–r31`, 32-bit, signed **16.16 fixed point** for math ops. `r31` 
 | 13 | COS rd, ra | radians, LUT 1024 entries, result 16.16 |
 | 14 | SQRT rd, ra | integer sqrt of `ra`, negative → 0 |
 | 15 | CLAMP01 rd, ra | clamp to [0, 1] in 16.16 |
-| 16 | PACK rd | `rd = 0xFF000000 | b8<<16 | g8<<8 | r8`, from `r28,r29,r30` (clamped 0–255) |
+| 16 | PACK rd | from `r28,r29,r30` (16.16 channel values): `c8 = clamp((c16*255 + 0x8000) >> 16, 0, 255)`; `rd = 0xFF000000 \| b8<<16 \| g8<<8 \| r8` |
 | 17 | SAT rd | clamp to [0, 0x10000] (helper) |
 | 18–63 | — | reserved (GPU treats as HALT) |
 
-Fixed-point convention: `1.0 = 0x0001_0000`; sin/cos/sqrt take/return 16.16. Pixel colors are
-assembled with `PACK` after scaling channels to 0–255 with `MUL` (or expressed via a vlang helper
-in `libv`). Exact LUT tables and rounding are defined and golden-tested in S5.
+Fixed-point convention: `1.0 = 0x0001_0000`; sin/cos/sqrt take/return 16.16. Colors are produced
+by `PACK` from 16.16 channels; no shift opcode is needed. Exact LUT tables and rounding are defined
+by golden tests in S5 (`Gpu/README.md` records the constants).
 
 ## 10. Future (explicitly deferred; needs ADR)
 

@@ -9,13 +9,14 @@ Unmapped access = fault (ISA §5); writes to read-only registers are ignored.
 | Range | Size | Owner | Notes |
 |---|---|---|---|
 | `0x0000_0000`–`0x0007_FFFF` | 512 KiB | kernel image | loaded from `kernel.vbin` at 0 |
-| `0x0008_0000`–`0x000E_FFFF` | 448 KiB | kernel heap | allocator-owned after boot |
-| `0x000F_0000`–`0x000F_FFFF` | 64 KiB | kernel stack | top `0x000F_F000`, grows down |
+| `0x0008_0000`–`0x000D_FFFF` | 384 KiB | kernel heap | allocator-owned after boot |
+| `0x000E_0000`–`0x000E_FFFF` | 64 KiB | kernel stack | top `0x000F_0000`, grows down |
+| `0x000F_0000`–`0x000F_FFFF` | 64 KiB | trap stack | top `0x0010_0000`, grows down; `mscratch` points here |
 | `0x0010_0000`–`0x0017_FFFF` | 8 × 64 KiB | app slots 0–7 | slot i base = `0x0010_0000 + i*0x1_0000`; stack top = base+`0x1_0000`; image ≤ 48 KiB |
 | `0x0018_0000`–`0x003F_FFFF` | 2.5 MiB | reserved RAM | zeroed, unused v1 |
 | `0x0040_0000`–`0x0052_BFFF` | 1,228,800 B | framebuffer VRAM | 640×480×32 bpp, RGBA bytes |
 | `0x0060_0000`–`0x0060_0FFF` | 4 KiB | GPU control regs | §3 |
-| `0x0060_1000`–`0x0060_1FFF` | 4 KiB | spark program window | §4 |
+| `0x0060_1000`–`0x0060_4FFF` | 16 KiB | spark program window | 4 slots × 4 KiB, §4 |
 | `0x0070_0000`–`0x0070_0FFF` | 4 KiB | timer | §5 |
 | `0x0070_1000`–`0x0070_1FFF` | 4 KiB | UART console | §6 |
 | `0x0070_2000`–`0x0070_2FFF` | 4 KiB | keyboard | §7 |
@@ -27,8 +28,8 @@ Pixel format: bytes in memory are `R, G, B, A`; as a little-endian `u32` that is
 
 ## 2. Reset state
 
-RAM zeroed; PC = image entry; `sp` = header stack_top; `a0 = 0`; all CSRs 0; devices disabled
-(UART enabled with host echo on by default is a runner policy, not device state). Frame counter = 0.
+RAM zeroed; PC = image entry; `sp` = header stack_top; `a0 = 0`; all CSRs 0; UART `CTRL` reset
+value `0b11` (enabled, host echo on); frame counter = 0.
 
 ## 3. GPU control registers (`0x0060_0000`)
 
@@ -37,7 +38,7 @@ RAM zeroed; PC = image entry; `sp` = header stack_top; `a0 = 0`; all CSRs 0; dev
 | 0x00 | STATUS | RO | bit0 busy, bit1 irq pending (reserved v1), bit2 ready (always 1) |
 | 0x04 | IRQ_ACK | WO | write 1 clears IRQ/status bits |
 | 0x08 | CMD_HEAD | RW | next ring entry index the CPU will publish |
-| 0x0C | CMD_TAIL | RO | last completed ring entry index (GPU-owned) |
+| 0x0C | CMD_TAIL | RO | next ring entry to execute (GPU-owned; equals CMD_HEAD when idle) |
 | 0x10 | RING_BASE | RW | RAM address of ring (must be 4-aligned) |
 | 0x14 | RING_SIZE | RW | number of 32-byte entries; power of two; max 256 |
 | 0x18 | FB_WIDTH | RO | 640 |
@@ -46,9 +47,10 @@ RAM zeroed; PC = image entry; `sp` = header stack_top; `a0 = 0`; all CSRs 0; dev
 | 0x24 | SUBMIT | WO | write 1: execute all entries `TAIL..HEAD` (synchronously) |
 
 **Execution model:** `SUBMIT` is synchronous and deterministic — the GPU consumes every pending
-entry in order before the write retires, sets `CMD_TAIL = CMD_HEAD`, increments FRAME_COUNT for
-each PRESENT. No GPU IRQ in v1. Ring is a circular buffer of 32-byte records; index arithmetic
-is `index & (RING_SIZE-1)`.
+entry in order (`TAIL` advances to `HEAD`), incrementing FRAME_COUNT for each PRESENT. No GPU IRQ
+in v1. Ring is a circular buffer of 32-byte records; index arithmetic
+is `index & (RING_SIZE-1)`. Spark instructions executed inside a `SHADE` are not CPU instructions:
+they do not advance the tick counter (MTIME).
 
 ### 3.1 Command record (32 bytes = 8 × u32)
 
@@ -81,12 +83,14 @@ Clipping: all drawing is clipped to 640×480. Out-of-range source addresses in S
 
 ## 4. spark window (`0x0060_1000`)
 
+Four program slots of 4 KiB each (`slot i` at `0x0060_1000 + i*0x1000`), one selected at a time.
+
 | Off | Name | Access | Meaning |
 |---|---|---|---|
 | 0x00 | PROG_SEL | RW | program slot 0–3 |
-| 0x04 | ADDR | RW | byte offset within the selected program (0–4095) |
+| 0x04 | ADDR | RW | byte offset within the selected slot (0–4095) |
 | 0x08 | DATA | WO | write one byte at ADDR; ADDR does not auto-increment (compiler emits both writes) |
-| 0x0C | LEN | RW | program length in bytes for the selected slot |
+| 0x0C | LEN | RW | program length in bytes for the selected slot (1–4096) |
 | 0x10 | EXEC_NOTE | RO | reserved, reads 0 |
 
 Programs are executed only via command op 5 (`SHADE`), which runs the program for each pixel of
@@ -103,9 +107,10 @@ and writes `r31` (RGBA8888) to the pixel. Spark ISA is defined in LANGUAGE.md §
 | 0x0C | MTIMECMP_HI | RW | high word (write any half to ack/re-arm) |
 | 0x10 | CTRL | RW | bit0 enable timer interrupt |
 
-- **Time model:** deterministic. One tick = 50,000 retired instructions by default; runner flag
-  `--tick-instrs N` overrides. `MTIME` increments while the machine runs and is fast-forwarded
-  during `WFI`+armed timer / blocking sleep.
+- **Time model:** deterministic. One tick = 50,000 retired **CPU** instructions by default; runner
+  flag `--tick-instrs N` overrides. Spark instructions inside a synchronous `SHADE`, GPU raster
+  work, and disk transfers do not advance MTIME. `MTIME` increments while the CPU runs and is
+  fast-forwarded during `WFI`+armed timer / blocking sleep.
 - IRQ line 0 asserted while `CTRL.enable=1` and `MTIME >= MTIMECMP`. Writing either MTIMECMP half
   clears the pending IRQ (and re-arms with the new value).
 - The kernel programs MTIMECMP = now + 10 for a 10-tick (nominal 10 ms) scheduler slice.
@@ -120,7 +125,8 @@ and writes `r31` (RGBA8888) to the pixel. Spark ISA is defined in LANGUAGE.md §
 | 0x0C | RX | RO | reserved v1: reads 0 (input comes from keyboard) |
 
 Writes while `CTRL.enable=0` are dropped. Runner captures every transmitted byte in the transcript
-(file and/or exhibit terminal).
+(file and/or exhibit terminal). Byte stream semantics: fd 1 writes are mirrored to both consoles
+by the kernel (OS.md §7).
 
 ## 7. Keyboard (`0x0070_2000`)
 

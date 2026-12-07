@@ -39,7 +39,10 @@
 | Claim | Command | Observed |
 |---|---|---|
 | <e.g. all tests green> | `<command>` | `<exit 0 / N tests passed>` |
-| <e.g. visual proof> | `<run + PNG path>` | `<what was actually seen>` |
+| <e.g. visual proof> | `<run + PNG path>` | `<@vision verdict quoted verbatim + sha256 of the PNG>` |
+
+For every visual claim, record the `@vision` result verbatim (or "operator inspected, description:
+…") and `sha256sum <png>` in the Observed cell — file existence alone is not evidence.
 
 ## Signposts for the next session
 

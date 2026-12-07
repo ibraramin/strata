@@ -1,13 +1,14 @@
 # V-OS v1 (FROZEN)
 
-Status: **frozen v1 (S0)**. Kernel, drivers, shell, and apps are written in V-lang (assembly only
+Status: **frozen v1 (S0; contract-panel revisions folded in before S1)**. Changes require an ADR +
+a version bump in this header. Kernel, drivers, shell, and apps are written in V-lang (assembly only
 for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMORY-MAP.md, ABI.md.
 
 ## 1. Build products
 
 | Artifact | Built from | Loaded at |
 |---|---|---|
-| `build/kernel.vbin` | `OS/boot/` + `OS/kernel/` + `OS/drivers/` + `OS/lib/` | `0x0000_0000`, stack `0x000F_F000` |
+| `build/kernel.vbin` | `Language/runtime/rt0-kernel.s` + `OS/kernel/` + `OS/drivers/` + `OS/lib/` + `OS/boot/trap.s` | `0x0000_0000`, stack `0x000F_0000` |
 | `build/disk.img` | `build/fs/` tree + app images | disk device |
 | `build/apps/<name>.vbin` | `OS/apps/<name>.vl` | fixed slot (§3) |
 
@@ -17,17 +18,27 @@ for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMOR
 
 ## 2. Boot sequence
 
-1. Runner loads `kernel.vbin` per ABI §1, PC = entry, `sp` = `0x000F_F000`, RAM zeroed.
-2. `OS/boot/boot.s` (`_start`): clear `gp`, set `mscratch` to the kernel trap stack top, `call kmain`.
-3. `kmain` init order (each step may panic):
-   `uart_init → fb_init → console_init → trap_init (mtvec) → mem_init (heap) → timer_init →
-    kbd_init → gpu_init → disk_init → fs_init → sched_init → shell_spawn → scheduler_run`.
+1. Runner loads `kernel.vbin` per ABI §1, PC = `_start`, `sp = 0x000F_0000`, RAM zeroed.
+2. `_start` comes from `rt0-kernel.s` (the kernel's only entry): `call kmain`; HALT(1) if it returns.
+   There is **no** separate `OS/boot/boot.s` and no second `_start`.
+3. `kmain` init order (each step may panic). The order is the end state; sessions stage it:
+
+   | Stage | Adds |
+   |---|---|
+   | S6a | `uart_init → fb_init → console_init → trap_init (mtvec + mscratch = 0x0010_0000) → mem_init → timer_init → kbd_init (scripted stub) → sched_init → embedded demo/crash apps → scheduler_run` |
+   | S6b | + `syscall_init`, embedded `shell_spawn` |
+   | S7a | + `gpu_init`, `disk_init`, `fs_init`, shell loads apps from VBFS |
+   | S7b | + GPU shader upload path used by `plasma`; app set complete |
+
+   End state:
+   `uart_init → fb_init → console_init → trap_init → mem_init → timer_init → kbd_init →
+    gpu_init → disk_init → fs_init → sched_init → shell_spawn → scheduler_run`.
 4. `kmain` never returns; if it does, HALT(1).
 
 ## 3. App slots & process model
 
-- Slots: `slot_base(i) = 0x0010_0000 + i*0x1_0000` (8 slots, MEMORY-MAP §1). Image ≤48 KiB,
-  stack top = `base+0x1_0000`, grows down.
+- Slots: `slot_base(i) = 0x0010_0000 + i*0x1_0000` (8 slots, MEMORY-MAP §1). App **file** ≤48 KiB
+  including the 24-byte header (payload ≤ 49,128 B); stack top = `base+0x1_0000`, grows down.
 - Apps are compiled with a **fixed slot base** (no relocation): the slot is part of the build.
 
 | App | Slot | Base | Purpose |
@@ -36,17 +47,23 @@ for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMOR
 | `paint` | 1 | `0x0011_0000` | GPU FILL/LINE/TRI/SPRITE demo |
 | `snake` | 2 | `0x0012_0000` | timer + keyboard game |
 | `plasma` | 3 | `0x0013_0000` | spark SHADE fullscreen demo |
-| `vtext` | 4 | `0x0014_0000` | view files with fbcon output |
-| — | 5–7 | — | free |
+| `vtext` | 4 | `0x0014_0000` | view `/README` with fbcon output |
+| `demo` | 5 | `0x0015_0000` | S6a/S6b embedded scheduler demo (pre-disk only) |
+| `crash` | 6 | `0x0016_0000` | S6b panic-path app (pre-disk only) |
+| — | 7 | — | free |
 
-- Max 8 processes; shell is pid 1. `spawn(path)` copies the app image from the FS into its slot;
-  if the slot is occupied, return `-EBUSY`. One instance per app.
-- PCBs live in kernel memory: `{pid, state, slot, stack_top, saved_frame[33], exit_code, parent}`.
-  States: FREE, READY, RUNNING, WAITING, ZOMBIE. `wait(pid)` reaps zombies; returning from `exit`
-  frees non-shell slots.
+- Max 8 processes; shell is pid 1. `spawn(path)` requires an **absolute `/name`** path; it copies the
+  app image from the FS into its compiled slot; if the slot is occupied, return `-EBUSY`.
+  One instance per app. File names are ≤15 chars and carry no extension (e.g. `/paint`).
+- PCBs live in kernel memory:
+  `{pid u32, state u32, slot u32, name[16], stack_top u32, saved_frame[33], exit_code i32, parent i32}`.
+  States: FREE=0, READY=1, RUNNING=2, WAITING=3, ZOMBIE=4. `wait(pid)` reaps zombies; `exit` frees
+  non-shell slots.
 - Kernel is single-threaded on one stack; interrupts are disabled in the trap handler; all
-  scheduling happens at trap exit (`iret_to_process`). No blocking inside the kernel except
-  `read_key`/`wait`, which yield in a loop.
+  scheduling happens at trap exit. Blocking kernel calls: `read_key`, `wait`, `sleep` — each yields
+  in a loop.
+- `spawn` validates: magic/version, `load_addr == slot base`, payload within the slot's 48 KiB cap,
+  entry 4-byte aligned and inside the image. Any mismatch → `-EINVAL` (or panic at boot for shell).
 
 ## 4. Scheduling
 
@@ -58,11 +75,12 @@ for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMOR
 
 ## 5. Memory
 
-- `mem_init`: one first-fit free list over `0x0008_0000`–`0x000E_FFFF` (448 KiB), 4-byte aligned,
+- `mem_init`: one first-fit free list over `0x0008_0000`–`0x000D_FFFF` (384 KiB), 4-byte aligned,
   block headers 8 bytes (size + next). `alloc` returns 4-aligned; `free` coalesces adjacent blocks.
-  Out of memory → `0`.
-- Process memory is never freed by the kernel in v1 except via `free` of allocations the app made;
-  app code lives in its slot for the session. No protection between processes (north-star non-goal).
+  Out of memory → `0`. `meminfo` (syscall 18) reports used/free.
+- Process memory is never reclaimed by the kernel in v1 except via `free` of allocations the app
+  made; app code lives in its slot for the session. No protection between processes (north-star
+  non-goal).
 - Kernel panic if heap metadata is corrupted (guard magic in headers).
 
 ## 6. Filesystem — VBFS v1 (read-only on disk)
@@ -76,75 +94,79 @@ sector 5..      file data (each file starts at a sector boundary)
 ```
 
 File entry (32 B): `name[16]` (NUL-padded, ≤15 chars), `flags u32` (bit0 = executable),
-`base_lba u32`, `byte_len u32`, `reserved[4]`.
+`base_lba u32`, `byte_len u32`, `reserved u32`. Names are paths without a leading slash on disk;
+the kernel presents them as absolute `/name` (flat namespace, no directories, no writes,
+case-sensitive).
 
-- Flat namespace (`/` only); no directories, no writes, no timestamps. Case-sensitive names.
-- `fs_init` reads the table into kernel memory; `open` by name; `read` by byte range; `close`.
-- Build-time packer: `vrun disk pack <dir> -o disk.img` (S7) sorts files by name, rejects
-  oversized names/counts, zero-pads the last sector.
+- `fs_init` reads the table into kernel memory; `open` by `/name`; `read` by byte range; `close`;
+  `readdir` enumerates (syscall 16).
+- Build-time packer: `vrun disk pack <dir> -o disk.img` (S7a) sorts files by name, rejects oversized
+  names/counts (>64 files, >15 chars), zero-pads the last sector. Disk size is sectors×512.
+- The shipped image contains `/shell`, `/paint`, `/snake`, `/plasma`, `/vtext`, `/README`.
 
-## 7. Console, framebuffer, keyboard
+## 7. Console, framebuffer, keyboard, GPU
 
-- **Serial (UART, fd 1):** kernel log + app stdout when fd 1 chosen. Runner captures to transcript.
-- **fbcon (fd 2):** 640×480, 8×8 font, grid 80×30, white on `#101018`, 1 px cell padding is part
-  of the font bitmap. Scrolling at the bottom; cursor drawn as a 1 px underline. Both consoles
-  receive kernel `print` (serial always, fb only after `fb_init`).
-- **Keyboard:** IRQ 1 fills the kernel queue; `read_key` pops. Keys are ASCII (host maps arrows to
-  `A/B/C/D` escape sequences `\x1b[A` etc.). Shell line editing: backspace, enter, no history
-  (stretch: up-arrow later; not v1 contract).
-- **GPU:** kernel owns one ring (128 entries in kernel heap). `gpu_submit` copies the caller's
-  records, appends PRESENT if requested by the app, writes SUBMIT, updates HEAD/TAIL. Apps never
-  touch MMIO directly (driver boundary).
-- **Panic:** disable interrupts, fill framebuffer with a dark red, print `PANIC: <message>` and
-  the trap cause/PC on both consoles, then HALT(1). Acceptance: panic path tested by a deliberate
-  `unreachable()` in an app.
+- **fd 1 — mirrored console:** writes go to **both** the UART (transcript) and fbcon. Kernel logs and
+  app stdout by default. `--transcript` therefore contains shell/app output, not just keystroke echo.
+- **fd 2 — fbcon only:** 640×480, 8×16 font, grid 80×30 (fills the screen), white on `#101018`;
+  scrolling, cursor as a 1 px underline. Font asset: `OS/font/` (8×16 bitmap, 96 printable ASCII
+  glyphs), authored in S6a; kernel and apps share it.
+- **Keyboard:** IRQ 1 fills the kernel queue; `read_key` pops. ASCII keys; arrows map to
+  `\x1b[A/B/C/D`. Shell line editing: backspace + enter, no history (future).
+- **GPU:** kernel owns one ring (128 entries in kernel heap at `build/kernel` runtime). `gpu_submit`
+  (syscall 13) copies caller records, appends PRESENT when `flags bit0` is set, writes SUBMIT,
+  updates HEAD/TAIL. `gpu_upload_shader` (syscall 19) writes a spark program into a device slot via
+  `PROG_SEL/ADDR/DATA/LEN`. Apps never touch MMIO directly (driver boundary).
+- **Panic:** disable interrupts, fill framebuffer dark red, print `PANIC: <message>` + cause/PC on
+  both consoles, HALT(1). Tested by the `crash` app and by a missing/invalid disk at boot.
 
 ## 8. Shell (pid 1)
 
-Prompt `v-os> `. Reads a line (blocking `read_key` loop), splits on spaces (max 4 args), dispatch:
+Prompt `v-os> `. Reads a line (blocking `read_key`), splits on spaces (max 4 args), dispatch.
+Bare app names map to `/name`; all file commands accept `/name`.
 
 | Command | Behavior |
 |---|---|
 | `help` | static command list |
-| `ls` | list FS files with sizes |
-| `cat <file>` | print file to fd 2 |
-| `run <app>` | spawn app by name (adds `.vbin` path), wait, print exit status |
-| `ps` | syscall `ps` dump: pid state name |
-| `clear` | fbcon clear |
+| `ls` | list FS files with sizes via `readdir` |
+| `cat <file>` | print file to fd 1 (mirrored) |
+| `run <app>` | `spawn("/"+app)`, wait, print exit status |
+| `<app>` | alias for `run <app>` (paint/snake/plasma/vtext/demo/crash) |
+| `ps` | syscall `ps` dump: pid state slot exit name |
+| `clear` | syscall 17 → fbcon clear |
 | `time` | print ticks |
 | `hexdump <file>` | 16 bytes/line hex + ASCII |
 | `echo <args>` | print args |
-| `mem` | heap used/free (kernel counters via `ps`? v1: print static counters) |
+| `mem` | syscall 18 → print used/free |
 | `exit` | print `goodbye`, then HALT(0) (pid 1 only; used by test scripts) |
 
-Apps are also directly runnable (`paint`, `snake`, ... ) as shell aliases that spawn+wait.
 Unknown command → `unknown: <cmd>`.
 
 ## 9. Apps (all V-lang, all on the machine)
 
-- **paint:** draws a deterministic gallery (fills, lines, triangles, sprite) to the framebuffer,
-  then a small interactive mode: keys `1`–`4` switch scenes, `q` exits. Uses GPU ring via
-  `gpu_submit`; PRESENT each scene. Exit 0.
-- **snake:** 20×15 grid on the framebuffer, timer-driven movement (sleep), keyboard turns
-  (`w/a/s/d`), food, score, game-over → exit status = score; `q` quits with status 0. Deterministic
-  food placement (seeded PRNG from tick + snake head, no host randomness).
-- **plasma:** fullscreen 640×480 `SHADE` rect running a generated spark program (sin/cos field,
-  animated by uniform u0 = tick); PRESENT per frame; runs until `q`.
-- **vtext:** opens the file named by its single argument (default `/README`), paginates fbcon
-  output, `q`/space navigation, exit 0.
-- **README** file content ships in the disk image explaining the stack inside the machine itself.
+- **paint:** deterministic gallery (fills, lines, triangles, sprite), keys `1`–`4` switch scenes,
+  `q` exits (status 0). Uses `gpu_submit`; PRESENT per scene.
+- **snake:** 20×15 grid, timer-paced movement (`sleep`), `w/a/s/d`, deterministic PRNG food, score.
+  Game over → exit status = score; `q` quits with 0.
+- **plasma:** uploads a build-time spark program via syscall 19, fullscreen 640×480 `SHADE` with
+  `u0 = tick`, PRESENT per frame, `q` exits. Pure arithmetic shader (no branches — LANGUAGE §9.1).
+- **vtext:** opens `/README` (no argv in v1), paginates fbcon output, `q`/space navigation, exit 0.
+- **README** ships in the disk image and explains the stack from inside the machine.
 
-## 10. Testing hooks (used by S6–S9 gates)
+## 10. Testing hooks (used by session gates)
 
 - `--keys "ls\nrun paint\n"` preloads the keyboard queue; shell/apps consume it deterministically.
-- `--transcript FILE` records UART bytes; gates grep for `v-os>` and command output.
+- `--transcript FILE` records UART bytes (fd-1 writes are mirrored there).
 - `--frame-out FILE.png` snapshots final VRAM (after HALT or instruction budget) for screenshot
   evidence; apps that PRESENT can also be captured in window mode by the operator.
-- Canonical smoke test: `tests/boot_smoke.keys` = `help\nls\nrun paint\n` and
-  `tests/boot_smoke.expected` (transcript fragments). Committed in S6.
+- Canonical smoke tests (staged, because features land at different sessions):
+  - **S6b (embedded apps, no disk):** `help\nps\nrun demo\nexit\n` → prompt, demo output, exit 0.
+  - **S7b (disk apps):** `help\nls\ncat /README\nexit\n` and the app runs.
+  Both are committed as `tests/boot_smoke.keys` + transcript-fragment expectations at their stage.
 
 ## 11. Failure policy
 
-Panic on: kernel image corrupt at boot (magic/size), heap corruption, FS table invalid, trap cause
-without a handler, spawn of a name not in FS, or app image larger than 48 KiB. Panics are part of
-the demo's honesty: the machine never silently ignores a fault.
+Panic on: kernel image corrupt at boot (magic/version/size), heap corruption, FS table invalid or
+missing disk, trap cause without a handler, spawn of a name not in FS, app image larger than 48 KiB,
+or an app header whose `load_addr` is not its compiled slot. Panics are part of the demo's honesty:
+the machine never silently ignores a fault.

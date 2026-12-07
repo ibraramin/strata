@@ -5,7 +5,8 @@ The kernel, drivers, shell, and apps — written in V-lang (assembly only for `b
 - Contract: `docs/specs/OS.md` (frozen end state); machine contracts in `docs/specs/`.
 - Build: `bash OS/build.sh` → `build/kernel.vbin`, `build/apps/*.vbin`, `build/disk.img`.
 - Layout (target):
-  - `boot/` — `boot.s`, `trap.s`
+  - `boot/` — `trap.s` (kernel trap entry/exit + `__set_mscratch`); the kernel entry is
+    `Language/runtime/rt0-kernel.s`
   - `kernel/` — main, console/fb, panic, mem, trap, sched, syscalls, fs, shell
   - `drivers/` — uart, timer, keyboard, gpu, disk
   - `lib/` — libv: syscalls, print/format, string helpers, GPU helpers

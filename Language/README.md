@@ -5,7 +5,7 @@ Two crates plus runtime assembly:
 | Path | Package | Role |
 |---|---|---|
 | `vasm/` | `vasm` | two-pass assembler, disassembler, `.vbin` encode/decode (S2) |
-| `vlang/` | `vlang` | V-lang frontend (S3), backend (S4), spark target (S5) |
+| `vlang/` | `vlang` | V-lang frontend (S3), backend core (S4a), aggregates + exec suite (S4b), spark target (S5) |
 | `runtime/` | — | `rt0-halt.s`, `rt0-kernel.s`, `mem.s` primitives (allowed assembly) |
 
 - Contracts: `docs/specs/ISA.md` §9 (assembly syntax), `docs/specs/ABI.md` (image + CLI),

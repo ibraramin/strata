@@ -42,8 +42,9 @@ toolchain is Rust; everything that runs *inside* the machine is built in this re
 
 ## Status
 
-**S0 planning complete.** Contracts frozen: ISA, memory map, ABI, language, OS.
-Next: S1 — vCPU core (`docs/sessions/S1-vcpu-core.md`).
+**S0 planning complete — contract v1 frozen after panel review.** 11 build sessions + S9 buffer.
+Next: S1 — vCPU core (`docs/sessions/S1-vcpu-core.md`). Target: browser-ready showcase in ~4 weeks
+at 3 sessions/week, with a documented cut list.
 
 ## The rules that keep this shippable
 

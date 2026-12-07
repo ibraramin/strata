@@ -46,6 +46,6 @@ already contained empty area directories (`Cpu/`, `Gpu/`, `Language/`, `Drivers/
 
 - wasm32 toolchain proves unstable for the machine → switch exhibit to native + recorded demo,
   after ADR.
-- S3/S4 language work exceeds 2 sessions → cut language features (no structs in v1) before
+- S3/S4a/S4b language work exceeds plan → cut language features (no structs in v1) before
   touching the OS plan.
 - S5 spark work exceeds its session → ship FILL/LINE/TRI only and keep spark as CLI demo (cut #1).
