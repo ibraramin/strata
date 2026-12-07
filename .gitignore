@@ -1,0 +1,20 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Build output
+build/
+artifacts/
+
+# Generated binaries / images
+**/*.vbin
+**/disk.img
+**/*.ppm
+**/*.png
+
+# Editor / OS noise
+.DS_Store
+*.swp
+.idea/
+.vscode/
+*.log

@@ -1,0 +1,55 @@
+{
+  "project": "vl-stack",
+  "goal": "Self-built computing stack — custom 32-bit RISC CPU, custom GPU with shader VM, own systems language, OS + drivers + apps in that language — packaged as a browser-viewable showcase proving low-level depth in ~3 weeks of sessions.",
+  "north_star_ref": "docs/NORTH-STAR.md",
+  "current_phase": "S0 complete — planning corpus + frozen contracts + session briefs. Next: S1 vCPU core.",
+  "active_session": "none — start S1 in a fresh session",
+  "decisions": [
+    "S0: host toolchain Rust stable 1.92 / edition 2024, cargo workspace",
+    "S0: fully custom 32-bit fixed-width RISC ISA, machine-mode only, no FPU/paging/U-mode",
+    "S0: GPU = MMIO framebuffer + 32-byte command ring (FILL/LINE/TRI/SPRITE/SHADE/PRESENT) + spark fragment VM, synchronous submit",
+    "S0: language V-lang — strict C-like, 32-bit ints only, freestanding, spark shader target",
+    "S0: OS V-OS — single address space, 8 fixed app slots (64 KiB), preemptive RR 10-tick slices, VBFS flat read-only disk FS",
+    "S0: showcase = wasm32 raw-C-ABI build + static browser page (no wasm-bindgen, no CDN)",
+    "S0: working names vCPU/vGPU/V-lang/V-OS; branding chosen at S8",
+    "S0: 3 sessions/week, S1–S8 + S9 buffer; cuts only from ROADMAP ordered cut list"
+  ],
+  "open_risks": [
+    "Language + OS scope (S3–S4, S6–S7) are the schedule-critical path; cuts ordered in ROADMAP.md",
+    "WASM parity risk at S8 — mitigated by crate-boundary rule from S1 and the raw C ABI (no bindgen)",
+    "Cross-session drift — mitigated by frozen contracts + ADR rule + handoff signposts",
+    "Determinism bugs in GPU/timer — mitigated by instruction-based tick model and PNG/transcript goldens"
+  ],
+  "blocked_by": [
+    "Founder sign-off on docs/NORTH-STAR.md (draft v0) — does not block S1 start"
+  ],
+  "next_actions": [
+    "Founder reviews/edits docs/NORTH-STAR.md (founder-owned file)",
+    "Start a fresh session with the S1 kickoff prompt from docs/sessions/S1-vcpu-core.md",
+    "Follow the EOL ritual after S1: gate → 4-lane panel → state/handoff/CHANGELOG → commit → /new"
+  ],
+  "artifacts": [
+    "docs/NORTH-STAR.md",
+    "docs/ROADMAP.md",
+    "docs/specs/ISA.md",
+    "docs/specs/MEMORY-MAP.md",
+    "docs/specs/ABI.md",
+    "docs/specs/LANGUAGE.md",
+    "docs/specs/OS.md",
+    "docs/adr/0001-stack-decisions.md",
+    "docs/sessions/S1-vcpu-core.md",
+    "docs/sessions/S2-assembler-cli.md",
+    "docs/sessions/S3-lang-frontend.md",
+    "docs/sessions/S4-lang-backend.md",
+    "docs/sessions/S5-gpu-spark.md",
+    "docs/sessions/S6-kernel-v0.md",
+    "docs/sessions/S7-drivers-fs-apps.md",
+    "docs/sessions/S8-showcase.md",
+    "docs/sessions/S9-buffer.md",
+    "docs/activeContext.md",
+    "state/handoff/latest.md",
+    "scripts/gates/task-gate.sh"
+  ],
+  "last_updated": "2026-12-07",
+  "sessions_since_alignment_audit": 0
+}

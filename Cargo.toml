@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+# Members are added by the session that creates each crate.
+# S1: Cpu                    → vcpu
+# S2: Drivers, Tools/vrun    → vdev, vrun
+# S3/S4: Language/vasm, Language/vlang
+# S5: Gpu                    → vgpu
+# S8: Showcase/vshow         → vshow
+members = []
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+
+[profile.release]
+lto = "thin"
