@@ -2,8 +2,8 @@
   "project": "vl-stack",
   "goal": "Self-built computing stack \u2014 custom 32-bit RISC CPU, custom GPU with shader VM, own systems language, OS + drivers + apps in that language \u2014 packaged as a browser-viewable showcase proving low-level depth.",
   "north_star_ref": "docs/NORTH-STAR.md",
-  "current_phase": "S2 complete (gate 8/8) \u2014 vasm + vdev + vrun; next: S3 frontend (fresh session).",
-  "active_session": "S2 closed; start S3 in a fresh session",
+  "current_phase": "S2 verified closed at c3d6649 (audit); S3 frontend WIP uncommitted in tree (sema stub) \u2014 resume in a fresh S3 session.",
+  "active_session": "S2 audit closed; S3 frontend WIP awaits a fresh session",
   "decisions": [
     "S0: host toolchain Rust stable 1.92 / edition 2024, cargo workspace",
     "S0: fully custom 32-bit fixed-width RISC ISA, machine-mode only, no FPU/paging/U-mode",
@@ -44,7 +44,10 @@
     "S2 panel round 1: R1/Q1 APPROVED; R2 CHANGES_REQUESTED with two real device defects \u2014 UART STATUS bit1 read 1 instead of 0 (MEMORY-MAP \u00a76) and the WFI fast-forward falsified the retired count, freezing MTIME for mtimecmp*tick instructions. Both fixed: STATUS reads 0b01 (device, test, uart.s, READMEs); the timer keeps the true retired count and grants a tick_offset, with a vdev regression test and the timer_tick corpus case (110,000 instructions after a wake add two ticks)",
     "S2 panel round 1: Q2 CHANGES_REQUESTED on evidence only \u2014 invalid multi-filter cargo test invocations replaced with one filter per call, /var/tmp smoke fixtures moved into tests/smoke/, panel section filled before commit; the orchestrator's raw gate log is the execution evidence",
     "S2 close counts: 238 workspace tests (vcpu 168 + doctest, vasm 34 + doctest, vdev 19, vrun 15); 9 corpus cases (added timer_tick); gate 8/8 on the final tree",
-    "S2 final: R1/R2 re-reviews APPROVED on the delta; `label - label` is a constant distance (not an address), so `.space (end - start)` assembles; include-depth test added; workspace total 240 tests (vasm 36, vdev 19, vrun 15, vcpu 168, doctests 2)"
+    "S2 final: R1/R2 re-reviews APPROVED on the delta; `label - label` is a constant distance (not an address), so `.space (end - start)` assembles; include-depth test added; workspace total 240 tests (vasm 36, vdev 19, vrun 15, vcpu 168, doctests 2)",
+    "S2 audit (2026-12-08): the kickoff prompt was one phase stale \u2014 S2 was already implemented and committed at c3d6649; this session verified instead of rebuilding on a clean worktree: brief gate 7/7, workspace 240 tests, clippy clean, hello transcript exact, corpus 9/9, Cpu/specs untouched",
+    "S2 audit: the working tree holds an unfinished S3 frontend burst \u2014 Cargo.toml/lock add `Language/vlang`; untracked Language/vlang (4,440 `src/` lines) + tests/frontend (47 fixtures). At the 2026-12-08T03:58+06:00 snapshot: parser implemented (4,440 `src/` lines; 65 library unit tests pass), `sema::check` the remaining `unimplemented!`, no `.expected`/`.ast` goldens, frontend 9/10 failing. The writer is live: by 04:03 sema delegated to `check::run` and the crate was mid-refactor (14 compile errors), so the record is a snapshot, not a frozen state",
+    "S2 audit: bookkeeping-only commit; the S3 WIP is deliberately left uncommitted/untracked for the S3 session to review and finish under its own brief; no fresh S2 panel (no S2 diff \u2014 the c3d6649 handoff records the S2 panel verdicts)"
   ],
   "open_risks": [
     "S4b (aggregates) and S6b/S7a (syscalls/FS/driver) remain the critical path; cuts ordered in ROADMAP.md",
@@ -66,13 +69,19 @@
     "S2: no wasm32 build was attempted for vasm/vdev; both are core+alloc only with no host I/O, but S8 owns the parity check",
     "S2: `.include` resolution is relative to the name passed to assemble_named; vrun passes the CLI path, so a resolver must treat `from` as a path",
     "S2 fix: the WFI fast-forward adds ticks to tick_offset and never touches the retired instruction count; do not reintroduce a future retired index (the timer_tick corpus case fails if you do)",
-    "S2 fix: UART STATUS bit1 is reserved and reads 0 (0b01 total); S6b keyboard input will arrive on its own device, not by flipping this bit"
+    "S2 fix: UART STATUS bit1 is reserved and reads 0 (0b01 total); S6b keyboard input will arrive on its own device, not by flipping this bit",
+    "S3 WIP (uncommitted): at the 03:58 snapshot `sema::check` was the only stub and tests/frontend had no `.expected`/`.ast` goldens; frontend 9/10 failing (65 library unit tests pass). `cargo test --workspace` is RED until S3 completes \u2014 do not treat workspace green as the S3 gate",
+    "S3 WIP (uncommitted): a careless `git add -A` would commit an unfinished session; the S3 session must review Language/vlang + Cargo.toml/lock first (their mtimes postdate the S2 commit)",
+    "S3 WIP (uncommitted): a live writer is editing the tree (parser.rs 03:54:05, sema/mod.rs 04:03:05; sema now delegates to `check::run` and the crate was mid-refactor with 14 compile errors at 04:05); the snapshot is 2026-12-08T03:58+06:00 and the WIP advances \u2014 re-run `git status` and `cargo test -p vlang` before acting",
+    "S2 audit: the committed S2 handoff's 'Uncommitted files' section is stale (c3d6649 already contains those files); this audit's handoff supersedes it"
   ],
   "blocked_by": [],
   "next_actions": [
     "Start a fresh session with the S3 kickoff prompt from docs/sessions/S3-lang-frontend.md",
     "S3: read the S2 handoff signposts first (vasm API, corpus format, timer/WFI semantics); build the V-lang lexer/parser/AST/checker against LANGUAGE.md",
-    "After S3: gate -> 4-lane panel -> state/handoff/CHANGELOG -> commit -> /new"
+    "After S3: gate -> 4-lane panel -> state/handoff/CHANGELOG -> commit -> /new",
+    "S3 kickoff (fresh session): read state/handoff/latest.md, run `git status`, review the uncommitted Language/vlang + tests/frontend WIP (it is S3 work, not S2; parser exists, sema is the stub), then read LANGUAGE.md \u00a72-8 + ABI \u00a72, finish the sema implementation + `.expected`/`ast/minimal.ast` goldens, run `cargo test -p vlang` + check/emit-ast, panel, commit",
+    "Do not run `cargo test --workspace` expecting green until the S3 WIP is finished (vlang frontend currently fails 9/10)"
   ],
   "artifacts": [
     "docs/NORTH-STAR.md",
@@ -158,5 +167,5 @@
     "tests/smoke/include_main.s"
   ],
   "last_updated": "2026-12-08",
-  "sessions_since_alignment_audit": 3
+  "sessions_since_alignment_audit": 4
 }

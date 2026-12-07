@@ -5,6 +5,19 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — S2 audit (2026-12-08)
+
+- S2 verified closed at `c3d6649` rather than rebuilt (the kickoff was one phase stale). A clean
+  detached worktree re-ran the brief gate (7/7), the 240-test workspace suite, clippy, the
+  `hello, vcpu` transcript byte check and the 9-case corpus; `Cpu/` and `docs/specs/` are untouched
+  by that commit.
+- Recorded the unfinished S3 frontend burst that was sitting uncommitted in the working tree:
+  `Language/vlang` (lexer/AST/parser implemented and unit-tested; sema mid-implementation) and 47
+  `tests/frontend` fixtures with no `.expected`/`.ast` goldens. At the 03:58 snapshot the frontend
+  suite failed 9/10 while 65 library unit tests passed; by 04:03 the sema stub had been replaced and
+  the crate was mid-refactor (14 compile errors). The writer is live. The WIP is left uncommitted for
+  the S3 session; workspace-wide test runs are red until then.
+
 ### Added — S2 assembler, devmodels and CLI (2026-12-08)
 
 - `Language/vasm` (package `vasm`, workspace member): `no_std` + `alloc`, no `unsafe`, zero deps.

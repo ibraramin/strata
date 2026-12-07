@@ -2,17 +2,19 @@
 
 ## Current
 
-- **S2 complete: assembler + CLI.** `Language/vasm` (two-pass fixpoint assembler, exact
-  `li`/`la` = `LUI`+`ORI`, all v1 directives/pseudos, `--base` biasing, `.vbin` codec, disassembler
-  round-trip, injected `.include` resolver, `file:line:col` diagnostics), `Drivers/` (`vdev`: UART
-  transcript sink + deterministic instruction-derived timer with WFI fast-forward), `Tools/vrun`
-  (`asm`/`disasm`/`run`/`test`, loader validation/caps, step loop handling HALT/trap/deadlock/budget,
-  trace/transcript). `tests/asm/hello.s` prints `hello, vcpu`; the 9-case corpus is green.
-- DoD gate 8/8 (7 brief commands + workspace clippy); workspace suite 240 tests (vcpu 168, vasm 36,
-  vdev 19, vrun 15, doctests 2); 9/9 corpus cases. `Cpu/src` untouched; `docs/specs/*` untouched.
-  Panel round 1 found and closed two real device defects: UART STATUS bit1 and the WFI time base;
-  R1/R2 re-reviews APPROVED, Q1 APPROVED, Q2 evidence fixes re-reviewed.
-- **Next:** S3 — V-lang frontend. Fresh session, paste the kickoff from
+- **S2 verified closed (audit, 2026-12-08).** The kickoff was one phase stale: S2 is committed at
+  `c3d6649` (`vasm` + `vdev` + `vrun`, `hello, vcpu` transcript, 9-case corpus). Re-verified on a
+  clean worktree: brief gate 7/7 (the recursive-delete setup slot replaced with `true` under
+  harness policy), 240 workspace tests, clippy clean, transcript byte-exact, corpus 9/9,
+  `Cpu`/`docs/specs` untouched.
+- **S3 frontend WIP is uncommitted in the tree** (modified through 04:05, after the S2 commit):
+  `Cargo.toml`/`Cargo.lock` add `Language/vlang`; untracked `Language/vlang/` (4,440 lines of `src/`
+  at the 03:58 snapshot) + `tests/frontend/` (47 fixtures). At 03:58 the parser was implemented and
+  unit-tested (65 library unit tests), `sema::check` was the only stub, the frontend suite failed
+  9/10, and no `.expected`/`.ast` goldens existed. The writer is live: by 04:03 sema was replaced by
+  a `check::run` implementation and the crate was mid-refactor (14 compile errors). Re-check
+  `git status`/tests; do not trust the counts. Deliberately left uncommitted for S3.
+- **Next:** S3 — resume the WIP. Fresh session, paste the kickoff from
   `docs/sessions/S3-lang-frontend.md`.
 
 ## Recent decisions
@@ -32,20 +34,26 @@
   both comparator halves re-arm.
 - (S2) Corpus case = `<name>.s` + exact `.out` transcript + `.exit` code; 9 cases include timer-IRQ,
   timer-tick/time-base, and trap round-trip.
+- (S2 audit) Stale kickoff → verify the committed tree, don't rebuild; the uncommitted S3 WIP is a
+  separate writer and is not folded into S2; audit commit is bookkeeping-only.
+- (S2 audit) Workspace-wide gates are RED until S3 finishes (`vlang` frontend 9/10 fail); S2 evidence came from
+  a clean worktree at `c3d6649`.
 
 ## In progress
 
-- Nothing. S2 is closed; S3 has not started.
+- S3 frontend WIP (uncommitted): parser implemented; sema is being written by a live writer (mid-
+  refactor at 04:03, crate not compiling); no `.expected`/`.ast` goldens. Do not commit as S2; do not
+  trust the counts; do not expect workspace green.
 
 ## Next up (in order)
 
-1. S3 frontend → S4a backend core → S4b aggregates/exec → S5 GPU/spark.
+1. S3 frontend (resume the uncommitted WIP) → S4a backend core → S4b aggregates/exec → S5 GPU/spark.
 2. S6a kernel core → S6b syscalls/shell → S7a disk/FS/GPU driver → S7b apps.
 3. S8 wasm exhibit → S9 buffer/hardening.
 
 ## Blockers
 
-- None.
+- None. (The workspace is red only because the unfinished S3 WIP is in the tree.)
 
 ## Guardrails
 
@@ -53,4 +61,5 @@
 - One session = one brief; cuts only from the ROADMAP ordered list; stop at ~2× a brief.
 - Every session ends with gate → 4-lane panel → handoff/state/CHANGELOG → commit → fresh session.
 - `vcpu` is host-I/O-free and deterministic; `vasm`/`vdev` are too — host I/O lives in `vrun`.
+- The tree currently holds uncommitted S3 WIP; never `git add -A` before reviewing `git status`.
 - Visual sessions require an inspected screenshot + vision verdict + sha256 in the handoff.
