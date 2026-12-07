@@ -202,8 +202,8 @@ Registers: `r0–r31`, 32-bit, signed **16.16 fixed point** for math ops. `r31` 
 | 2 | MOV rd, ra | `rd = ra` |
 | 3 | ADD rd, ra, rb | `rd = ra + rb` |
 | 4 | SUB rd, ra, rb | `rd = ra - rb` |
-| 5 | MUL rd, ra, rb | `rd = (ra * rb) >> 16` (signed) |
-| 6 | DIV rd, ra, rb | `rd = (ra << 16) / rb`, 0 if rb == 0 |
+| 5 | MUL rd, ra, rb | `rd = (i64(ra) * i64(rb)) >> 16` (signed; 64-bit intermediate, truncated on store) |
+| 6 | DIV rd, ra, rb | `rd = (i64(ra) << 16) / i64(rb)`, 0 if rb == 0 (64-bit intermediate) |
 | 7 | MIN rd, ra, rb | signed min |
 | 8 | MAX rd, ra, rb | signed max |
 | 9 | ABS rd, ra | `rd = |ra|` |
@@ -211,15 +211,17 @@ Registers: `r0–r31`, 32-bit, signed **16.16 fixed point** for math ops. `r31` 
 | 11 | FRAC rd, ra | `ra & 0xFFFF` |
 | 12 | SIN rd, ra | radians, LUT 1024 entries, result 16.16 |
 | 13 | COS rd, ra | radians, LUT 1024 entries, result 16.16 |
-| 14 | SQRT rd, ra | integer sqrt of `ra`, negative → 0 |
+| 14 | SQRT rd, ra | `isqrt(i64(ra) << 16)` (4.0 → 2.0), negative → 0 |
 | 15 | CLAMP01 rd, ra | clamp to [0, 1] in 16.16 |
 | 16 | PACK rd | from `r28,r29,r30` (16.16 channel values): `c8 = clamp((c16*255 + 0x8000) >> 16, 0, 255)`; `rd = 0xFF000000 \| b8<<16 \| g8<<8 \| r8` |
 | 17 | SAT rd | clamp to [0, 0x10000] (helper) |
 | 18–63 | — | reserved (GPU treats as HALT) |
 
-Fixed-point convention: `1.0 = 0x0001_0000`; sin/cos/sqrt take/return 16.16. Colors are produced
-by `PACK` from 16.16 channels; no shift opcode is needed. Exact LUT tables and rounding are defined
-by golden tests in S5 (`Gpu/README.md` records the constants).
+Fixed-point convention: `1.0 = 0x0001_0000`; sin/cos/sqrt take/return 16.16. All arithmetic ops
+use **64-bit intermediates** and truncate to the 32-bit register on store (`1.0*1.0 = 1.0`,
+`1.0/1.0 = 1.0`); no traps. Colors are produced by `PACK` from 16.16 channels; no shift opcode is
+needed. Exact LUT tables and rounding are defined by golden tests in S5 (`Gpu/README.md` records the
+constants).
 
 ## 10. Future (explicitly deferred; needs ADR)
 

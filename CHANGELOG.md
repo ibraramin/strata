@@ -7,7 +7,7 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ### Changed — S0 revision (2026-12-08)
 
-- Contract v1 revised after the 4-lane S0 panel (ADR-0002): `li/la` expand via `LUI`+`ADDI`;
+- Contract v1 revised after the 4-lane S0 panel (ADR-0002): `li/la` expand via `LUI`+`ORI`;
   control-transfer alignment traps are cause 2; `EBREAK`+`mtvec==0` stops the runner; `WFI`
   wake/deadlock rules pinned; `HALT` carries a full 32-bit status; `a1` is a secondary result
   register; `--base` biases labels; loader enforces class caps.
@@ -18,7 +18,7 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 - OS: single `_start` from `rt0-kernel.s`, staged init (S6a/S6b/S7a/S7b), fd 1 mirrored to both
   consoles, 8×16 font asset, VBFS `reserved u32`, spawn header/slot validation.
 - Language: `sizeof`/`alignof` are grammar special forms; spark v1 is straight-line arithmetic only;
-  `PACK` converts 16.16 channels internally.
+  `PACK` converts 16.16 channels internally; spark math uses 64-bit intermediates with 32-bit store.
 - Sessions: S4/S6/S7 split into S4a/S4b, S6a/S6b, S7a/S7b (11 build sessions + S9 buffer);
   every DoD gate made constructible (temp dirs, expected-exit wrapping, fixtures, all app runs).
 

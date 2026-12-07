@@ -23,7 +23,9 @@ would have forced S1/S2 to guess or bake wrong behavior into conformance vectors
 
 ## Decisions
 
-1. ISA: `li/la` = `LUI hi20` + `ADDI lo12` (sign-extension compensated by `+0x800` rounding).
+1. ISA: `li/la` = `LUI hi20` + `ORI lo12` (low half ≤0xFFF, so no sign bias); conformance
+   asserts bits 11/27/31 and low-12=0x800. `LUI` takes the 20-bit upper-word value with no low-bit
+   restriction.
 2. ISA: control-transfer misalignment = cause 2, `mtval` = target, no dest write; fetch-time
    misalignment remains cause 1. `EBREAK` always traps; trap with `mtvec == 0` stops the runner with
    exit 1 ("unhandled trap"). `WFI` wake = `(mie & mip) != 0`; deterministic retire/wake rules and
@@ -40,7 +42,8 @@ would have forced S1/S2 to guess or bake wrong behavior into conformance vectors
 5. Kernel: single `_start` from `rt0-kernel.s`; no `OS/boot/boot.s`; trap stub installed from
    `kmain`. OS init is staged (S6a, S6b, S7a, S7b) toward the frozen end state.
 6. Language: `sizeof`/`alignof` are EBNF special forms; spark v1 is straight-line arithmetic only;
-   `PACK` converts 16.16 channels to 8-bit internally; the spark scheduler/upload path is syscall 19.
+   `PACK` converts 16.16 channels to 8-bit internally; spark arithmetic uses 64-bit intermediates
+   (wrap on 32-bit store); the upload path is syscall 19.
 7. Session slate split to keep each burst realistic: S4a/S4b, S6a/S6b, S7a/S7b → 11 build sessions +
    S9 buffer, calendar 4 weeks at 3 sessions/week. Gates fixed: temp dirs created, expected-failure
    steps wrapped, `sed` instead of `head` under pipefail, fixtures produced by tasks, all app runs

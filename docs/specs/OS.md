@@ -25,14 +25,14 @@ for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMOR
 
    | Stage | Adds |
    |---|---|
-   | S6a | `uart_init → fb_init → console_init → trap_init (mtvec + mscratch = 0x0010_0000) → mem_init → timer_init → kbd_init (scripted stub) → sched_init → embedded demo/crash apps → scheduler_run` |
-   | S6b | + `syscall_init`, embedded `shell_spawn` |
+   | S6a | `uart_init → fb_init → console_init → trap_init (mtvec + mscratch = 0x0010_0000) → mem_init → timer_init → kbd_init (scripted stub) → sched_init → embedded demo/ticker apps → scheduler_run` |
+   | S6b | + `syscall_init`, embedded `shell_spawn`, embedded `crash` app |
    | S7a | + `gpu_init`, `disk_init`, `fs_init`, shell loads apps from VBFS |
    | S7b | + GPU shader upload path used by `plasma`; app set complete |
 
    End state:
    `uart_init → fb_init → console_init → trap_init → mem_init → timer_init → kbd_init →
-    gpu_init → disk_init → fs_init → sched_init → shell_spawn → scheduler_run`.
+    gpu_init → disk_init → fs_init → syscall_init → sched_init → shell_spawn → scheduler_run`.
 4. `kmain` never returns; if it does, HALT(1).
 
 ## 3. App slots & process model
@@ -48,9 +48,10 @@ for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMOR
 | `snake` | 2 | `0x0012_0000` | timer + keyboard game |
 | `plasma` | 3 | `0x0013_0000` | spark SHADE fullscreen demo |
 | `vtext` | 4 | `0x0014_0000` | view `/README` with fbcon output |
-| `demo` | 5 | `0x0015_0000` | S6a/S6b embedded scheduler demo (pre-disk only) |
-| `crash` | 6 | `0x0016_0000` | S6b panic-path app (pre-disk only) |
-| — | 7 | — | free |
+| `demo` | 5 | `0x0015_0000` | S6a/S6b embedded scheduler demo (removed at S7a) |
+| `crash` | 6 | `0x0016_0000` | S6b embedded panic-path app (removed at S7a) |
+| `gputest` | 5 | `0x0015_0000` | S7a GPU driver test app (takes the demo slot) |
+| — | 6–7 | — | free after S7a |
 
 - Max 8 processes; shell is pid 1. `spawn(path)` requires an **absolute `/name`** path; it copies the
   app image from the FS into its compiled slot; if the slot is occupied, return `-EBUSY`.
@@ -62,8 +63,9 @@ for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMOR
 - Kernel is single-threaded on one stack; interrupts are disabled in the trap handler; all
   scheduling happens at trap exit. Blocking kernel calls: `read_key`, `wait`, `sleep` — each yields
   in a loop.
-- `spawn` validates: magic/version, `load_addr == slot base`, payload within the slot's 48 KiB cap,
-  entry 4-byte aligned and inside the image. Any mismatch → `-EINVAL` (or panic at boot for shell).
+- `spawn` validates: magic/version, `load_addr == slot base`, payload within 49,128 B
+  (48 KiB − 24 B header), entry 4-byte aligned and inside the image. Any mismatch → `-EINVAL`
+  (or panic at boot for shell).
 
 ## 4. Scheduling
 
@@ -102,7 +104,8 @@ case-sensitive).
   `readdir` enumerates (syscall 16).
 - Build-time packer: `vrun disk pack <dir> -o disk.img` (S7a) sorts files by name, rejects oversized
   names/counts (>64 files, >15 chars), zero-pads the last sector. Disk size is sectors×512.
-- The shipped image contains `/shell`, `/paint`, `/snake`, `/plasma`, `/vtext`, `/README`.
+- The shipped image contains `/shell`, `/paint`, `/snake`, `/plasma`, `/vtext`, `/gputest`,
+  `/README`.
 
 ## 7. Console, framebuffer, keyboard, GPU
 
@@ -128,7 +131,7 @@ Bare app names map to `/name`; all file commands accept `/name`.
 | Command | Behavior |
 |---|---|
 | `help` | static command list |
-| `ls` | list FS files with sizes via `readdir` |
+| `ls` | list FS files with sizes via `readdir` + `open`/read-to-EOF (no stat syscall) |
 | `cat <file>` | print file to fd 1 (mirrored) |
 | `run <app>` | `spawn("/"+app)`, wait, print exit status |
 | `<app>` | alias for `run <app>` (paint/snake/plasma/vtext/demo/crash) |
@@ -149,7 +152,8 @@ Unknown command → `unknown: <cmd>`.
 - **snake:** 20×15 grid, timer-paced movement (`sleep`), `w/a/s/d`, deterministic PRNG food, score.
   Game over → exit status = score; `q` quits with 0.
 - **plasma:** uploads a build-time spark program via syscall 19, fullscreen 640×480 `SHADE` with
-  `u0 = tick`, PRESENT per frame, `q` exits. Pure arithmetic shader (no branches — LANGUAGE §9.1).
+  `u0 = tick << 8` (tick scaled into 16.16), PRESENT per frame, `q` exits. Pure arithmetic shader
+  (no branches — LANGUAGE §9.1).
 - **vtext:** opens `/README` (no argv in v1), paginates fbcon output, `q`/space navigation, exit 0.
 - **README** ships in the disk image and explains the stack from inside the machine.
 

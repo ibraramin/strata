@@ -214,7 +214,7 @@ use the `rs1` field as a 4-bit unsigned immediate.
 | Pseudo | Expansion |
 |---|---|
 | `nop` | `addi r0, r0, 0` |
-| `li rd, imm32` | `lui rd, ((imm + 0x800) >> 12) & 0xFFFFF` ; `addi rd, rd, imm & 0xFFF` (`ADDI` sign-extends; the `+0x800` rounding compensates). Second instruction omitted when `imm & 0xFFF == 0`. |
+| `li rd, imm32` | `lui rd, (imm >> 12) & 0xFFFFF` ; `ori rd, rd, imm & 0xFFF` (the low half is 0–0xFFF, so `ORI`'s sign-extension is a no-op). Second instruction omitted when `imm & 0xFFF == 0`. |
 | `la rd, label` | `li rd, base + label_offset` (final absolute address) |
 | `mv rd, rs` | `addi rd, rs, 0` |
 | `not rd, rs` | `xori rd, rs, -1` |
@@ -227,9 +227,10 @@ use the `rs1` field as a 4-bit unsigned immediate.
 | `bnez rs, label` | `bne rs, r0, label` |
 
 `li`/`la` always emit at most 2 instructions and must produce the exact 32-bit value (conformance
-tests assert round-trip for constants with bits 11, 27 and 31 set). `lui rd, imm20` takes the raw
-20-bit field value (`rd = imm20 << 12`); the assembler rejects operands ≥ 2^20 or with low 12 bits
-set. `auipc` uses the same operand convention.
+tests assert round-trip for constants with bits 11, 27 and 31 set, plus low-12 = 0x800 and
+0xFFFF_FFFF). `lui rd, imm20` takes the 20-bit upper-word value (`rd = imm20 << 12`, range
+[0, 2^20)); there is no low-bit restriction on the operand. `auipc` uses the same operand
+convention.
 
 Branch/JAL ranges: signed byte offset of the field — B: ±2^15, J: ±2^20. With 4-byte alignment the
 furthest positive target is 4 bytes short of the nominal limit; the assembler errors on out-of-range

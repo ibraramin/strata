@@ -15,8 +15,9 @@
 - V-lang: strict C-like, 32-bit ints only; freestanding runtime; spark target for shaders.
 - V-OS: single address space, 8 app slots of 64 KiB, RR preemption, VBFS flat read-only FS.
 - Showcase: wasm32 raw-C-ABI module + plain static page (no bindgen, no CDN).
-- S0 panel fixes (ADR-0002): trap stack split, LUI+ADDI `li`, syscalls 16–19, `/name` paths,
-  single `_start`, staged OS init, straight-line spark, session splits (S4a/b, S6a/b, S7a/b).
+- S0 panel fixes (ADR-0002): trap stack split, LUI+ORI `li`, syscalls 16–19, `/name` paths,
+  single `_start`, staged OS init, straight-line spark (64-bit intermediates), session splits
+  (S4a/b, S6a/b, S7a/b).
 
 ## In progress
 
