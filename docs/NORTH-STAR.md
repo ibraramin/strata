@@ -1,7 +1,7 @@
 # NORTH STAR — VL Stack
 
 > **Founder-owned.** This file is drafted by the planning session and edited only by the founder.
-> Agents read it; they never rewrite it. Status: **draft v0 — awaiting founder sign-off**.
+> Agents read it; they never rewrite it. Status: **approved v1 (founder, 2026-12-08)**.
 
 ## Goal
 
@@ -21,8 +21,9 @@ gives reviewers a single narrative instead of scattered repositories.
 
 ## Current stage
 
-**Phase S0 complete:** contracts frozen, roadmap + session briefs written.
-Next phase: **S1 — vCPU core**. Target: showcase-ready in **3 weeks of build sessions + 1 buffer week**.
+**Phase S0 complete:** contracts frozen, roadmap + session briefs written, north star approved.
+Next phase: **S1 — vCPU core**. Target: showcase-ready in **4 weeks at 3 sessions/week**
+(11 build sessions + 1 buffer/hardening session), with the ROADMAP cut list as the schedule valve.
 
 ## Non-goals (locked; do not add without founder approval)
 
@@ -48,7 +49,9 @@ Next phase: **S1 — vCPU core**. Target: showcase-ready in **3 weeks of build s
 
 ## Founder sign-off
 
-- [ ] Goal, non-goals, and success metrics approved (edit as needed).
-- Deadline target: 3 build weeks + 1 buffer week, 3 sessions/week. Founder may change; record in ADR.
+- [x] Goal, non-goals, and success metrics approved (founder, 2026-12-08).
+- Deadline target: 4 weeks at 3 sessions/week (11 build sessions + 1 buffer/hardening session).
+  Changes require an ADR.
 - Definition of "portfolio-ready" in the founder's own words:
-  _«FOUNDER-FILL»_
+  Approved: the five success metrics above, demonstrated from a clean clone with only the documented
+  commands.

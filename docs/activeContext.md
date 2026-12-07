@@ -34,7 +34,7 @@
 
 ## Blockers
 
-- None that block S1. North-star sign-off is pending but S1 may proceed.
+- None. `docs/NORTH-STAR.md` approved by the founder on 2026-12-08; S1 may proceed.
 
 ## Guardrails
 

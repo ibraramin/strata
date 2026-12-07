@@ -44,7 +44,7 @@ kernel/drivers/apps — packaged as one viewable showcase, finishable in a few w
 
 ## Blockers
 
-- None block S1. Founder sign-off on `docs/NORTH-STAR.md` is pending.
+- None. Founder approved `docs/NORTH-STAR.md` on 2026-12-08; S1 may start immediately.
 
 ## Next actions (ordered)
 
@@ -71,6 +71,7 @@ kernel/drivers/apps — packaged as one viewable showcase, finishable in a few w
 | Panel findings resolved | 4-lane verdicts + confirmation lanes | Q1 CHANGES→handoff written; R1/R2/Q2 blocking findings fixed in contracts/gates; confirmation CHANGES (li, LUI, spark, roster) fixed at `e0eabe8`; narrow lane CHANGES (plasma `u0`) fixed at `794a5ec` |
 | Git repository and clean tree | `git log --oneline -4`; `git status --porcelain` | `794a5ec, e0eabe8, 0abf1e2, 9ebded5`; empty |
 | Visual evidence | n/a | no visual/UI work this session (screenshot gate not triggered) |
+| North star approved | founder message: "All approved" (2026-12-08) | status `approved v1`; deadline aligned to 4 weeks; `blocked_by` cleared |
 
 ## Signposts for the next session
 
