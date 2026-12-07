@@ -1,0 +1,12 @@
+[package]
+name = "vcpu"
+description = "vCPU machine core: decoder/executor, trap engine, IRQ sampling, bus (VL Stack)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "vcpu"
+path = "src/lib.rs"
+
+[dependencies]

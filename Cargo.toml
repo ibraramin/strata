@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
 # Members are added by the session that creates each crate.
-# S1: Cpu                    → vcpu
+# S1: Cpu                    → vcpu (added)
 # S2: Drivers, Tools/vrun    → vdev, vrun
 # S3/S4: Language/vasm, Language/vlang
 # S5: Gpu                    → vgpu
 # S8: Showcase/vshow         → vshow
-members = []
+members = ["Cpu"]
 
 [workspace.package]
 edition = "2024"
