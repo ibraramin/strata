@@ -1,0 +1,13 @@
+[package]
+name = "vdev"
+description = "Deterministic device models for the vCPU bus: UART console and timer (VL Stack)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "vdev"
+path = "src/lib.rs"
+
+[dependencies]
+vcpu.workspace = true

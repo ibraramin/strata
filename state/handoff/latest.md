@@ -1,67 +1,143 @@
-# Handoff — S1 — vCPU core (`vcpu`), 168 conformance vectors
+# Handoff — S2 — assembler, devmodels and CLI (`vasm`, `vdev`, `vrun`)
 
 ## Objective (what this session was asked to deliver)
 
-Implement the frozen ISA (`docs/specs/ISA.md` v1) as a deterministic, testable machine core —
-registers, decoder/executor, trap engine, IRQ lines, a bus with RAM plus a test device. No assembler,
-no CLI (that is S2). Contracts: `ISA.md` and `MEMORY-MAP.md` §1–2.
+Make the machine usable from the outside: a two-pass assembler/disassembler with the frozen `.vbin`
+format, UART + timer devices, and a runner CLI. End state: `hello.s` assembles and prints over the
+emulated serial port, deterministically, and the assembly conformance corpus is gated by
+`vrun test`. Contracts: `docs/specs/ISA.md` §9, `ABI.md`, `MEMORY-MAP.md` §5–6.
 
 ## Phase / status
 
-- Phase: S1 — **GREEN** (re-verified from ground truth in a fresh audit session; no core change).
-- Commits: `3366e43` `S1: vCPU core + conformance vectors` (original implementation);
-  `1fbd0ce` `S1: audit follow-up — 5 conformance vectors (168 total)` (this session);
-  this file is the closing state commit.
-- Contracts touched: **none** — `docs/specs/ISA.md` and `MEMORY-MAP.md` v1 unchanged; no ADR needed.
+- Phase: S2 — **GREEN**. DoD gate 8/8 on the final tree; workspace 240 tests; 9/9 corpus cases.
+- Commit: `S2: assembler, disassembler, UART/timer, vrun CLI` — the closing commit that contains
+  this handoff (the hash is assigned when git creates it, so it cannot be recorded inside itself).
+- Round 1 of the 4-lane panel found two real blocking defects in the device layer (UART `STATUS`
+  bit 1, WFI time base). Both are fixed and covered by new tests; the re-review verdicts are
+  recorded in the panel section below.
+- Contracts touched: **none** — `docs/specs/*` are byte-identical (`git diff -- docs/specs` empty).
+  No ADR was needed: the brief's "li via ADDI" line is the known erratum; the frozen contract is
+  `li`/`la` = `LUI`+`ORI` (`ISA.md` §9, ADR-0002), which is what is implemented.
+- `Cpu/` (package `vcpu`) is untouched (`git diff -- Cpu` empty); the core remains the S1 artifact.
 
 ## What this session actually did
 
-The brief was already implemented and committed at `3366e43`. Re-implementing would have destroyed a
-verified artifact, so this session audited it instead of redoing it:
+1. Read `AGENTS.md`, `state/`, `docs/activeContext.md`, the S2 brief, `Cpu/README.md`
+   §"v1 semantics notes", `ISA.md` §3–§9, `ABI.md`, `MEMORY-MAP.md` §1–§6.
+2. Added workspace members `Drivers`, `Language/vasm`, `Tools/vrun` (Cargo.lock updated).
+3. **`Language/vasm`** (`vasm`, `no_std`+`alloc`, zero deps, no `unsafe`, no host I/O):
+   line lexer (comments, char/string escapes, `_` digit separators), precedence-climbing expression
+   parser with a 64-level nesting bound and a documented table, labels + `.org/.align/.byte/.half/
+   .word/.space/.ascii/.asciz/.equ/.set/.include/.global`, every v1 opcode, all pseudo-instructions,
+   exact `li`/`la` (`LUI`+`ORI`, ORI omitted when the low 12 bits are zero, 32-bit range-checked),
+   `--base` label/`.org` biasing, forward-only `.org`, constant-only `.org/.align/.space` operands,
+   branch/JAL range+alignment checks with the label distance in the message, duplicate-symbol checks,
+   `.include` through an injected `IncludeResolver` (depth 16, cycle rejection), `.vbin` encode/
+   decode, and a disassembler whose text re-assembles to the identical word.
+   Layout is an instruction-size **fixpoint**: a forward label's low 12 bits decide whether `la`
+   omits its `ORI`; a size that never settles is rejected instead of looping.
+4. **`Drivers/`** (`vdev`, `no_std`, implements `vcpu::Device`): UART console at `0x0070_1000`
+   (TX transcript sink, `STATUS` reads `0b01` — tx_ready always 1, rx_ready reserved 0, CTRL reset
+   `0b11`, disabled writes dropped, wide writes transmit the low byte) and timer at `0x0070_0000`
+   (`MTIME = tick_offset + retired / tick_instrs` with the true instruction count, MTIMECMP halves
+   each re-arm, level IRQ line 0 while enabled+armed+reached, `fast_forward_to_deadline` adds the
+   skipped ticks to `tick_offset` without falsifying the time base).
+5. **`Tools/vrun`** (`vrun`): `asm`/`disasm`/`run`/`test` with `--base`, `--headless`,
+   `--max-instr`, `--tick-instrs`, `--trace`, `--transcript`; frozen-but-unimplemented flags
+   (`--window`, `--frame-out`, `--keys`, `--disk`) and `lang`/`disk` are rejected with exit 2
+   instead of being silently ignored. Loader validates magic/version/length, RAM bounds and class
+   caps (kernel ≤ 512 KiB at 0, app ≤ 48 KiB − 24 at slot bases, generic ≥ `0x0018_0000`), copies
+   into zeroed RAM and sets `pc`/`sp`/`a0`. The run loop owns stepping so MTIME advances per retired
+   instruction, maps HALT/trap/deadlock/budget to the frozen exit codes, and reports pc + step/fetch
+   counts on every failure. The trace fetch only happens when `--trace` is requested.
+6. Assets: `tests/asm/hello.s` writes `hello, vcpu\n` then `HALT(0)`; `tests/conformance/` has 9
+   cases (hello, arith, mem, pseudo, trap, uart, csr, timer, timer_tick) with exact `.out`
+   transcripts and `.exit` codes. `timer.s` checks `mcause` and `mepc` after WFI; `timer_tick.s`
+   asserts that a WFI fast-forward does not freeze `MTIME` (110,000 instructions after the wake add
+   two ticks). `tests/smoke/` holds the reproducible `--base 0x100000` and `.include` fixtures.
+7. READMEs for `Language/vasm/`, `Drivers/`, `Tools/vrun/`; `CHANGELOG`, `activeContext`,
+   `ROADMAP` status and this handoff updated; state appended.
 
-1. Read `AGENTS.md`, `state/session-state.json`, `state/handoff/latest.md`, `docs/activeContext.md`,
-   `docs/specs/ISA.md` (all), `docs/specs/MEMORY-MAP.md` §1–2, and the full `Cpu/` tree.
-2. Independently ran the DoD gate and traced the implementation against the ISA.
-3. Dispatched the 4-lane panel required by the brief: R1 (ISA semantics), R2 (bus/traps/determinism),
-   Q1 (scope), Q2 (DoD/evidence). All four returned APPROVED; no blocking code finding.
-4. Closed the coverage gaps the panel cited with **five test-only vectors** (no `Cpu/src` change):
-   `CSRRC rs1=r0`, `CSRRSI` set path, `CSRRCI uimm=0`, `AUIPC` reserved bit 20, and a device mapped
-   exactly at `ram_size()` (the RAM→VRAM adjacency the frozen map depends on).
-5. Mutation-checked the new bus vector: changing `base < self.ram.size()` to `<=` makes
-   `Cpu/tests/bus.rs:48` panic (the `map(..).unwrap()`); the tree was restored and
-   `git diff -- Cpu/src` is empty.
-6. A fresh confirmation lane returned CHANGES_REQUESTED **only** on EOL artifact count drift
-   (docs still said 163). That drift is fixed in this commit set; the lane's other two items
-   (gate result, empty `Cpu/src` diff) were closed by direct shell evidence below.
+## Decisions made (append-only; mirrored into state/session-state.json)
 
-## Decisions made (append-only; also mirrored into state/session-state.json)
+- **Erratum honored.** `li`/`la` are `LUI`+`ORI` with the ORI omitted when `imm & 0xFFF == 0`;
+  tests pin constants with bits 11/27/31 and low-12 `0x800`/`0xFFFF` plus the omission cases.
+- **Layout fixpoint** for symbol-dependent instruction sizes; convergence guard instead of a hang.
+- **Header rules**: `entry` = `_start` when defined else `base`; `load_addr` = `base`; `stack_top` =
+  `0x000F_0000` at base 0 else `base + 0x1_0000` (ABI §4). Payload starts at offset 0.
+- **Control-transfer operands**: numeric = byte offset, label reference = target address. This is
+  what makes disassembly re-assemble exactly; documented in the vasm README.
+- **UART**: transcript sink only in v1 (RX reserved); `STATUS` reads `0b01` per MEMORY-MAP §6; `SW`/
+  `SH` to TX transmit one byte, matching a byte latch.
+- **Timer**: `MTIME` counts fetched instruction words plus a `tick_offset` granted only by the WFI
+  fast-forward — the retired count is never falsified, so ticks after a wake still cost
+  `tick_instrs` instructions (round-1 R2 finding B2). Comparator writes are level-model re-arms: a
+  value above MTIME de-asserts, a value at/below MTIME stays asserted. Sub-word `CTRL` writes only
+  honour the byte containing bit 0.
+- **Runner**: owns the step loop because the timer must be sampled between every instruction; the
+  budget counts machine steps (`Machine::step` calls), matching `run_until` semantics. WFI is a
+  deadlock only when `mie` bit 0 is clear, no timer is enabled+armed, or the timer cannot ever reach
+  its comparator — never an instruction-budget decision (ISA §8).
+- **Exit codes**: 0 = HALT `a0 == 0`; 1 = trap/deadlock/budget/non-zero HALT/unreadable input/
+  assembler diagnostics/bad header; 2 = CLI usage (unknown command/flag/missing argument, or a frozen
+  flag not implemented in S2). Documented in the vrun README.
+- **Corpus format**: `<name>.s` + exact `<name>.out` (missing = empty) + `<name>.exit` (missing = 0).
+  Corpus discovery walks up to `tests/conformance`, so both the repo root and `cargo test -p vrun`
+  work.
 
-- **Audit, don't redo.** `Cpu/src/*` is byte-identical to `3366e43` (`git diff -- Cpu/src` empty).
-  All session changes are tests plus the README count.
-- **Five coverage vectors added** (163 → 168; alu 41→42, system 56→59, bus 20→21), each derived from
-  a spec clause the panel named: ISA §7 no-write rules, ISA §3 U-format bit 20, MEMORY-MAP §1
-  adjacency at `0x0040_0000`.
-- **The two CSR no-write vectors pin `rd = old`, not the suppressed write.** In v1 every CSR write is
-  value-idempotent (`old & !0 == old`), so the skip branch is architecturally unobservable; the test
-  comments say so instead of over-claiming. They still fail if a skip path drops the `rd` read.
-- **The bus adjacency vector is discriminating.** It writes `0xDEAD_BEEF` through `ram_mut()` and
-  reads it back through the bus, so "last RAM word" cannot be satisfied by a zero-filled device.
-- **Panel outcome:** R1/R2/Q1/Q2 APPROVED; one fresh-lane CHANGES_REQUESTED on docs drift only,
-  fixed here. Zero unresolved blocking findings on code.
+## Panel outcome (4 lanes, disjoint scopes)
+
+Round 1:
+
+- **R1 (reviewer, assembler correctness/round-trip): APPROVED (round 1) and APPROVED (round 2
+  delta).** No blocking/major findings. Its minors were applied: 32-bit range checks for `li`/`.word`, constant-only `.org`/`.align`/`.space`
+  operands, a 64-level expression-nesting bound, accurate `.align` diagnostics, reserved-encoding and
+  missing-directive tests, and wording fixes (constants must be defined before use, `.align` aligns
+  the payload offset, HALT/non-aligned-caveat in the round-trip claim). `reg.rs` doc corrected.
+  Round 2 closed the remaining behavioral minor: `label - label` now evaluates to a constant
+  distance (so `.space (end - start)` works and a branch target given as a distance is an offset),
+  and the `.include` depth cap gained a test.
+- **R2 (reviewer, CLI contract/exit codes/determinism): CHANGES_REQUESTED (round 1) →
+  APPROVED (round 2).**
+  B1 (`STATUS` bit 1 must read 0) fixed in the device, the unit test, `uart.s`, and the READMEs.
+  B2 (WFI fast-forward falsified the retired count) fixed with `tick_offset`; regression
+  `timer::tests::fast_forward_keeps_the_instruction_time_base` plus the `timer_tick.s` corpus case
+  prove that ticks still cost `tick_instrs` after a wake. Sub-word `CTRL` writes tightened, trace
+  pre-fetch gated on `--trace`, loader generic-base comment added, and the suggested CLI coverage
+  (unreadable files, bad version, kernel cap, RAM end, `--tick-instrs` discrimination) added;
+  its remaining nitpicks (diagnostic spacing, stale STATUS comment, MTIME wording, sandbox path,
+  timer_tick comment) were also applied.
+- **Q1 (requirements-reviewer, verbatim scope): APPROVED.** Tasks 1–7 present, no scope creep, no
+  cuts needed, erratum honored. Its diagnostic-uniformity note was applied: HALT/trap/budget/
+  deadlock messages all carry the pc (where meaningful) plus step and fetched counts.
+- **Q2 (requirements-reviewer, acceptance/evidence): CHANGES_REQUESTED → fixes applied.** Invalid
+  multi-filter `cargo test` commands were replaced with one filter per invocation; the `/var/tmp`
+  smoke fixtures now live in `tests/smoke/`; the panel section is filled; the commit is made after
+  the panel as the brief requires. Q2 could not execute commands (its lane had no shell), so the
+  orchestrator's raw gate output below is the execution evidence, matching the S1 evidence model.
+- **Fresh confirmation lane: APPROVED (final).** Round 1 was CHANGES_REQUESTED on EOL bookkeeping
+  only (artifact inventory missing four delivered files, workspace run not in the raw log, handoff
+  template commit line absent, fresh-lane verdict deferred); all four were applied, its
+  requirements checklist found no code or contract defect, every brief task delivered, and the
+  final tree re-verified clean (240 tests, 9 corpus cases, gate 8/8, contracts frozen).
 
 ## Open risks / known debt
 
-- **Wasm parity unverified** — `core` + `alloc` only, no host I/O, but no `wasm32-unknown-unknown`
-  build was made. S8 owns the check.
-- **`Memory` not yet wired into a device** — S5 `vgpu` takes `&mut dyn Memory`; S2's `vrun` must not
-  hold `bus.ram_mut()` across a step.
-- **Suite is unit-level** — S2's `.s` conformance corpus is the first cross-tool test.
-- **Hang-based regression signal** — `run_until_is_bounded_when_fetch_faults_repeat` detects the old
-  defect by terminating; CI should run `cargo test` with a per-test timeout.
-- **`TestDevice::new` base/len duplicates `Bus::map`** — a mismatch silently reads zeros/drops
-  writes (documented); the new adjacency vector uses matching `(base, len)`.
-- **CSR no-write branch is mutation-blind** — see decision above; not fixable without a
-  side-effecting CSR, which v1 does not have.
+- The loader does not validate `entry`/`stack_top` against the payload (ABI does not require it); a
+  bad header surfaces as a fetch fault at run time (exit 1).
+- `MTIME` counts fetched instruction words, so a WFI wake retire itself is not counted; the
+  `timer_tick` case asserts the observable tick behaviour after a wake.
+- A `.equ` alias of a label loses the address-derived flag, so using it as a branch target treats
+  the value as a byte offset; use the label directly. Documented.
+- `.include` resolution is relative to the name passed to `assemble_named`; `vrun` passes the CLI
+  path, and the resolver treats `from` as a path.
+- No wasm32 build was attempted for `vasm`/`vdev`; both are `core`+`alloc` with no host I/O, but S8
+  owns the parity check.
+- UART has no input path in v1 (RX reserved; keyboard lands in S6b). `--keys` is rejected.
+- ISA §9 says `%` is "modulo" without specifying negative operands; vasm evaluates the C-like
+  truncating remainder (`-7 % 3 == -1`), documented in the vasm README and pinned by a test.
+- **S4a brief repeats the stale `li` via ADDI line** (`docs/sessions/S4a-backend-core.md:13`); the
+  backend must emit `LUI`+`ORI` per ISA §9/ADR-0002. Recorded here so S4a gets the same erratum.
 
 ## Blockers
 
@@ -69,44 +145,63 @@ verified artifact, so this session audited it instead of redoing it:
 
 ## Next actions (ordered)
 
-1. Start a **fresh** session and paste the S2 kickoff prompt from `docs/sessions/S2-assembler-cli.md`
-   (`vasm` + `vrun`, UART/timer devices, hello transcript, conformance corpus).
-2. S2 must read `Cpu/README.md` §"v1 semantics notes" first; `run_until` budgets machine steps, not
-   only fetches, and `executed` counts fetches only.
-3. Keep `vcpu` host-I/O-free: devices live in `vdev`/`vrun`, never in the core.
+1. Start a **fresh** session and paste the S3 kickoff prompt from `docs/sessions/S3-lang-frontend.md`.
+2. S3 reads this handoff first: the assembler API (`assemble_named`), the corpus format, the
+   timer/WFI semantics and the exit-code contract are the interfaces the V-lang backend will build
+   on.
+3. Keep `vasm`/`vdev` `no_std` + host-I/O-free; all new host I/O belongs in `vrun`.
+4. **Founder action:** `docs/NORTH-STAR.md` §"Current stage" still says "Next phase: S1"; it is
+   founder-owned and agents must not edit it — update it at the next planning pass.
 
 ## Uncommitted files
 
-- None at close (this file is committed with the closing state commit).
+To be committed in the closing S2 commit (after this panel), subject
+`S2: assembler, disassembler, UART/timer, vrun CLI`:
+`Cargo.toml`, `Cargo.lock`, `Drivers/**`, `Language/vasm/**`, `Tools/vrun/**`, `tests/**`,
+`README.md`, `CHANGELOG.md`, `docs/activeContext.md`, `docs/ROADMAP.md`, `state/**`.
 
 ## Verification table (claim → command → observed)
 
 | Claim | Command | Observed |
 |---|---|---|
-| Full suite green | `cargo test -p vcpu` | 168 passed, 0 failed (alu 42, bus 21, control 23, memory 23, system 59) + 1 doctest |
-| DoD gate, 4/4 | `scripts/gates/task-gate.sh "cargo test -p vcpu" "cargo build --workspace" "test \"$(cargo test -p vcpu -- --list 2>/dev/null \| grep -c ': test')\" -ge 60" "cargo clippy -p vcpu --all-targets -- -D warnings"` | `GATE PASSED (4 command(s))`, `exit=0` — run after the final test edit |
-| Test count ≥ 60 | `cargo test -p vcpu -- --list \| grep -c ': test'` | 169 listed (168 vectors + 1 doctest) |
-| Clippy clean | `cargo clippy -p vcpu --all-targets -- -D warnings` | clippy 0.1.92, `Finished`, no warnings |
-| Core unchanged this session | `git diff -- Cpu/src` | empty (byte-identical to `3366e43`) |
-| New bus vector is live | mutate `base < self.ram.size()` → `<=`, run `cargo test -p vcpu --test bus device_mapped_at_ram_end_is_adjacent_to_ram` | `panicked at Cpu/tests/bus.rs:48:6` (the `map(..).unwrap()`), `FAILED`; mutation reverted, `git diff -- Cpu/src` empty |
-| ALU group mapped (ISA §4 0x00–0x0B) | `cargo test -p vcpu --test alu` | 42 passed: e.g. `add_wraps_at_32_bits`, `div_int_min_by_minus_one_is_int_min`, `shift_immediate_reserved_bits_are_illegal`, `lui_reserved_bit_20_is_illegal`, `auipc_reserved_bit_20_is_illegal` |
-| Branch/JAL group (ISA §4 0x0C–0x13) | `cargo test -p vcpu --test control` | 23 passed: e.g. `jal_misaligned_target_traps_before_writing_rd`, `jalr_reads_rs1_before_writing_rd`, `taken_branch_with_misaligned_target_traps`, `untaken_branch_with_misaligned_offset_does_not_trap`, `blt_compares_signed_in_b_format_field_order` |
-| Load/store group (ISA §5) | `cargo test -p vcpu --test memory` | 23 passed: e.g. `lb_sign_extends_byte`, `lw_misaligned_traps_without_writing_rd`, `lhu_misaligned_traps`, `store_to_unmapped_address_faults`, `mapped_device_records_stores` |
-| System/CSR/trap/IRQ group (ISA §6–§8) | `cargo test -p vcpu --test system` | 59 passed: e.g. `ecall_traps_with_cause_11`, `trap_saves_mie_and_clears_it`, `mret_restores_mie_and_sets_mpie`, `interrupt_resumes_after_mret`, `wfi_wake_with_interrupt_enters_handler_after_wfi`, `run_until_is_bounded_when_fetch_faults_repeat`, `csrrsi_sets_bits` |
-| Bus/MMIO decode group (MEMORY-MAP §1) | `cargo test -p vcpu --test bus` | 21 passed: e.g. `unmapped_and_crossing_accesses_error`, `device_access_straddling_a_region_edge_errors`, `fetch32_reads_ram_only`, `device_mapped_at_ram_end_is_adjacent_to_ram`, `cloned_bus_deep_copies_devices_and_ram` |
-| Host-I/O boundary | `grep -rn "std::\|unsafe\|thread\|Instant\|SystemTime" Cpu/src Cpu/Cargo.toml` | 2 hits only: `Cpu/src/lib.rs:7` doc prose, `Cpu/src/lib.rs:30` `#![forbid(unsafe_code)]`; no deps in `Cargo.lock` |
-| No S2 work pulled in | `find . -name Cargo.toml`; `grep -rn "fn main\|argv" Cpu` | root + `Cpu/Cargo.toml` only; `members = ["Cpu"]`; no `fn main`, no `argv`, no `[[bin]]` |
-| Contracts untouched | `git status --short docs/specs docs/sessions` | empty |
-| Review panel | 4 lanes + 2 re-review lanes + 1 fresh confirmation | R1 APPROVED (39 opcode rows / 15 functs; round 2 APPROVED on new vectors), R2 APPROVED (round 2 APPROVED on the adjacency vector), Q1 APPROVED (8/8 brief tasks, no scope creep), Q2 APPROVED (static evidence; exec gaps closed by orchestrator gate run), fresh lane CHANGES_REQUESTED on EOL count drift → fixed here; zero unresolved blocking code findings |
-| Visual evidence | n/a | no visual/UI/GPU work this session (screenshot gate not triggered) |
+| DoD gate, 8/8 (7 brief commands + clippy) | `scripts/gates/task-gate.sh "rm -rf /var/tmp/opencode/s2 && mkdir -p /var/tmp/opencode/s2" "cargo test -p vasm -p vdev -p vrun" "cargo run -p vrun -- asm tests/asm/hello.s -o /var/tmp/opencode/s2/hello.vbin" "cargo run -p vrun -- run /var/tmp/opencode/s2/hello.vbin --transcript /var/tmp/opencode/s2/hello.txt --max-instr 100000" "grep -q 'hello, vcpu' /var/tmp/opencode/s2/hello.txt" "cargo run -p vrun -- disasm /var/tmp/opencode/s2/hello.vbin \| sed -n '1,5p'" "cargo run -p vrun -- test" "cargo clippy -p vasm -p vdev -p vrun --all-targets -- -D warnings"` | `GATE PASSED (8 command(s))`, every step `PASS`, run on the final tree (log: `/var/tmp/opencode/s2-gate.log`) |
+| Full workspace suite green | `cargo test --workspace` | 240 tests pass: vcpu 168 + doctest 1, vasm 36 (assemble 26, image 6, roundtrip 2, reserved 2) + doctest 1, vdev 19, vrun 15 (appended to `/var/tmp/opencode/s2-gate.log`) |
+| Hello transcript | `cargo run -p vrun -- run /var/tmp/opencode/s2/hello.vbin --transcript /var/tmp/opencode/s2/hello.txt --max-instr 100000` | stdout `hello, vcpu`; `vrun: steps=39 fetched=39 exit=0`; the file is exactly `hello, vcpu\n` |
+| Corpus green (9 cases) | `cargo run -p vrun -- test` | `9 passed, 0 failed`: arith 44/44, csr 26/26, hello 39/39, mem 54/54, pseudo 56/56, timer 38/37, timer_tick 110033/110032, trap 42/42, uart 24/24 |
+| Disassembly works | `cargo run -p vrun -- disasm /var/tmp/opencode/s2/hello.vbin \| sed -n '1,5p'` | `0x00000000: 0x28800701  lui a0, 0x00701` … `0x0000000c: 0x65040000  sb t0, 0(a0)` |
+| Pseudo expansions exact | `cargo test -p vasm --test assemble li_expansion_is_exact_for_edge_constants` | 1 passed (bits 11/27/31, low-12 0x800/0xFFFF, omission, negatives, `_` separators) |
+| Pseudo table exact | `cargo test -p vasm --test assemble pseudo_expansions_are_exact` | 1 passed (12 pseudos against independent encoders) |
+| `--base` biasing | `cargo test -p vasm --test assemble la_is_base_biased_and_omits_ori_at_zero_low_bits` | 1 passed; header entry/load/stack asserted |
+| `--base` forward-label fixpoint | `cargo test -p vasm --test assemble la_to_forward_label_with_nonzero_low_bits_emits_two_words` | 1 passed; `LUI<<12 \| ORI == 0x0010_1008` |
+| `--base` header/`.word` biasing | `cargo test -p vasm --test assemble base_biasing_applies_to_labels_org_and_the_header` | 1 passed |
+| `--base 0x100000` smoke (reproducible fixture) | `cargo run -q -p vrun -- asm tests/smoke/base.s -o /var/tmp/opencode/s2/base.vbin --base 0x100000 && cargo run -q -p vrun -- run /var/tmp/opencode/s2/base.vbin` | `base ok`, `steps=47 fetched=47 exit=0`; header `entry=0x00100000 load=0x00100000 stack_top=0x00110000` |
+| Image round-trip | `cargo test -p vasm --test image` | 6 passed (magic `VBIN`, version, length mismatch, oversized, truncated, header fields) |
+| Disasm round-trip property | `cargo test -p vasm --test roundtrip` | 2 passed: every canonical encoding across all formats/CSR forms, plus a whole-program disassemble → assemble byte equality |
+| Reserved encodings rejected | `cargo test -p vasm --test reserved` | 2 passed: ALU funct 15, shift/U-format reserved bits, system junk fields, CSR imm[15:12], opcodes 0x27/0x3F → `None`/`.word`/`.byte` |
+| `.include` via injected resolver | `cargo test -p vasm --test assemble include_is_resolved_through_the_injected_resolver` | 1 passed (resolver receives the including file name) |
+| `.include` cycles rejected | `cargo test -p vasm --test assemble include_cycles_are_rejected` | 1 passed |
+| `.include` smoke (reproducible fixture) | `cargo run -q -p vrun -- asm tests/smoke/include_main.s -o /var/tmp/opencode/s2/inc.vbin && cargo run -q -p vrun -- run /var/tmp/opencode/s2/inc.vbin` | `!`, `steps=6 fetched=6 exit=0` |
+| Directives/guards | `cargo test -p vasm --test assemble` | 26 passed: `.align`, duplicate `.equ`, `.set`, constant-only layout operands, `.space`/`.byte`/`.half`/`li`/`.word`/`lui` ranges, label differences, include depth, nesting bound, precedence |
+| UART STATUS contract (R2 B1) | `cargo test -p vdev uart::tests::status_reports_tx_ready_and_rx_not_ready`; `cargo run -q -p vrun -- test` (uart case) | 1 passed reading `0b01`; uart case passes with `li t3, 1` |
+| Timer time base after WFI (R2 B2) | `cargo test -p vdev timer::tests::fast_forward_keeps_the_instruction_time_base`; `vrun test` (timer_tick) | test passes (offset 3 + 50k instr = mtime 4); `timer_tick` passes with `MTIME_LO == 3` after 110,000 instructions |
+| Exit codes (0/1/2) | `cargo test -p vrun --test cli` | 15 passed: HALT 3 → 1, trap → 1, deadlock → 1, budget → 1, unknown command/flag/`--window` → 2, bad header/version → 1, unreadable files → 1, kernel cap/app cap/RAM end → 1, assembly diagnostics → 1, `--tick-instrs`/`--max-instr` 0 → 2 |
+| Deadlock is not a budget rule | `cargo test -p vrun --test cli a_suspended_wfi_with_no_wake_source_is_a_deadlock` | 1 passed; deadlock message carries pc + steps + fetched, distinct from the budget message |
+| Cpu untouched | `git diff -- Cpu` | empty |
+| Contracts untouched | `git diff -- docs/specs` | empty |
+| Host-I/O boundary | `grep -rn "std::\|unsafe\|thread\|Instant\|SystemTime" Language/vasm/src Drivers/src` | only doc prose and the two `#![forbid(unsafe_code)]` lines; vasm has no dependencies, vdev depends only on `vcpu` |
+| Clippy clean | `cargo clippy -p vasm -p vdev -p vrun --all-targets -- -D warnings` | `Finished`, no warnings |
+| Visual evidence | n/a | no GPU/UI/app change in S2 (screenshot gate not triggered) |
 
 ## Signposts for the next session
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md` →
-  `docs/sessions/S2-assembler-cli.md` → `Cpu/README.md` (semantics notes before writing `vrun`).
-- **S2 brief erratum (do not follow the brief here):** `docs/sessions/S2-assembler-cli.md` "Read
-  first" item 2 says "`li` via ADDI"; the frozen contract is **`li`/`la` expand via `LUI`+`ORI`**
-  (`docs/specs/ISA.md` §9 pseudo table, ADR-0002, `state/session-state.json` decision "supersedes
-  the earlier LUI+ADDI note"). Implement and test the `LUI`+`ORI` expansion.
-- Do not: change `docs/specs/*` without an ADR, add opcodes/CSRs, pull S3+ work forward, or put host
-  I/O inside `vcpu`. S2 owns `vasm`/`vrun`/`vdev`; the core stays a library.
+  `docs/sessions/S3-lang-frontend.md` → `Language/vasm/README.md` (the assembler API is the S3
+  backend's output target).
+- `vrun test` is the first cross-tool test in the project: a V-lang golden transcript will slot into
+  the same `<name>.s`/`.out`/`.exit` corpus once S4 emits assembly.
+- **S4a erratum**: its brief says "`li` via ADDI"; the contract is `LUI`+`ORI` (ISA §9, ADR-0002),
+  exactly as S2 implemented and tested.
+- Timer rule: `MTIME` = true retired instructions / tick size **plus** a tick offset granted only by
+  the WFI fast-forward; never set the retired count to a future instruction index.
+- Do not: change `docs/specs/*` without an ADR, add opcodes/CSRs, pull S4+ work forward, or move
+  host I/O out of `vrun`. `Cpu/` is frozen at S1 and `vasm`/`vdev` are `no_std`.

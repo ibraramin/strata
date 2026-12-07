@@ -1,6 +1,6 @@
 # ROADMAP — VL Stack
 
-Status: **S0 complete (contracts v1, panel-revised). Next: S1.** Contract-first: every session
+Status: **S2 complete (vasm + vdev + vrun, gate 8/8). Next: S3.** Contract-first: every session
 builds against `docs/specs/` v1.
 
 ## Shape

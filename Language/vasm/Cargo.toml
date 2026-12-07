@@ -1,0 +1,12 @@
+[package]
+name = "vasm"
+description = "vCPU two-pass assembler, disassembler and .vbin image codec (VL Stack)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "vasm"
+path = "src/lib.rs"
+
+[dependencies]

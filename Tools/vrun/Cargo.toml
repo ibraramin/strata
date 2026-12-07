@@ -1,0 +1,15 @@
+[package]
+name = "vrun"
+description = "Operator CLI for the VL Stack machine: asm, disasm, run, test (VL Stack)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "vrun"
+path = "src/main.rs"
+
+[dependencies]
+vcpu.workspace = true
+vasm.workspace = true
+vdev.workspace = true

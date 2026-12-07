@@ -3,5 +3,25 @@
 version = 4
 
 [[package]]
+name = "vasm"
+version = "0.1.0"
+
+[[package]]
 name = "vcpu"
 version = "0.1.0"
+
+[[package]]
+name = "vdev"
+version = "0.1.0"
+dependencies = [
+ "vcpu",
+]
+
+[[package]]
+name = "vrun"
+version = "0.1.0"
+dependencies = [
+ "vasm",
+ "vcpu",
+ "vdev",
+]

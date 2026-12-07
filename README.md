@@ -42,9 +42,11 @@ toolchain is Rust; everything that runs *inside* the machine is built in this re
 
 ## Status
 
-**S0 planning complete — contract v1 frozen after panel review.** 11 build sessions + S9 buffer.
-Next: S1 — vCPU core (`docs/sessions/S1-vcpu-core.md`). Target: browser-ready showcase in ~4 weeks
-at 3 sessions/week, with a documented cut list.
+**S2 complete — assembler + CLI.** `vcpu` (ISA v1 core, 168 vectors), `vasm` (assembler,
+disassembler, `.vbin`), `vdev` (UART + timer) and `vrun` (`asm`/`disasm`/`run`/`test`) are green;
+`hello.s` prints over the emulated UART and the 9-case assembly corpus is gated. Next: S3 — V-lang
+frontend (`docs/sessions/S3-lang-frontend.md`). Target: browser-ready showcase in ~4 weeks at 3
+sessions/week, with a documented cut list.
 
 ## The rules that keep this shippable
 

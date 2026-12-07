@@ -1,0 +1,88 @@
+# Tools/vrun/ — `vrun`
+
+The operator CLI for the vCPU machine. It is the only place host I/O touches the stack: file reads
+for assembly and images, transcript/trace writes, stdout/stderr. Machine semantics live in `vcpu`;
+the CLI is a thin, deterministic driver.
+
+```text
+vrun asm <src.s> -o <out.vbin> [--base ADDR]
+vrun disasm <in.vbin>
+vrun run <in.vbin> [--headless] [--max-instr N] [--tick-instrs N]
+                   [--trace FILE] [--transcript FILE]
+vrun test
+```
+
+## Commands
+
+- **`asm`** — reads a source file, assembles it (with filesystem `.include` resolution relative to
+  the including file), writes a `.vbin`, and prints the header summary to stderr. Assembler
+  diagnostics are printed as `file:line:col: message`.
+- **`disasm`** — decodes a `.vbin` and prints `0xADDR: 0xWORD  instruction` per word, using the
+  header's `load_addr`. Reserved encodings print as `.word`; trailing payload bytes as `.byte`.
+- **`run`** — validates the image, boots a machine with the timer and UART mapped, runs until
+  HALT/trap/deadlock/budget, writes `--transcript` (every UART TX byte) and echoes those bytes to
+  stdout. `--trace` writes one line per machine step:
+  `STEP PC WORD -> NEXT TAG` (`exec`, `trap`, `irq`, `halt`, `unhandled`, `wfi`, `stopped`).
+- **`test`** — runs the `.s` conformance corpus from `tests/conformance` (located by walking up
+  from the current directory). A case is `<name>.s` + `<name>.out` (exact transcript, missing =
+  empty) + `<name>.exit` (expected exit code, missing = 0). Prints `PASS`/`FAIL` per case and a
+  summary; exits 0 iff every case passes.
+
+`lang` and `disk` report a usage error until S3+/S7a. The frozen flags `--window`, `--frame-out`,
+`--keys` and `--disk` are accepted by the parser and **rejected** with "not implemented yet" rather
+than silently ignored.
+
+## Exit codes (frozen, ABI §5)
+
+| Code | Meaning |
+|---|---|
+| 0 | success: the machine executed `HALT` with `a0 == 0` (and `asm`/`disasm`/`test` succeeded) |
+| 1 | machine/run or tool failure: trap, deadlock, instruction budget, non-zero HALT, unreadable file, assembler diagnostics, bad image header |
+| 2 | CLI usage error: unknown command/flag, missing argument, or a frozen flag this session does not implement |
+
+## Loader rules (ABI §1)
+
+1. Header magic `0x4E49_4256` ("VBIN"), version 1, `image_size ≤ 4 MiB − 24`, and the declared size
+   must equal the bytes after the header.
+2. The payload must lie entirely in RAM (`0x0000_0000`–`0x003F_FFFF`); MMIO/VRAM targets are
+   rejected.
+3. Class caps by `load_addr`: `0x0` → kernel, ≤ 512 KiB; a slot base
+   (`0x0010_0000 + i*0x1_0000`) → app, ≤ 48 KiB − 24; any other RAM base → generic, ≤ 4 MiB − 24 and
+   no overlap with the kernel/slot region (`< 0x0018_0000` is rejected).
+4. The payload is copied into zeroed RAM; `pc = entry`, `sp = stack_top`, `a0 = 0`, CSRs = 0.
+
+## Run loop
+
+The runner owns the step loop (rather than `Machine::run_until`) so the timer's `MTIME` advances
+with every retired CPU instruction: the timer is synced from `Machine::instr_count()` before each
+step, exactly where interrupts are sampled. The budget still counts **machine steps** — one per
+`Machine::step` call, including faulted fetches and WFI wake retires (the `run_until` rule from
+`Cpu/README.md` v1 note 9).
+
+- **HALT** → exit 0 iff `a0 == 0`; otherwise exit 1 with the status.
+- **Unhandled trap** (`mtvec == 0`) → exit 1 naming cause/`mtval`/`pc`.
+- **Suspended WFI** → if an enabled timer is armed and `mie` bit 0 is set, the runner fast-forwards
+  `MTIME` to `MTIMECMP` and lets the wake retire; otherwise it is a **deadlock** (exit 1). No
+  instruction budget is involved in the deadlock decision (ISA §8).
+- **Budget** (`--max-instr`, default 10,000,000) → exit 1 naming the pc.
+
+Defaults: `--headless` (the only mode in S2), `--max-instr 10000000`, `--tick-instrs 50000`
+(MEMORY-MAP §5). `MTIME` advances with retired CPU instructions; the only extra term is the tick
+offset granted by the WFI fast-forward, so a wake never falsifies the instruction time base.
+
+## Determinism
+
+Same image + same flags = same transcript, trace, step count and exit code. There is no wall clock,
+no randomness, no thread timing: the tick source is the retired-instruction count divided by
+`--tick-instrs`.
+
+## Tests
+
+```sh
+cargo test -p vrun
+cargo clippy -p vrun --all-targets -- -D warnings
+```
+
+`tests/cli.rs` covers the hello transcript, disassembly, every exit-code path (halt 3, trap,
+deadlock, budget, usage, bad header, class caps), partial transcripts on failure, and the corpus
+runner.

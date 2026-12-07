@@ -5,6 +5,59 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — S2 assembler, devmodels and CLI (2026-12-08)
+
+- `Language/vasm` (package `vasm`, workspace member): `no_std` + `alloc`, no `unsafe`, zero deps.
+  Two-pass assembler with a layout fixpoint, labels, constant expressions with a documented
+  precedence table, all v1 directives (`.org/.align/.byte/.half/.word/.space/.ascii/.asciz/.equ/
+  .set/.include/.global`), every pseudo-instruction, and exact `li`/`la` expansion as `LUI`+`ORI`
+  (ORI omitted when the low 12 bits are zero — brief erratum honored, ISA §9/ADR-0002).
+  `--base` biases labels and `.org`; the header carries final addresses; `.include` resolves only
+  through an injected `IncludeResolver` (depth 16, cycles rejected); diagnostics are
+  `file:line:col`. `.vbin` encode/decode lives here too.
+- Disassembler in `vasm`: every defined encoding renders to text that re-assembles to the identical
+  word (property-tested across all formats and CSR forms), branches/jumps print signed byte offsets,
+  reserved encodings render as `.word`, trailing bytes as `.byte`.
+- `Drivers/` (package `vdev`): `no_std` UART console model (TX transcript sink, STATUS reads `0b01`, CTRL reset
+  `0b11`, disabled writes dropped, wide writes transmit the low byte) and timer model (`MTIME` from
+  retired CPU instructions divided by the tick size plus a WFI tick offset, `MTIMECMP` halves that
+  re-arm on write, level IRQ line 0, `fast_forward_to_deadline` WFI hook that preserves the
+  instruction time base) — both implementing `vcpu::Device`.
+- `Tools/vrun` (package `vrun`): `asm`/`disasm`/`run`/`test` with `--base`, `--headless`,
+  `--max-instr`, `--tick-instrs`, `--trace`, `--transcript`; frozen-but-unimplemented flags
+  (`--window`, `--frame-out`, `--keys`, `--disk`) are rejected instead of ignored; `lang`/`disk`
+  report usage errors. Loader validates magic/version/length, RAM bounds and the kernel/app/generic
+  class caps, then copies into zeroed RAM and sets `pc`/`sp`/`a0`.
+- Deterministic run loop: timer synced per retired instruction, machine-step budget, HALT status
+  exit codes, unhandled-trap and deadlock diagnostics with pc/steps, transcript capture (also on
+  failure), and an instruction trace format.
+- Conformance corpus `tests/conformance/` (9 cases: hello, arith, mem, pseudo, trap, uart, csr,
+  timer, timer_tick) with exact `.out` transcripts and `.exit` codes; `vrun test` runs them all. `tests/asm/
+  hello.s` writes `hello, vcpu\n` and halts 0.
+- READMEs for `Language/vasm/`, `Drivers/` and `Tools/vrun/` documenting syntax, semantics and
+  contracts; workspace members extended in `Cargo.toml`.
+
+### Fixed — S2 panel round 1 (2026-12-08)
+
+- UART `STATUS` bit 1 is reserved and now reads 0 (`0b01` total) per `MEMORY-MAP.md` §6; the unit
+  test, `tests/conformance/uart.s` and the READMEs were corrected together.
+- WFI fast-forward no longer falsifies the retired-instruction count: the timer grants a separate
+  `tick_offset`, so ticks after a wake still cost `tick_instrs` instructions. Covered by
+  `timer::tests::fast_forward_keeps_the_instruction_time_base` and `tests/conformance/timer_tick.s`.
+- `li`/`.word` range-check to 32 bits; `.org`/`.align`/`.space` operands must be constant; a
+  `label - label` expression evaluates to a constant byte distance (so `.space (end - start)` works);
+  expression nesting is bounded at 64 levels; `.align` diagnostics distinguish non-power-of-two from
+  the 2^20 limit; `.include` depth and cycles are covered by tests.
+- Evidence commands in the handoff use one test filter per invocation; the `--base` and `.include`
+  smoke fixtures live in `tests/smoke/`.
+
+### Changed — workspace (S2)
+
+- `Cargo.toml` workspace members now include `Drivers`, `Language/vasm` and `Tools/vrun`;
+  `Cargo.lock` records them. `Cpu/` (package `vcpu`) is byte-identical to the S1 close.
+- Gate for S2 is 8 commands: the brief's 7 DoD commands plus
+  `cargo clippy -p vasm -p vdev -p vrun --all-targets -- -D warnings`.
+
 ### Added — S1 vCPU core (`vcpu`, 2026-12-08)
 
 - `Cpu/` crate (package `vcpu`, workspace member): `no_std` + `alloc`, no `unsafe`, no
