@@ -177,6 +177,39 @@ fn csrrci_clears_bits() {
 }
 
 #[test]
+fn csrrc_with_zero_register_does_not_write() {
+    // ISA §7: CSRRC with rs1 = r0 performs no write (including no side effects). For a
+    // value-idempotent CSR the suppressed write is unobservable (`old & !0 == old`), so the
+    // signal here is `rd = old`: a skip path that also skipped the rd read would fail.
+    let mut m = machine(&[i(op::CSRRC, 2, 0, csr::MSCRATCH)]);
+    assert!(m.set_csr(csr::MSCRATCH, 0x13));
+    m.step();
+    assert_eq!(m.gpr(2), 0x13);
+    assert_eq!(m.csr(csr::MSCRATCH), Some(0x13));
+}
+
+#[test]
+fn csrrsi_sets_bits() {
+    // The set path of CSRRSI (uimm4 != 0) had no vector before the S1 audit.
+    let mut m = machine(&[i(op::CSRRSI, 2, 1, csr::MSCRATCH)]);
+    assert!(m.set_csr(csr::MSCRATCH, 0x10));
+    m.step();
+    assert_eq!(m.gpr(2), 0x10);
+    assert_eq!(m.csr(csr::MSCRATCH), Some(0x11));
+}
+
+#[test]
+fn csrrci_with_zero_uimm_does_not_write() {
+    // ISA §7: CSRRCI with uimm4 = 0 performs no write. As with CSRRC/rs1 = r0, only `rd = old`
+    // is observable; the skipped write leaves the value unchanged either way.
+    let mut m = machine(&[i(op::CSRRCI, 2, 0, csr::MSCRATCH)]);
+    assert!(m.set_csr(csr::MSCRATCH, 0x13));
+    m.step();
+    assert_eq!(m.gpr(2), 0x13);
+    assert_eq!(m.csr(csr::MSCRATCH), Some(0x13));
+}
+
+#[test]
 fn csr_reserved_immediate_bits_are_illegal() {
     let word = (op::CSRRW << 26) | (1 << 21) | (1 << 12) | csr::MSCRATCH;
     let mut m = machine(&[word]);

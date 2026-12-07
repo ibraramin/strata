@@ -35,6 +35,33 @@ fn unmapped_and_crossing_accesses_error() {
 }
 
 #[test]
+fn device_mapped_at_ram_end_is_adjacent_to_ram() {
+    // MEMORY-MAP §1 depends on exactly this adjacency: VRAM starts at
+    // DEFAULT_RAM_SIZE (0x0040_0000), where RAM ends. The map must accept a region based at
+    // ram_size(), route it, and still fault on an access that would straddle the boundary.
+    let mut bus = Bus::new();
+    bus.map(
+        DEFAULT_RAM_SIZE,
+        0x1000,
+        TestDevice::new(DEFAULT_RAM_SIZE, 0x1000),
+    )
+    .unwrap();
+
+    // Last RAM word, first device word, and one past the device window. The marker is written
+    // through the RAM handle, so reading it back via the bus proves the last word still routes to
+    // RAM and was not shadowed by the device region (both containers would otherwise read 0).
+    assert!(bus.ram_mut().write32(DEFAULT_RAM_SIZE - 4, 0xDEAD_BEEF));
+    assert_eq!(bus.read32(DEFAULT_RAM_SIZE - 4), Ok(0xDEAD_BEEF));
+    assert_eq!(bus.read32(DEFAULT_RAM_SIZE), Ok(0));
+    assert_eq!(bus.write8(DEFAULT_RAM_SIZE, 0x5A), Ok(()));
+    assert_eq!(bus.read8(DEFAULT_RAM_SIZE), Ok(0x5A));
+    assert_eq!(bus.read8(DEFAULT_RAM_SIZE + 0x1000), Err(BusError));
+    // An access starting in RAM and ending in the device is not split: access fault. (Only
+    // discriminating because the assertions above already prove the region is routed.)
+    assert_eq!(bus.read32(DEFAULT_RAM_SIZE - 2), Err(BusError));
+}
+
+#[test]
 fn map_rejects_zero_length() {
     let mut bus = Bus::with_ram(16);
     assert_eq!(

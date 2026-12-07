@@ -341,6 +341,16 @@ fn lui_reserved_bit_20_is_illegal() {
 }
 
 #[test]
+fn auipc_reserved_bit_20_is_illegal() {
+    // ISA §3: bit 20 is reserved for *every* U-format instruction, not only LUI.
+    let word = (op::AUIPC << 26) | (1 << 21) | (1 << 20);
+    let mut m = machine(&[word]);
+    arm_trap(&mut m);
+    assert_eq!(m.step(), StepResult::Trapped);
+    assert_trap(&m, 2, 0, word);
+}
+
+#[test]
 fn auipc_adds_the_instruction_address() {
     // Second word: pc = 4 at execution.
     let mut m = machine(&[i(op::ADDI, 1, 0, 1), u(op::AUIPC, 3, 1)]);

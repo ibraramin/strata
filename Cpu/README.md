@@ -9,7 +9,7 @@ bus with RAM and MMIO devices.
 - **No `unsafe`.** `#![forbid(unsafe_code)]`.
 - **Deterministic.** Every state change happens inside `Machine::step`; identical images and IRQ
   sequences produce identical register, memory and trap traces.
-- **Gate:** `cargo test -p vcpu` — 163 conformance vectors + 1 doctest.
+- **Gate:** `cargo test -p vcpu` — 168 conformance vectors + 1 doctest.
 
 ## Layout
 
@@ -111,7 +111,7 @@ hands out references that outlive a step, and the crate owns no host resources.
 ## Build and test
 
 ```sh
-cargo test -p vcpu                            # 163 vectors + 1 doctest
+cargo test -p vcpu                            # 168 vectors + 1 doctest
 cargo test -p vcpu -- --list                  # test inventory (gate counts this)
 cargo clippy -p vcpu --all-targets -- -D warnings
 cargo build --workspace
