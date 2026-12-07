@@ -18,7 +18,8 @@
     "S0 panel: syscalls 16-19 (readdir/console_clear/meminfo/gpu_upload_shader), gpu_submit PRESENT flag, ps records with name",
     "S0 panel: absolute /name paths, no argv (vtext reads /README), single _start via rt0-kernel, staged OS init S6a/S6b/S7a/S7b",
     "S0 panel: spark v1 straight-line arithmetic only; PACK 16.16->8-bit internally; sizeof/alignof are grammar forms",
-    "S0 panel: session slate split (S4a/b, S6a/b, S7a/b); all DoD gates made constructible and evidence-backed"
+    "S0 panel: session slate split (S4a/b, S6a/b, S7a/b); all DoD gates made constructible and evidence-backed",
+    "S0: supersedes the earlier LUI+ADDI note — li/la expands via LUI+ORI (verified at e0eabe8); spark math uses 64-bit intermediates with 32-bit store; plasma u0 = tick << 8"
   ],
   "open_risks": [
     "S4b (aggregates) and S6b/S7a (syscalls/FS/driver) remain the critical path; cuts ordered in ROADMAP.md",

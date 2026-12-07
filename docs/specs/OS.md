@@ -25,7 +25,7 @@ for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMOR
 
    | Stage | Adds |
    |---|---|
-   | S6a | `uart_init → fb_init → console_init → trap_init (mtvec + mscratch = 0x0010_0000) → mem_init → timer_init → kbd_init (scripted stub) → sched_init → embedded demo/ticker apps → scheduler_run` |
+   | S6a | `uart_init → fb_init → console_init → trap_init (mtvec + mscratch = 0x0010_0000) → mem_init → timer_init → kbd_init (stub, no input until S6b) → sched_init → embedded demo/ticker apps → scheduler_run` |
    | S6b | + `syscall_init`, embedded `shell_spawn`, embedded `crash` app |
    | S7a | + `gpu_init`, `disk_init`, `fs_init`, shell loads apps from VBFS |
    | S7b | + GPU shader upload path used by `plasma`; app set complete |
@@ -41,17 +41,17 @@ for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMOR
   including the 24-byte header (payload ≤ 49,128 B); stack top = `base+0x1_0000`, grows down.
 - Apps are compiled with a **fixed slot base** (no relocation): the slot is part of the build.
 
-| App | Slot | Base | Purpose |
-|---|---|---|---|
-| `shell` | 0 | `0x0010_0000` | command loop; spawned by kernel |
-| `paint` | 1 | `0x0011_0000` | GPU FILL/LINE/TRI/SPRITE demo |
-| `snake` | 2 | `0x0012_0000` | timer + keyboard game |
-| `plasma` | 3 | `0x0013_0000` | spark SHADE fullscreen demo |
-| `vtext` | 4 | `0x0014_0000` | view `/README` with fbcon output |
-| `demo` | 5 | `0x0015_0000` | S6a/S6b embedded scheduler demo (removed at S7a) |
-| `crash` | 6 | `0x0016_0000` | S6b embedded panic-path app (removed at S7a) |
-| `gputest` | 5 | `0x0015_0000` | S7a GPU driver test app (takes the demo slot) |
-| — | 6–7 | — | free after S7a |
+| App | Slot | Base | Stage | Purpose |
+|---|---|---|---|---|
+| `shell` | 0 | `0x0010_0000` | S6b | command loop; spawned by kernel |
+| `paint` | 1 | `0x0011_0000` | S7b | GPU FILL/LINE/TRI/SPRITE demo |
+| `snake` | 2 | `0x0012_0000` | S7b | timer + keyboard game |
+| `plasma` | 3 | `0x0013_0000` | S7b | spark SHADE fullscreen demo |
+| `vtext` | 4 | `0x0014_0000` | S7b | view `/README` with fbcon output |
+| `demo` | 5 | `0x0015_0000` | S6a/S6b only | embedded scheduler demo (removed at S7a) |
+| `crash` | 6 | `0x0016_0000` | S6b only | embedded panic-path app (removed at S7a) |
+| `gputest` | 5 | `0x0015_0000` | S7a | GPU driver test app (takes the demo slot) |
+| — | 6–7 | — | S7a+ | free after the embedded apps are removed |
 
 - Max 8 processes; shell is pid 1. `spawn(path)` requires an **absolute `/name`** path; it copies the
   app image from the FS into its compiled slot; if the slot is occupied, return `-EBUSY`.
@@ -134,7 +134,7 @@ Bare app names map to `/name`; all file commands accept `/name`.
 | `ls` | list FS files with sizes via `readdir` + `open`/read-to-EOF (no stat syscall) |
 | `cat <file>` | print file to fd 1 (mirrored) |
 | `run <app>` | `spawn("/"+app)`, wait, print exit status |
-| `<app>` | alias for `run <app>` (paint/snake/plasma/vtext/demo/crash) |
+| `<app>` | alias for `run <app>` (S6b: demo/crash; S7b+: paint/snake/plasma/vtext/gputest) |
 | `ps` | syscall `ps` dump: pid state slot exit name |
 | `clear` | syscall 17 → fbcon clear |
 | `time` | print ticks |

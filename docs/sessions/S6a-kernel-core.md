@@ -42,7 +42,8 @@ calls `HALT(0)` after N prints to end the run cleanly; no syscalls yet.
 
 ## Out of scope
 
-Syscalls, shell, keyboard model (S6b), disk/FS/GPU drivers (S7a), disk apps (S7b), wasm.
+Syscalls, shell (S6b), keyboard host model/IRQ/`--keys` (S6b; S6a has only a no-input `kbd_init`
+stub), disk/FS/GPU drivers (S7a), disk apps (S7b), wasm.
 
 ## DoD (run through the gate)
 
