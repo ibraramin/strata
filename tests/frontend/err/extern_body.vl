@@ -1,0 +1,7 @@
+extern fn puts(s: *u8) {
+    return;
+}
+
+fn main() -> i32 {
+    return 0;
+}

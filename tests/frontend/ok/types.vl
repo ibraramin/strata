@@ -1,0 +1,42 @@
+// Every v1 type form, sizeof/alignof, casts and string literals.
+struct Pair {
+    left: i32,
+    right: i32,
+}
+
+const PAIR_SIZE: u32 = sizeof(Pair);
+const PAIR_ALIGN: u32 = alignof(Pair);
+const PTR_ARRAY: u32 = sizeof([*u8; 4]);
+
+static mut BYTE: u8 = 0;
+static mut WIDE: u16 = 0xFFFF;
+static mut SIGNED: i32 = -7;
+
+fn widen(value: u8) -> u32 {
+    return value as u32;
+}
+
+fn main() -> i32 {
+    let a: i8 = -1;
+    let b: u8 = 255;
+    let c: char = 'A';
+    let d: i16 = -(1 + 2);
+    let e: u16 = 0xFFFF;
+    let f: i32 = -2147483648;
+    let g: u32 = 0xFFFFFFFF;
+    let h: bool = true && !false;
+    let p: *u8 = &b;
+    let bytes: [u8; 4] = *((0x00190000 as u32) as *[u8; 4]);
+    let message: *u8 = "hi\n";
+    BYTE = p[0];
+    WIDE = e;
+    SIGNED = f;
+    if h && (c as u8) == b {
+        return widen(bytes[3]) as i32
+            + PAIR_SIZE as i32
+            + PAIR_ALIGN as i32
+            + PTR_ARRAY as i32
+            + ((*message) as u32) as i32;
+    }
+    return g as i32 + d as i32 + a as i32;
+}

@@ -1,0 +1,9 @@
+const ZERO: u32 = 0;
+
+struct Bad {
+    data: [i32; ZERO],
+}
+
+fn main() -> i32 {
+    return 0;
+}

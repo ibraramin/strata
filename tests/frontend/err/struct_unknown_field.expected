@@ -1,0 +1,1 @@
+struct_unknown_field.vl:7:40: error: unknown field `z` in `Point`

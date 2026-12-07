@@ -1,0 +1,6 @@
+fn main() -> i32 {
+    let x: i32 = 1;
+    let p: *i32 = &x;
+    let q: *i32 = p + 1;
+    return *q;
+}

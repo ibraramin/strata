@@ -2,20 +2,20 @@
 
 ## Current
 
-- **S2 verified closed (audit, 2026-12-08).** The kickoff was one phase stale: S2 is committed at
-  `c3d6649` (`vasm` + `vdev` + `vrun`, `hello, vcpu` transcript, 9-case corpus). Re-verified on a
-  clean worktree: brief gate 7/7 (the recursive-delete setup slot replaced with `true` under
-  harness policy), 240 workspace tests, clippy clean, transcript byte-exact, corpus 9/9,
-  `Cpu`/`docs/specs` untouched.
-- **S3 frontend WIP is uncommitted in the tree** (modified through 04:05, after the S2 commit):
-  `Cargo.toml`/`Cargo.lock` add `Language/vlang`; untracked `Language/vlang/` (4,440 lines of `src/`
-  at the 03:58 snapshot) + `tests/frontend/` (47 fixtures). At 03:58 the parser was implemented and
-  unit-tested (65 library unit tests), `sema::check` was the only stub, the frontend suite failed
-  9/10, and no `.expected`/`.ast` goldens existed. The writer is live: by 04:03 sema was replaced by
-  a `check::run` implementation and the crate was mid-refactor (14 compile errors). Re-check
-  `git status`/tests; do not trust the counts. Deliberately left uncommitted for S3.
-- **Next:** S3 — resume the WIP. Fresh session, paste the kickoff from
-  `docs/sessions/S3-lang-frontend.md`.
+- **S3 complete: V-lang frontend.** `Language/vlang` (lib + `vlang` bin, zero deps, host-I/O-free
+  library): lexer with byte spans, recursive-descent parser for the frozen §4 grammar, depth-first
+  imports (dedupe/cycle/depth-64, one namespace), const folding, strict type checker (no implicit
+  conversions, literal adaptation, pointer/array/struct rules), struct layout, entry validation for
+  `--rt0=halt|kernel`, `check`/`emit-ast` with exit codes 0/1/2, and a deterministic canonical dump.
+- DoD gate 5/5; `cargo test -p vlang` = 139 (125 lib + 13 integration + 1 doctest);
+  `cargo test --workspace` = 379; clippy clean. Goldens: 10 valid programs (`ok/minimal.vl` is the
+  canonical fixture), 39 error fixtures / 37 `.expected`, 2 AST goldens. `Cpu/` and `docs/specs/*`
+  untouched; `vasm`/`vdev`/`vrun` unchanged and still green.
+- Panel: round 1 (R1 APPROVED; R2/Q1/Q2 CHANGES_REQUESTED) → all blocking findings fixed (lexer
+  UTF-8 panic, unrecorded parenthesized-lvalue extension, `\"` in chars, README false gates,
+  recursion gap) → round 2 R1/R2/Q1/Q2 APPROVED + fresh confirmation APPROVED.
+- **Next:** S4a — backend core. Fresh session, paste the kickoff from
+  `docs/sessions/S4a-backend-core.md`.
 
 ## Recent decisions
 
@@ -34,32 +34,44 @@
   both comparator halves re-arm.
 - (S2) Corpus case = `<name>.s` + exact `.out` transcript + `.exit` code; 9 cases include timer-IRQ,
   timer-tick/time-base, and trap round-trip.
-- (S2 audit) Stale kickoff → verify the committed tree, don't rebuild; the uncommitted S3 WIP is a
-  separate writer and is not folded into S2; audit commit is bookkeeping-only.
-- (S2 audit) Workspace-wide gates are RED until S3 finishes (`vlang` frontend 9/10 fail); S2 evidence came from
-  a clean worktree at `c3d6649`.
+- (S3) `vlang` is a std library with **no I/O**; roots are `SourceText`, imports go through the
+  injected `SourceProvider`, and only the bin reads files.
+- (S3) Grammar readings: imports before items; struct definitions require the EBNF's trailing comma;
+  array lengths accept a literal or one top-level const; no array literals in v1; parenthesized
+  assignment targets rejected (pointer field writes are `p[0].field`); `sizeof`/`alignof` are type
+  forms; `IDENT {` is not a struct literal in a condition without parentheses.
+- (S3) Types: `char` ≡ `u8`, `bool` is not an integer; no implicit conversions; integer literals
+  adapt; casts are int↔int and `u32`↔`*T`; shifts need the same type; indices are `i32`/`u32`;
+  aggregates pass by pointer (ABI §2) and cannot be returned by value.
+- (S3) Mutability: `let` is immutable, but `*p = v`, `p[i] = v`, `p[i].field = v` are allowed through
+  a `let` pointer; params are immutable; return-path and declare-before-use are checked.
+- (S3) Entry: at most one `#[entry]` (zero allowed); halt = `main() -> i32|void`, kernel =
+  `kmain() -> void`; `#[shader]` accepted (S5 validates); unknown/duplicate attrs rejected.
+- (S3) Determinism: BTreeMap/Vec only; dump sorts imports by `(importer,path)` and items by name in
+  byte order with a `(name,file)` tiebreak; hash + goldens pin it; diagnostics sorted and
+  prefix-asserted.
+- (S3) Brief erratum: task 5's "array literals" do not exist in the frozen grammar (rejected with a
+  golden); S4a's "li via ADDI" line is likewise stale (LUI+ORI).
 
 ## In progress
 
-- S3 frontend WIP (uncommitted): parser implemented; sema is being written by a live writer (mid-
-  refactor at 04:03, crate not compiling); no `.expected`/`.ast` goldens. Do not commit as S2; do not
-  trust the counts; do not expect workspace green.
+- Nothing. S3 is closed; S4a has not started.
 
 ## Next up (in order)
 
-1. S3 frontend (resume the uncommitted WIP) → S4a backend core → S4b aggregates/exec → S5 GPU/spark.
+1. S4a backend core (IR + codegen to `vasm` assembly) → S4b aggregates/exec → S5 GPU/spark.
 2. S6a kernel core → S6b syscalls/shell → S7a disk/FS/GPU driver → S7b apps.
 3. S8 wasm exhibit → S9 buffer/hardening.
 
 ## Blockers
 
-- None. (The workspace is red only because the unfinished S3 WIP is in the tree.)
+- None.
 
 ## Guardrails
 
 - Frozen contracts in `docs/specs/`; changes need an ADR + version bump.
 - One session = one brief; cuts only from the ROADMAP ordered list; stop at ~2× a brief.
 - Every session ends with gate → 4-lane panel → handoff/state/CHANGELOG → commit → fresh session.
-- `vcpu` is host-I/O-free and deterministic; `vasm`/`vdev` are too — host I/O lives in `vrun`.
-- The tree currently holds uncommitted S3 WIP; never `git add -A` before reviewing `git status`.
+- `vcpu` is host-I/O-free and deterministic; `vasm`/`vdev` are too; `vlang`'s library has no I/O and
+  file handling lives in its bin (and later `vrun`).
 - Visual sessions require an inspected screenshot + vision verdict + sha256 in the handoff.

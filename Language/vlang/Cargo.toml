@@ -1,0 +1,16 @@
+[package]
+name = "vlang"
+description = "V-lang frontend: lexer, parser, imports, semantic analysis, layout and entry validation (VL Stack)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "vlang"
+path = "src/lib.rs"
+
+[[bin]]
+name = "vlang"
+path = "src/main.rs"
+
+[dependencies]

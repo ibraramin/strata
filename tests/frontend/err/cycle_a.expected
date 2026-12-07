@@ -1,0 +1,1 @@
+cycle_b.vl:1:1: error: import cycle: cycle_a.vl -> cycle_b.vl -> cycle_a.vl

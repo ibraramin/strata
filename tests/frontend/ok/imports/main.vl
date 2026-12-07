@@ -1,0 +1,8 @@
+import "a.vl";
+import "b.vl";
+import "c.vl";
+
+#[entry]
+fn main() -> i32 {
+    return add(ONE, two()) + three();
+}

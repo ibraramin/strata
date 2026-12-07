@@ -1,0 +1,1 @@
+entry_return.vl:2:4: error: `#[entry]` function must return `i32` or `void`

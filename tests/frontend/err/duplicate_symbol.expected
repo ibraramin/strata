@@ -1,0 +1,2 @@
+duplicate_symbol.vl:5:4: error: duplicate symbol `twice`
+  note: duplicate_symbol.vl:1:4: first declared here

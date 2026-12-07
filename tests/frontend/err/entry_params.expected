@@ -1,0 +1,1 @@
+entry_params.vl:2:4: error: `#[entry]` function must take no parameters

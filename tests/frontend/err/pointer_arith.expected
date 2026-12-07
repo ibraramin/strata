@@ -1,0 +1,1 @@
+pointer_arith.vl:4:19: error: pointer arithmetic is not supported in v1; cast to `u32` first

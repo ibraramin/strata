@@ -1,0 +1,1 @@
+const_cycle.vl:2:16: error: constant cycle: A -> B -> A

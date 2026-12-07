@@ -1,0 +1,1 @@
+cast_bool.vl:3:20: error: invalid cast from `bool` to `u8`

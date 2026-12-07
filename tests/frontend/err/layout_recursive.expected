@@ -1,0 +1,1 @@
+layout_recursive.vl:2:11: error: recursive struct `Node` contains itself by value

@@ -1,0 +1,11 @@
+// Pointer rules: address-of, dereference, deref-assign through a `let` pointer, null compares.
+fn main() -> i32 {
+    var value: i32 = 7;
+    let p: *i32 = &value;
+    *p = 9;
+    let q: *i32 = p;
+    if q == null || p == &value {
+        return *q;
+    }
+    return 0;
+}

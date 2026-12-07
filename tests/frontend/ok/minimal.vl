@@ -1,0 +1,27 @@
+// Canonical S3 gate fixture: every top-level item kind, one entry point.
+const N: i32 = 4;
+const MASK: u32 = 0x00FF00FF;
+
+static mut TICKS: u32 = 0;
+static MAGIC: u32 = 0x564C4147;
+
+struct Pair {
+    left: i32,
+    right: i32,
+}
+
+#[entry]
+fn main() -> i32 {
+    let origin: Pair = Pair { left: N, right: 2 };
+    var total: i32 = origin.left + origin.right;
+    if total > 5 {
+        total = total - 1;
+    } else {
+        total = total + 1;
+    }
+    while total > 0 {
+        total -= 1;
+        TICKS += 1;
+    }
+    return total;
+}

@@ -1,95 +1,118 @@
-# Handoff — S2 audit / S3 entry — S2 verified closed; S3 frontend WIP in the tree
+# Handoff — S3 — V-lang frontend + golden diagnostics
 
-> Regenerated at the END of the S2-audit session. This file supersedes the S2 handoff committed in
-> `c3d6649`; that version remains in git history.
+> Regenerated at the END of the S3 session from `state/handoff/TEMPLATE.md`. This file supersedes
+> the S2-audit handoff committed in `ae8dbe1` (which described this session's work-in-progress from
+> a mid-flight snapshot).
 
 ## Objective (what this session was asked to deliver)
 
-The kickoff asked to execute `docs/sessions/S2-assembler-cli.md` (assembler + devmodels + runner CLI,
-hello transcript, corpus) and then run the panel/EOL/commit. The prompt was **one phase stale**: the
-S2 deliverable was already implemented and committed at `c3d6649`. This session therefore verified
-the closed S2 tree instead of rebuilding it, and reconciled the state files with an unfinished S3
-frontend burst found uncommitted in the working tree (founder decision A, 2026-12-08).
+A strict, fully-diagnostic frontend for the frozen v1 language (`docs/specs/LANGUAGE.md` §2–8,
+`ABI.md` §2): lexer, parser, imports, name resolution, constant evaluation, type checking, struct
+layout, entry validation, `check`/`emit-ast` and a golden suite. **Frontend only — no IR, no
+codegen, no vasm changes, no vrun integration, no spark.**
 
 ## Phase / status
 
-- Phase: **S2 closed (verified)**; **S3 frontend in progress, uncommitted**.
-- S2 commit: `c3d6649` `S2: assembler, disassembler, UART/timer, vrun CLI` (2026-12-08 03:27:45 +0600).
-- This session's commit: `S2 audit: verify closed toolchain; record S3 frontend WIP` (hash assigned
-  when git creates it; contains only this handoff, state, activeContext and CHANGELOG).
-- Contracts touched: **none** — `docs/specs/*` are unchanged, and `Cpu/` is untouched by `c3d6649`
-  (`git diff-tree c3d6649 -- Cpu docs/specs` = 0 files).
+- Phase: S3 — **GREEN**. DoD gate 5/5 on the final tree; crate 139 tests; workspace 379 tests.
+- Commit: `S3: V-lang frontend + golden diagnostics` (the hash is assigned when git creates it; the
+  commit contains this handoff).
+- Contracts touched: **none** — `git diff -- docs/specs` is empty; no ADR was needed. `Cpu/`,
+  `Language/vasm/`, `Drivers/`, `Tools/vrun/` are untouched (`git diff -- Cpu` empty; the S2
+  suite still passes inside the 379).
+- Panel: round 1 (R1 APPROVED; R2/Q1/Q2 CHANGES_REQUESTED) → all blocking findings fixed →
+  round 2 (R1/R2/Q1/Q2 APPROVED) + a fresh confirmation lane **APPROVED**. Zero unresolved
+  blocking findings.
 
 ## What this session actually did
 
-1. Read `AGENTS.md`, `state/session-state.json`, `state/handoff/latest.md`,
-   `docs/activeContext.md`, `docs/sessions/S2-assembler-cli.md`, `Cpu/README.md` §"v1 semantics
-   notes", and `docs/NORTH-STAR.md`.
-2. Detected the stale kickoff: `git log` shows S2 committed; `git status` shows only
-   `Cargo.toml`/`Cargo.lock` modified plus untracked `Language/vlang/` and `tests/frontend/`.
-3. Re-verified the committed S2 tree in a **detached worktree** at `/var/tmp/opencode/s2-verify`
-   (removed afterwards): the brief's 7-command DoD gate, `cargo test --workspace`, clippy, the
-   `hello, vcpu` transcript byte check, and `vrun test`.
-4. Characterized the uncommitted S3 WIP (modified through 04:05, after the 03:27 S2 commit).
-   Snapshot at 03:58: lexer/AST/parser/dump implemented (65 library unit tests), `sema::check` the
-   only stub, frontend suite 9/10 failing, **0** `.expected` and no `ast/minimal.ast` goldens. The
-   writer is live: by 04:03 `sema` had been replaced with a `check::run` implementation and the
-   crate was mid-refactor (14 compile errors, no test run). Treat every count here as a snapshot;
-   `git status` + `cargo test -p vlang` are the truth at the start of S3.
-5. Updated `state/session-state.json` (append-only), this handoff, `docs/activeContext.md` and
-   `CHANGELOG.md`; committed **only** those bookkeeping files. The S3 WIP was not touched, staged or
-   committed.
-6. Did **not** run a fresh S2 review panel: there is no S2 diff (the commit is closed and its
-   handoff records the R1/R2/Q1/Q2 + confirmation verdicts), and did **not** start S3 — that is a
-   separate brief and session.
+1. Read `AGENTS.md`, `state/`, `docs/activeContext.md`, the S3 brief, `LANGUAGE.md` §2–8 and
+   `ABI.md` §2; ran the north-star alignment check (S3 serves the "own systems language" pillar; no
+   scope drift; the founder-owned NORTH-STAR "Current stage" line is still stale — see next actions).
+2. Pinned the shared spine by hand: spans/diagnostics (`diag.rs`, `source.rs`), the token set
+   (`token.rs`), the AST (`ast.rs`), semantic types/layout records (`sema/types.rs`), the
+   load/parse/check pipeline with an injected `SourceProvider` (`lib.rs`), the canonical dump
+   (`dump.rs`) and the CLI (`main.rs`). Wrote the lexer and its 16 unit tests.
+3. Delegated the two big disjoint modules to parallel writers: the recursive-descent parser
+   (`parser.rs`, 51 unit tests) and semantic analysis (`sema/resolve.rs`, `sema/consts.rs`,
+   `sema/check.rs`, 56 tests). Integrated, reviewed and fixed both.
+4. Added the fixture corpus and golden harness: `tests/frontend/ok/**` (10 valid programs),
+   `ok-kernel/kmain.vl`, `err/**` (39 `.vl`, 37 `.expected`), `ast/{minimal,imports}.ast`, and
+   `Language/vlang/tests/frontend.rs` (13 integration tests: clean/error goldens, prefix matching,
+   determinism hash, exact layouts/constants, import order/dedupe/depth, the real filesystem
+   provider, kernel/halt entry rules, CLI exit codes 0/1/2).
+5. Wrote `Language/vlang/README.md` (CLI, pipeline, the recorded interpretations/limits) and
+   updated `Language/README.md`.
+6. Ran the DoD gate, then the 4-lane panel, fixed every blocking finding (see below), re-ran the
+   affected lanes plus a fresh confirmation lane, and re-ran the gate on the final tree.
+7. Updated `CHANGELOG.md`, `docs/activeContext.md`, `state/session-state.json` and this handoff;
+   committed the session.
 
-## Decisions made (append-only; also mirrored into state/session-state.json)
+## Decisions made (append-only; mirrored into state/session-state.json)
 
-- **Stale kickoff → verify, don't rebuild.** S2 is already delivered and green; re-implementing would
-  risk regressions against frozen tests. Evidence below.
-- **S3 WIP is a separate writer.** Its mtimes postdate the S2 commit and S2's brief forbids S3 work;
-  it is not folded into S2 and stays uncommitted for the S3 session.
-- **Bookkeeping-only commit.** State/handoff/activeContext/CHANGELOG only; no code, no contracts.
-- **Workspace-wide gates are RED right now** (`vlang` frontend 9/10 fail at the snapshot); S2
-  evidence was gathered from the clean `c3d6649` worktree, not from the dirty main tree.
-
-## Panel (4 lanes, disjoint scopes)
-
-- **R1 (reviewer, audit factual accuracy):** CHANGES_REQUESTED (round 1: inverted S3 diagnosis and an
-  impossible panic string) → **APPROVED** (round 2) after the parser/sema correction and the captured
-  clippy/`od -c`/`git diff-tree` evidence.
-- **R2 (reviewer, commit hygiene/contracts):** CHANGES_REQUESTED (round 1: same misattribution) →
-  **APPROVED** (round 2); the staging split, append-only state and contract safety were re-checked.
-- **Q1 (requirements-reviewer, option-A scope):** CHANGES_REQUESTED (round 1: same misattribution,
-  missing staging capture, no panel line) → CHANGES_REQUESTED (round 2: two leftover `9/9` strings) →
-  **APPROVED** (round 3) after the counts were corrected to `9/10`.
-- **Q2 (requirements-reviewer, evidence integrity):** CHANGES_REQUESTED (round 1: uncited clippy,
-  `od -c` and `diff-tree`) → **APPROVED** (round 2) after the audit log captured all three.
-- **Fresh confirmation lane (Q3):** **APPROVED** (round 1) on the final staged record: panel history
-  truthful, snapshot caveats present, staged set exactly four files, next action executable.
+- **Crate boundary.** `vlang` is a `std` library with **no I/O** (zero dependencies,
+  `#![forbid(unsafe_code)]`). Roots are passed as `SourceText`; `import` resolution is the injected
+  `SourceProvider`. Only `src/main.rs` reads files/canonicalizes paths.
+- **Imports.** Depth-first in source order, deduped by canonical key, cycle detection with a
+  display-path chain, depth cap 64, one global namespace; duplicates report both locations (note).
+- **Types.** Natural-alignment layout, total rounded to the max field alignment; empty structs,
+  `*void`, `void` fields, by-value recursive structs, zero-length arrays and size overflow are
+  errors. `char` is a `u8` alias; `bool` is not an integer.
+- **Conversions.** No implicit conversions; integer literals adapt to the expected type (range
+  checked, `i32::MIN` special-cased under unary minus). Casts are integer↔integer and `u32`↔`*T`
+  only. Shifts require the same integer type; indexing requires `i32`/`u32`.
+- **Mutability.** Root-binding rule: field/element assignment needs a mutable root, except through
+  a pointer — `*p = v`, `p[i] = v` and `p[i].field = v` are allowed through a `let` pointer (§5).
+  Parameters are immutable bindings; pointee mutation through a pointer parameter is allowed.
+- **Grammar readings.** Struct definitions require the EBNF's trailing comma after every field
+  (literal §4); struct literals are comma-separated with no trailing comma. Array lengths accept an
+  integer literal **or one top-level `const` name** (§5 grants consts in array sizes; the EBNF only
+  spells `INT`). Parenthesized assignment targets are rejected (§4 derives no parenthesized
+  `lvalue`); field writes through a pointer use `p[0].field`. `sizeof`/`alignof` are grammar-level
+  type forms.
+- **Builtins.** `syscall(u32,i32,i32,i32,i32)->i32`; `mmio_read8/16/32(u32)`; `mmio_write8/16/32`;
+  `unreachable()`; `HALT(i32)`; `sizeof`/`alignof` → `u32`. Reserved names include all primitive
+  type names, all builtins, and `_start` (ABI §2 one namespace).
+- **Entry.** At most one `#[entry]` (zero allowed); halt mode requires `fn main() -> i32|void`,
+  kernel mode `fn kmain() -> void`, with no parameters; `extern` entries are rejected.
+  `#[shader]` is accepted and left to S5; unknown/duplicate attributes are errors.
+- **Diagnostics.** `path:line:col: error: message` (1-based, byte columns), `  note:` lines for
+  secondary locations, sorted by `(file, offset, severity, message)`; goldens assert prefixes.
+  `emit-ast` is halt-mode and refuses to dump when errors exist.
+- **Determinism.** `BTreeMap`/`Vec` only (no `HashMap`); imports sorted by `(importer, path)`,
+  items by name in byte order with a `(name, file)` tiebreak; the dump is hash-compared and pinned
+  by two goldens.
+- **Panel round 1 fixes.** (R2) lexer escaped a UTF-8 boundary on unknown/`\x` escapes and panicked —
+  fixed with `bump_char` (full-char advance) + regression tests; (Q1) the parenthesized-lvalue
+  syntax extension was removed by tracking paren starts and rejecting such targets, with the fixture
+  moved to `p[0].field`; (Q1) `\"` is now string-only; (Q1/Q2) `Language/README.md` no longer
+  advertises `--test exec`/`--test spark` as current; (Q2) recursion test added; (R1)
+  duplicate-declaration tables made first-wins and duplicate bodies skipped (no cascade), and
+  context-free `-2147483648` fixed.
+- **Brief errata recorded.** Task 5's "array literals" cannot exist in the frozen §4 grammar (no
+  production); the syntax is rejected and pinned by a golden. The S4a `li via ADDI` erratum still
+  stands (vasm emits `LUI`+`ORI`).
 
 ## Open risks / known debt
 
-- **S3 WIP:** the frontend is incomplete; at the 03:58 snapshot `sema::check` was the only stub, the
-  `.expected`/`.ast` goldens were missing, and the frontend suite failed 9/10 (65 library unit tests
-  passed). `cargo test --workspace` fails until S3 finishes; do not use workspace green as the S3
-  gate.
-- **S3 WIP is a live writer:** `parser.rs` (03:54:05) and `sema/mod.rs` (04:03:05, now delegating to
-  a `check::run` implementation) changed during the audit; the crate was mid-refactor (14 compile
-  errors) at 04:05. Re-run `git status` and `cargo test -p vlang` at the start of S3; do not trust
-  this record's counts.
-- **S3 WIP is untracked** plus modified `Cargo.toml`/`Cargo.lock`: a blind `git add -A` would commit
-  an unfinished session. Review before staging.
-- The committed S2 handoff's "Uncommitted files" section is stale (`c3d6649` already contains them);
-  this file supersedes it.
-- `docs/NORTH-STAR.md` §"Current stage" still says "Next phase: S1" — founder-owned; do not edit.
-- Harness policy blocks recursive deletes; the DoD's setup command (a recursive teardown of the S2
-  scratch directory) was replaced with `true` over a pre-created directory. The six verification
-  commands (gate steps 2–7) passed; the gate's own count is 7/7 because the setup slot still counts
-  as one command.
-- S2 risks carry over unchanged (see the `c3d6649` handoff in git history): loader does not validate
-  `entry`/`stack_top`; `MTIME` counts fetched words; `.equ` alias loses the label-address bit;
-  `.include` resolves relative to the name passed to `assemble_named`; no wasm32 build of vasm/vdev.
+- `emit-ast` runs the halt-mode frontend and prints nothing when there are errors; a kernel-only
+  program is `check --rt0=kernel`-only. Recorded in the README.
+- The frozen grammar has no array literal and `static` initializers must be constant, so
+  `static`/`const` arrays cannot be initialized in v1; arrays are populated through `*[T; N]`
+  pointers (a contract consequence, not a frontend bug).
+- `err/*.expected` assert diagnostic **prefixes**: prose may be extended, prefixes may not change.
+  AST goldens store fixture-relative roots (`minimal.vl`, `imports/main.vl`) by design — do not
+  copy CLI paths into them.
+- Unknown-escape-before-multibyte diagnostics render the byte as `\\xc3`; stable and panic-free, but
+  regenerating that golden requires the same input.
+- No wasm32 build was attempted for `vlang`; the crate is `std` with no I/O (unlike `vasm`'s
+  `no_std`), so S8 owns the parity check.
+- `sema/resolve.rs`'s `struct_spans` is last-wins while the other tables are first-wins; harmless
+  (fallback span only; duplicate structs are already errors).
+- The reviewer lanes had no shell (as in S1/S2), so their verdicts are static/log-based; the
+  orchestrator's raw gate log is the execution evidence.
+- A bookkeeping commit `ae8dbe1` ("S2 audit… record S3 frontend WIP") landed mid-session over
+  `c3d6649` and committed only CHANGELOG/activeContext/handoff/state; its snapshot described this
+  WIP as red. This handoff and the S3 changelog entry supersede it.
 
 ## Blockers
 
@@ -97,51 +120,87 @@ frontend burst found uncommitted in the working tree (founder decision A, 2026-1
 
 ## Next actions (ordered)
 
-1. Start a **fresh** session with the S3 kickoff from `docs/sessions/S3-lang-frontend.md`.
-2. First: `git status`, then review the uncommitted `Language/vlang/` + `tests/frontend/` WIP (it is
-   S3 work, not S2) and read `docs/specs/LANGUAGE.md` §2–8 + `ABI.md` §2.
-3. Finish the sema implementation (the live writer had `sema::check` delegating to `check::run` at
-   04:03; the crate did not compile), add the `.expected` err goldens and
-   `tests/frontend/ast/minimal.ast`, and make the S3 DoD green: `cargo test -p vlang`,
-   `vlang check tests/frontend/ok/minimal.vl`, `vlang emit-ast tests/frontend/ok/minimal.vl`.
-4. S3 exit ritual: gate → 4-lane panel (R1 parser/checker, R2 diagnostics/spans/determinism/imports,
-   Q1 scope/no codegen, Q2 evidence) → state/handoff/CHANGELOG → commit
-   `S3: V-lang frontend + golden diagnostics` → fresh session.
+1. Start a **fresh** session with the S4a kickoff prompt from `docs/sessions/S4a-backend-core.md`;
+   read this handoff first (the vlang API, the goldens and the recorded interpretations are the
+   backend's inputs).
+2. S4a: IR + code generation to `vasm` assembly, honoring `LUI`+`ORI` for `li`/`la` (brief erratum),
+   aggregate parameters by pointer (ABI §2), and the frontend's recorded type/layout rules. Keep
+   `cargo test -p vlang` as the frontend regression net.
+3. Keep `vlang` host-I/O-free; any new file handling stays in the bin (and later in `vrun`).
+4. **Founder action:** `docs/NORTH-STAR.md` §"Current stage" still says "Next phase: S1"; it is
+   founder-owned and must not be edited by agents — update at the next planning pass.
 
 ## Uncommitted files
 
-- `Cargo.toml`, `Cargo.lock` — add the `Language/vlang` workspace member.
-- `Language/vlang/**` (untracked: `Cargo.toml`, 4,440 lines of `src/` at the snapshot,
-  `tests/frontend.rs`) and `tests/frontend/**` (untracked: 47 fixtures, no `.expected` and no
-  `.ast` goldens) — unfinished S3 frontend WIP, deliberately **not** committed by this audit.
-- This audit commit contains only: `state/session-state.json`, `state/handoff/latest.md`,
-  `docs/activeContext.md`, `CHANGELOG.md`.
+None at close — the closing commit contains: `Cargo.toml`, `Cargo.lock`, `Language/README.md`,
+`Language/vlang/**`, `tests/frontend/**`, `CHANGELOG.md`, `docs/activeContext.md`,
+`state/session-state.json`, `state/handoff/latest.md`.
 
 ## Verification table (claim → command → observed)
 
 | Claim | Command | Observed |
 |---|---|---|
-| S2 is already committed | `git log -1 --format='%h %ci %s'` | `c3d6649 2026-12-08 03:27:45 +0600 S2: assembler, disassembler, UART/timer, vrun CLI` |
-| Brief DoD gate 7/7 on the committed tree | `git worktree add --detach /var/tmp/opencode/s2-verify c3d6649`; then `scripts/gates/task-gate.sh ...` (the recursive-delete setup slot replaced with `true`) | `GATE PASSED (7 command(s))`; log `/var/tmp/opencode/s2-verify-gate.log` |
-| Package tests in the gate | `cargo test -p vasm -p vdev -p vrun` (gate step 2) | PASS; included in the 240 total below |
-| Hello transcript exact | `cargo run -p vrun -- run /var/tmp/opencode/s2/hello.vbin --transcript /var/tmp/opencode/s2/hello.txt --max-instr 100000`; gate step 5 `grep -q`; `od -c /var/tmp/opencode/s2/hello.txt` | stdout `hello, vcpu`; `steps=39 fetched=39 exit=0`; `od -c` captured in the audit log = `hello, vcpu\n` exactly |
-| Corpus green | `cargo run -p vrun -- test` | `9 passed, 0 failed`: arith 44, csr 26, hello 39, mem 54, pseudo 56, timer 38/37, timer_tick 110033/110032, trap 42, uart 24 |
-| Full workspace suite green (committed tree) | `cargo test --workspace` in the worktree | 240 passed: vcpu 168, vasm 36 + doctest, vdev 19, vrun 15, doctests 2 |
-| Clippy clean | `cargo clippy -p vasm -p vdev -p vrun --all-targets -- -D warnings` (worktree @ `c3d6649`) | `Finished`, no warnings (captured in `/var/tmp/opencode/s2-verify-audit.log`) |
-| Core/contracts untouched by S2 | `git diff-tree --no-commit-id --name-only -r c3d6649 -- Cpu docs/specs \| wc -l` | `0` (captured in `/var/tmp/opencode/s2-verify-audit.log`) |
-| S3 WIP is incomplete (snapshot 1) | `cargo test -p vlang` in the main tree (2026-12-08T03:58+06:00) | 65 library unit tests pass; frontend suite 9 failed / 1 passed (only the parse-only case); panic `sema/mod.rs:80: not implemented: sema::check`; 0 `.expected`/`.ast` goldens (audit log) |
-| S3 WIP is a live writer (snapshot 3) | `stat`; `grep -rn "unimplemented"`; `cargo test -p vlang` (2026-12-08T04:05+06:00) | `parser.rs` 03:54:05, `sema/mod.rs` 04:03:05; no `unimplemented` left; `sema::check` delegates to `check::run`; crate mid-refactor, 14 compile errors, no test run (audit log) |
-| S2 panel already recorded | `state/handoff/latest.md` at `c3d6649` | R1/R2/Q1/Q2 + fresh confirmation verdicts; not re-run (no S2 diff) |
-| Bookkeeping diff only | `git diff --cached --stat` (captured in the audit log) | 4 files: CHANGELOG, activeContext, handoff, state; S3 WIP remains unstaged/untracked |
+| DoD gate, 5/5 (3 brief commands + clippy + workspace) | `scripts/gates/task-gate.sh "cargo test -p vlang" "cargo run -q -p vlang -- check tests/frontend/ok/minimal.vl" "cargo run -q -p vlang -- emit-ast tests/frontend/ok/minimal.vl" "cargo clippy -p vlang --all-targets -- -D warnings" "cargo test --workspace"` | `GATE PASSED (5 command(s))`, every step `PASS`, on the final tree (log: `/var/tmp/opencode/s3-gate.log`) |
+| Crate suite green | `cargo test -p vlang` | 139 tests: 125 lib + 13 integration + 1 doctest |
+| Workspace regression green | `cargo test --workspace` | 379 tests: vcpu 168 + doctest, vasm 36 + doctest, vdev 19 + doctest, vrun 15, vlang 139 (S2 240 + vlang 139) |
+| Canonical fixture checks | `cargo run -q -p vlang -- check tests/frontend/ok/minimal.vl` | exit 0, no output |
+| `emit-ast` stable | `emit-ast tests/frontend/ok/minimal.vl` twice; golden compare | byte-identical across runs and processes; matches `tests/frontend/ast/minimal.ast` |
+| Determinism hash | `cargo test -p vlang --test frontend emit_ast_is_deterministic_and_matches_the_golden` | 1 passed (two fresh analyses, FNV-1a equal, golden equal) |
+| Error goldens (prefix, notes) | `cargo test -p vlang --test frontend err_fixtures_match_goldens` | 1 passed; 37 `.expected` files, one line per rendered diagnostic incl. `note:` |
+| Valid fixtures clean | `cargo test -p vlang --test frontend ok_fixtures_check_clean` | 1 passed; all 10 `ok/**` roots clean |
+| Exact layout | `cargo test -p vlang --test frontend struct_layout_is_exact` | 1 passed: `Inner` size 4/align 2 (offsets 0,2); `Outer` 16/4 (offsets 0,2,8,12) |
+| Constant folding | `cargo test -p vlang --test frontend constants_are_folded` | 1 passed: `N=4`, `MASK=16711935`, `PAIR_SIZE=8`, `PAIR_ALIGN=4`, `PTR_ARRAY=16`, `SIGNED=-7` |
+| Imports DFS + diamond dedupe | `cargo test -p vlang --test frontend imports_are_deduplicated_and_resolved_depth_first` | 1 passed; order `[main,a,b,c]`, `sources.len()==4` |
+| Import depth cap (64) | `cargo test -p vlang --test frontend import_depth_is_capped` | 1 passed; synthetic chain terminates with the depth-limit diagnostic |
+| Multi-file dump stable | `cargo test -p vlang --test frontend multi_file_ast_dump_is_stable` | 1 passed; matches `tests/frontend/ast/imports.ast` |
+| Real `FsProvider` + CLI exits | `cargo test -p vlang --test frontend cli_check_and_emit_ast_work` | 1 passed: check/emit-ast exit 0 over real paths, cycle exit 1, `--help` 0, usage branches 2 |
+| Kernel/halt entry rules | `cargo test -p vlang --test frontend kernel_entry_rules_are_enforced` | 1 passed for both `--rt0` modes (lib + CLI) |
+| Lexer UTF-8 panic closed (R2 B1) | `cargo test -p vlang --lib escape_before_a_multibyte_character_never_panics`; manual `check` of `"\é"` | 1 passed; `check` exits 1 with `unknown escape sequence`, not 101 |
+| Parenthesized lvalues rejected (Q1 F1) | `cargo test -p vlang --lib parenthesized_assignment_targets_are_rejected` | 1 passed: `(p)=`, `(*p)=` rejected; `*p=`, `p[0]=`, `p[0].field=` accepted |
+| `\"` string-only (Q1 F2) | `cargo test -p vlang --lib double_quote_escape_is_string_only` | 1 passed |
+| Duplicate declarations do not cascade (R1) | `cargo test -p vlang --lib duplicate_declarations_do_not_cascade` | 1 passed: exactly 2 `duplicate symbol` diagnostics, no follow-ups |
+| Strict branches distinguished (R1) | `cargo test -p vlang --lib strict_rule_branches_have_distinguishing_tests` | 1 passed (9 cases: for-bounds, index, `*null`, field-on-int, `~bool`, array overflow, `&1`, non-struct literal, fn-as-value) |
+| Recursion allowed (Q2 F2) | `cargo test -p vlang --lib recursion_is_allowed` | 1 passed |
+| Clippy clean | `cargo clippy -p vlang --all-targets -- -D warnings` | `Finished`, no warnings |
+| `Cpu/` untouched | `git diff -- Cpu` | empty |
+| Contracts frozen | `git diff -- docs/specs` | empty |
+| Host-I/O boundary | `grep -rn "std::fs\|std::env\|std::process\|std::thread\|std::time" Language/vlang/src` | only `src/main.rs` (bin); the library has none |
+| Zero deps / no unsafe / no HashSet | `cargo tree -p vlang`; grep `HashMap\|unsafe` | no dependencies; only `#![forbid(unsafe_code)]`; BTreeMap/Vec throughout |
+| Visual evidence | n/a | no GPU/UI/app change in S3 (screenshot gate not triggered) |
+
+## Panel outcome (4 lanes + fresh confirmation, disjoint scopes)
+
+Round 1:
+
+- **R1 (reviewer, parser/type-checker correctness): APPROVED.** No blocking findings. Non-blocking
+  notes all addressed: duplicate-declaration signature contamination (first-wins + duplicate bodies
+  skipped, regression test), context-free `-2147483648`, and a strict-branch coverage test.
+- **R2 (reviewer, spans/determinism/imports): CHANGES_REQUESTED → APPROVED (round 2).**
+  Blocking B1: the lexer advanced one raw byte on an unknown/failed escape, so `"\é"` panicked on a
+  UTF-8 continuation byte. Fixed with `bump_char` (full-char advance) and two regression tests.
+  Non-blocking coverage gaps also closed: real diamond dedupe, import depth cap, the real
+  `FsProvider`, multi-file dump golden, and CLI exit-2 branches.
+- **Q1 (requirements-reviewer, verbatim scope): CHANGES_REQUESTED → APPROVED (round 2).**
+  F1 (blocking-class): parenthesized assignment targets (`(x)=`, `(*p).x=`) were an unrecorded
+  grammar extension; removed by tracking paren starts and rejecting them, with the fixture moved to
+  the §4-derivable `p[0].field`. F2: `\"` made string-only. F3: the README's false `--test exec`/
+  `--test spark` gates corrected. Tasks 1–9 all delivered; no cuts, no codegen, no scope creep.
+- **Q2 (requirements-reviewer, acceptance/evidence): CHANGES_REQUESTED → APPROVED (round 2).**
+  F1: same README gate fix. F2: recursion test added. Counts corrected (ok 10, err 39 `.vl` / 37
+  goldens, 2 AST goldens) and the DoD re-run on the final tree (5/5, 139/379).
+- **Fresh confirmation lane: APPROVED.** Independently re-derived blocker closure and tree
+  coherence (goldens ↔ fixtures, import/dump ordering, hygiene greps, no absolute paths) and found
+  no regression; its nitpicks (README AST list, end-to-end escape diagnostic) were applied, the
+  latter as the `err/escape_utf8.vl` golden.
 
 ## Signposts for the next session
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md` →
-  `docs/sessions/S3-lang-frontend.md` → `docs/specs/LANGUAGE.md` §2–8.
-- The S2 interfaces S3 builds on: `vasm::assemble_named` (backend output target), the
-  `<name>.s`/`.out`/`.exit` corpus format, exit codes 0/1/2, and the timer/WFI semantics.
-- Do not: commit the S3 WIP as S2, change `docs/specs/*` without an ADR, add codegen in S3, or expect
-  `cargo test --workspace` green until S3 completes. `Cpu/` remains frozen at S1.
-- The S2 audit evidence logs: `/var/tmp/opencode/s2-verify-gate.log`,
-  `/var/tmp/opencode/s2-verify-workspace.log` and `/var/tmp/opencode/s2-verify-audit.log`
-  (clippy, `od -c`, `git diff-tree`, staging; the verification worktree was removed).
+  `docs/sessions/S4a-backend-core.md` → `Language/vlang/README.md` (the recorded rules and limits are
+  the backend's contract) → `Language/vasm/README.md` (the output target).
+- `cargo test -p vlang` is the frontend regression net; `tests/frontend/ast/*.ast` and the 37
+  `.expected` goldens pin the frontend's observable behaviour — do not regenerate them casually.
+- **S4a erratum**: its brief says "`li` via ADDI"; the contract is `LUI`+`ORI` (ISA §9, ADR-0002),
+  exactly as vasm implements and tests.
+- Do not: change `docs/specs/*` without an ADR, add opcodes/CSRs, pull S5+ work forward, or move
+  host I/O into the `vlang` library. `Cpu/` is frozen at S1; `vasm`/`vdev` stay `no_std`.

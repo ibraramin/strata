@@ -1,0 +1,7 @@
+struct Bad {
+    nothing: void,
+}
+
+fn main() -> i32 {
+    return 0;
+}

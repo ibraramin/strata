@@ -1,0 +1,1 @@
+return_void_value.vl:2:12: error: `return` with a value in a function returning `void`

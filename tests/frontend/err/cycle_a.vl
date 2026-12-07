@@ -1,0 +1,5 @@
+import "cycle_b.vl";
+
+fn main() -> i32 {
+    return 0;
+}

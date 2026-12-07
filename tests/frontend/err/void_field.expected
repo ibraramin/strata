@@ -1,0 +1,1 @@
+void_field.vl:2:14: error: field `nothing` of `Bad` cannot have type `void`

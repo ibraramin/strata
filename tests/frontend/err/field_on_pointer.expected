@@ -1,0 +1,1 @@
+field_on_pointer.vl:9:12: error: cannot access field `x` on a value of type `*Point` (dereference it first)

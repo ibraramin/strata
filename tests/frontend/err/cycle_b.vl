@@ -1,0 +1,5 @@
+import "cycle_a.vl";
+
+fn helper() -> i32 {
+    return 1;
+}

@@ -5,6 +5,43 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — S3 V-lang frontend + golden diagnostics (2026-12-08)
+
+- `Language/vlang` (package `vlang`, workspace member; lib + `vlang` bin; zero dependencies,
+  `#![forbid(unsafe_code)]`): a strict, fully-diagnostic frontend for the frozen v1 language —
+  lexer with byte spans, recursive-descent parser for the §4 EBNF (precedence climbing, struct
+  literals, `sizeof`/`alignof` type forms, attributes, dangling-brace rule, per-statement
+  recovery), depth-first import resolution (dedupe by canonical path, cycle + depth errors, one
+  global namespace), name resolution, constant folding (`sizeof`/`alignof`, `&static`, cycles,
+  §5 wrap/div-by-zero rules), type checking (strict no-implicit-conversion, literal adaptation,
+  pointer/array/struct rules, ABI §2 aggregate parameters and aggregate-return rejection),
+  struct layout, entry validation for `--rt0=halt|kernel`, and `check`/`emit-ast` with exit codes
+  0/1/2.
+- The library is host-I/O-free: roots are passed as `SourceText` and `import` resolution goes
+  through the injected `SourceProvider`; only `src/main.rs` touches the filesystem. `emit-ast` is
+  a canonical dump (files in DFS order, imports by `(importer, path)`, items by name in byte order
+  with a `(name, file)` tiebreak) and is byte-identical across runs and processes (FNV hash +
+  golden).
+- Golden suite `tests/frontend/`: 10 valid programs (`ok/minimal.vl` is the canonical gate
+  fixture, plus a diamond import graph and a `#[shader]` function), 39 error fixtures with 37
+  `.expected` prefix diagnostics (one line per rendered diagnostic, notes included), and 2 AST
+  goldens (single- and multi-file). Unit tests cover the lexer, parser and every sema pass; the
+  integration harness also pins exact layouts/constants, import order and dedupe, the depth cap,
+  the real filesystem provider, kernel/halt entry rules and CLI exit codes 0/1/2.
+- `Language/vlang/README.md` records every silent or ambiguous reading of §2–8 (array lengths
+  accept a single `const`, struct definitions require the EBNF's trailing comma, `HALT(status:
+  i32)`, parenthesized lvalues rejected — pointer field writes are `p[0].field`, `\"` is
+  string-only, aggregate returns rejected, bool comparisons rejected, global arrays
+  uninitializable, `emit-ast` is halt-mode only, etc.).
+- Brief errata recorded in this session: task 5's "array literals" do not exist in the §4 grammar
+  (the syntax is rejected with a golden); the S4a `li via ADDI` erratum still stands (vasm emits
+  `LUI`+`ORI`).
+- Verification: DoD gate 5/5 (the three brief commands + clippy `-D warnings` + the workspace
+  suite); `cargo test -p vlang` = 139 (125 lib + 13 integration + 1 doctest); `cargo test
+  --workspace` = 379 (S2 240 + vlang 139); clippy clean; `Cpu/` and `docs/specs/` byte-identical.
+- This closes the S3 work-in-progress described in the S2-audit entry below: that snapshot was
+  taken mid-session; the final tree is green.
+
 ### Changed — S2 audit (2026-12-08)
 
 - S2 verified closed at `c3d6649` rather than rebuilt (the kickoff was one phase stale). A clean

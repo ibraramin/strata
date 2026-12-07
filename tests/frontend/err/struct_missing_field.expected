@@ -1,0 +1,1 @@
+struct_missing_field.vl:7:20: error: missing field `y` in initializer of `Point`

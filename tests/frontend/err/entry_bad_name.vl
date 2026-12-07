@@ -1,0 +1,4 @@
+#[entry]
+fn start() -> i32 {
+    return 0;
+}

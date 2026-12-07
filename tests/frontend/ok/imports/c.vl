@@ -1,0 +1,5 @@
+import "a.vl";
+
+fn three() -> i32 {
+    return ONE + 2;
+}

@@ -1,0 +1,7 @@
+// A shader-shaped function: attributes are accepted here, spark semantics land in S5.
+#[shader]
+fn shade(x: i32, y: i32, u0: i32, u1: i32, u2: i32, u3: i32) -> u32 {
+    let a: i32 = x + y;
+    let b: u32 = a as u32;
+    return b * (u2 as u32) + (u3 as u32);
+}

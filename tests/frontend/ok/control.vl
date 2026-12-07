@@ -1,0 +1,46 @@
+// Control flow: if/else-if/else, while, for, break, continue, nesting, shadowing.
+fn classify(n: i32) -> i32 {
+    if n < 0 {
+        return -1;
+    } else if n == 0 {
+        return 0;
+    } else {
+        return 1;
+    }
+}
+
+fn sum_to(n: u32) -> u32 {
+    var total: u32 = 0;
+    for i in 0..n {
+        total += i;
+    }
+    return total;
+}
+
+fn first_odd(limit: i32) -> i32 {
+    var i: i32 = 0;
+    while i < limit {
+        i += 1;
+        if i % 2 == 0 {
+            continue;
+        }
+        if i > 8 {
+            break;
+        }
+    }
+    return i;
+}
+
+#[entry]
+fn main() -> i32 {
+    let n: i32 = 10;
+    let v: u32 = 5;
+    let shadow: i32 = 1;
+    {
+        let shadow: i32 = 2;
+        if shadow == 2 {
+            return classify(n) + (sum_to(v) as i32) + first_odd(n);
+        }
+    }
+    return 0;
+}

@@ -1,0 +1,1 @@
+entry_bad_name.vl:2:4: error: `#[entry]` function must be named `main`

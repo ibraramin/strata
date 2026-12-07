@@ -1,0 +1,1 @@
+empty_struct.vl:1:8: error: struct `Empty` must have at least one field

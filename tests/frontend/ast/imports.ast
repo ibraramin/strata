@@ -1,0 +1,33 @@
+vlang ast v1
+files {
+  imports/main.vl
+  imports/a.vl
+  imports/b.vl
+  imports/c.vl
+}
+imports {
+  imports/c.vl -> "a.vl"
+  imports/main.vl -> "a.vl"
+  imports/main.vl -> "b.vl"
+  imports/main.vl -> "c.vl"
+}
+items {
+  # imports/a.vl
+  const ONE: i32 = 1
+  # imports/a.vl
+  fn add(a: i32, b: i32) -> i32 {
+    return (a + b)
+  }
+  # imports/main.vl
+  #[entry] fn main() -> i32 {
+    return (add(ONE, two()) + three())
+  }
+  # imports/c.vl
+  fn three() -> i32 {
+    return (ONE + 2)
+  }
+  # imports/b.vl
+  fn two() -> i32 {
+    return 2
+  }
+}

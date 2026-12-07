@@ -1,0 +1,5 @@
+// Kernel-mode entry: only valid with `vlang check --rt0=kernel`.
+#[entry]
+fn kmain() -> void {
+    return;
+}

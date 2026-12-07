@@ -1,0 +1,10 @@
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+extern fn origin() -> Point;
+
+fn main() -> i32 {
+    return 0;
+}

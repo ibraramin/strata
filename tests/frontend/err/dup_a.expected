@@ -1,0 +1,2 @@
+dup_b.vl:1:4: error: duplicate symbol `helper`
+  note: dup_a.vl:3:4: first declared here

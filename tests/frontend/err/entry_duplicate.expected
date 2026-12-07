@@ -1,0 +1,2 @@
+entry_duplicate.vl:6:3: error: duplicate `#[entry]`
+  note: entry_duplicate.vl:1:3: first `#[entry]` declared here

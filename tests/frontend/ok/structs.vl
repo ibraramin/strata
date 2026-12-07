@@ -1,0 +1,35 @@
+// Nested structs, arrays as fields, field access and writes through a pointer.
+struct Inner {
+    byte: u8,
+    wide: u16,
+}
+
+struct Outer {
+    flag: bool,
+    inner: Inner,
+    ptr: *u8,
+    pair: [i16; 2],
+}
+
+const OUTER_SIZE: u32 = sizeof(Outer);
+const OUTER_ALIGN: u32 = alignof(Outer);
+
+fn fill(target: *Outer) -> void {
+    // §4 `lvalue` has no parenthesized form; a pointer's fields are written through `p[0]`.
+    target[0].flag = true;
+    target[0].inner.byte = 1;
+}
+
+fn main() -> i32 {
+    var out: Outer = Outer {
+        flag: false,
+        inner: Inner { byte: 2, wide: 3 },
+        ptr: null,
+        pair: *((0x00190000 as u32) as *[i16; 2])
+    };
+    fill(&out);
+    if out.flag && out.inner.byte == 1 {
+        return (OUTER_SIZE + OUTER_ALIGN) as i32;
+    }
+    return 0;
+}

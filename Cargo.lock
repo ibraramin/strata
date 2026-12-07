@@ -18,6 +18,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlang"
+version = "0.1.0"
+
+[[package]]
 name = "vrun"
 version = "0.1.0"
 dependencies = [
