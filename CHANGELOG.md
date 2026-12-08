@@ -5,6 +5,53 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Fixed — S6a review round (2026-12-09)
+
+- `vrun lang build --target=spark` rejects `--rt0=kernel` again with a usage error (exit 2, covered
+  by `spark_target_usage_errors_exit_two`): S6a made `--rt0=kernel` globally valid, and the spark
+  branch had silently ignored it instead of honouring the documented rule.
+- `OS/build.sh` enforces the ABI §1 app payload cap (48 KiB − 24) before emitting an embedded image
+  and no longer carries the pre-S6a "rt0 lands later" comment.
+- `tests/conformance/trap_frame.s` now also proves `sp`, `s0` and a marker GPR survive a timer IRQ
+  through the 33-word frame; the kernel/font READMEs no longer assert end-state app or console
+  behaviour that S6a does not implement.
+
+### Added — S6a V-OS kernel core: traps, console, heap, scheduler (2026-12-08)
+
+- `Language/runtime/rt0-kernel.s` + `vrun lang build --rt0=kernel`: the kernel entry shim
+  (`_start: call kmain`; `HALT 1` if it returns) and the kernel prelude composition
+  (`rt0-kernel.s`, `OS/boot/trap.s`, `mem.s`), all embedded with `include_str!` so a kernel build
+  is working-directory independent. The `--rt0=kernel` "not implemented yet (S6a)" rejection is
+  gone; the CLI test now pins the composed listing (`trap_entry`, `__set_mscratch`, …) and the
+  kernel-class header (entry/load 0, stack top `0x000F_0000`).
+- `OS/boot/trap.s`: trap entry/exit — swap `sp` with `mscratch` (trap stack top `0x0010_0000`,
+  MEMORY-MAP §1), save a 33-word frame (`x0`–`x31`, then `mepc`; identical to OS.md §3
+  `saved_frame[33]`), call the V-lang `trap_handler(frame) -> *u32`, restore the returned frame and
+  `MRET`; a null return enters the idle `wfi` loop with interrupts enabled. Helpers:
+  `__install_trap_vector`, `__set_mscratch`, `__set_mie`, `__disable_irq`, `__get_mcause`,
+  `__get_mtval`, `__enter_frame`, `__enter_idle`. Pinned by the new conformance case
+  `tests/conformance/trap_frame.s` (3 timer IRQs, frame restored, `HALT(0)`, exit 0).
+- Kernel (`OS/kernel/`): `main` (OS.md §2 S6a init order), `console` (UART + fbcon 80×30, scroll,
+  1 px cursor; no text-grid buffer — glyphs live in VRAM), `font` (8×16 glyph lookup), `panic`
+  (dark-red screen, `PANIC:` on both consoles, `HALT(1)`), `mem` (first-fit 384 KiB heap, 8-byte
+  headers with a `0xA5` guard magic, split + coalesce, deterministic self-test), `timer` (10-tick
+  slice, ack = MTIMECMP re-arm, low-word carry), `trap` (timer IRQ 0 → ack + schedule; every other
+  cause panics), `sched` (heap PCB table, round-robin, first entry, idle).
+- `OS/font/font.vl`: the 96-glyph 8×16 console font (ASCII `0x20`–`0x7F`, 16 bytes per glyph,
+  bit 0 = leftmost pixel), generated from the public-domain `font8x8_basic` by doubling each row;
+  provenance + `gen_font.py` + `OS/font/README.md`.
+- `OS/apps/`: `lib.vl` (putc/puts/put_u32/burn) and the two embedded apps — `demo` (slot 5,
+  `0x0015_0000`, prints `demo 0..2`, then `HALT(0)` ends the run) and `ticker` (slot 7,
+  `0x0017_0000`, `tick <n>`). Both write UART `TX` directly until S6b's syscalls provide fd-1
+  mirroring (interim deviation, recorded).
+- `OS/build.sh`: anchors the repo root, builds both apps at their slot bases, generates
+  `OS/build/gen/embedded.vl` (little-endian header parsed with `od -tu1` + awk, payloads as V-lang
+  string literals with escape/size validation), then builds `build/kernel.vbin` with
+  `--rt0=kernel --base 0`.
+- Docs: `OS/README.md` (actual layout + OS.md §2 stage table + S6a interim deviations),
+  `OS/kernel/README.md` (modules, trap frame, scheduler, heap, console, limits), `OS/font/README.md`,
+  and the runtime/vrun/vlang README corrections for the kernel prelude.
+
 ### Added — S5 vGPU, command ring, spark VM and the spark target (2026-12-08)
 
 - New crate `Gpu/` → `vgpu` (host-I/O-free, `forbid(unsafe_code)`, sole dependency `vcpu`): the framebuffer

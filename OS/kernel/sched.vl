@@ -1,0 +1,201 @@
+// OS/kernel/sched.vl — process table and preemptive round-robin scheduler (OS.md §3, §4).
+//
+// One PCB per process, table allocated on the kernel heap at boot. `saved_frame` is the 33-word
+// trap frame from OS/boot/trap.s, so a process resumes exactly where the timer interrupted it.
+// The scheduler is only entered from the trap handler (timer IRQ 0) and from boot's
+// scheduler_run; all switches happen at trap exit.
+//
+// Round-robin: on each tick the running PCB is saved and marked READY, then the next READY pid
+// after CURRENT (wrapping 1..=8) is chosen. With no READY process CURRENT becomes 0 and the trap
+// handler returns null, which the stub turns into the idle WFI loop. The first 10 switches are
+// logged to the console; that is the transcript's visible preemption evidence.
+import "console.vl";
+import "mem.vl";
+import "panic.vl";
+import "../build/gen/embedded.vl";
+
+const STATE_FREE: u32 = 0;
+const STATE_READY: u32 = 1;
+const STATE_RUNNING: u32 = 2;
+const STATE_WAITING: u32 = 3;
+const STATE_ZOMBIE: u32 = 4;
+const MAX_PROCS: u32 = 8;
+const SWITCH_LOG_LIMIT: u32 = 10;
+
+struct Pcb {
+    pid: u32,
+    state: u32,
+    slot: u32,
+    name: [u8; 16],
+    stack_top: u32,
+    saved_frame: [u32; 33],
+    exit_code: i32,
+    parent: i32,
+}
+
+static mut PCBS: u32 = 0;
+static mut CURRENT: u32 = 0;
+static mut PROC_COUNT: u32 = 0;
+static mut SWITCH_LOGS: u32 = 0;
+
+extern fn __enter_frame(f: *u32);
+extern fn __enter_idle();
+extern fn __memcpy(dst: *u8, src: *u8, len: u32) -> *u8;
+
+fn pcb_at(pid: u32) -> *Pcb {
+    return (PCBS + (pid - 1) * sizeof(Pcb)) as *Pcb;
+}
+
+fn sched_report(pid: u32) {
+    if pid == 0 {
+        return;
+    }
+    let pcb: *Pcb = pcb_at(pid);
+    console_write("pid ");
+    console_write_u32(pid);
+    console_write(" ");
+    console_write(&pcb[0].name);
+    console_write(" slot ");
+    console_write_u32(pcb[0].slot);
+    console_write(" @ ");
+    console_write_hex(0x00100000 + pcb[0].slot * 0x00010000);
+    console_write("\n");
+}
+
+fn sched_init() {
+    let table_mem: *u8 = mem_alloc(MAX_PROCS * sizeof(Pcb));
+    if table_mem == null {
+        panic("sched: no memory for pcbs");
+    }
+    PCBS = table_mem as u32;
+
+    let words: *u32 = PCBS as *u32;
+    var i: u32 = 0;
+    while i < (MAX_PROCS * sizeof(Pcb)) / 4 {
+        words[i] = 0;
+        i += 1;
+    }
+
+    // The app images are embedded in the kernel and copied into their fixed slots (OS.md §3).
+    // `slot` in the PCB is the slot index (0..7); the base is slot_base(i) = 0x0010_0000 + i*64 KiB.
+    __memcpy(EMBED_DEMO_ENTRY as *u8, demo_image(), EMBED_DEMO_SIZE);
+    let demo_pid: u32 = sched_spawn("demo", 5, EMBED_DEMO_ENTRY, 0x00160000);
+    __memcpy(EMBED_TICKER_ENTRY as *u8, ticker_image(), EMBED_TICKER_SIZE);
+    let ticker_pid: u32 = sched_spawn("ticker", 7, EMBED_TICKER_ENTRY, 0x00180000);
+
+    console_write("sched: 2 embedded apps\n");
+    sched_report(demo_pid);
+    sched_report(ticker_pid);
+}
+
+// Returns the new pid (index + 1), or 0 when the table is full. `slot` is the slot index 0..7
+// (OS.md §3; the base is 0x0010_0000 + slot*64 KiB) — the image is already at that base.
+fn sched_spawn(name: *u8, slot: u32, entry: u32, stack_top: u32) -> u32 {
+    var i: u32 = 0;
+    while i < MAX_PROCS {
+        let pcb: *Pcb = (PCBS + i * sizeof(Pcb)) as *Pcb;
+        if pcb[0].state == STATE_FREE {
+            let pid: u32 = i + 1;
+            pcb[0].pid = pid;
+            pcb[0].state = STATE_READY;
+            pcb[0].slot = slot;
+            pcb[0].stack_top = stack_top;
+            pcb[0].exit_code = 0;
+            pcb[0].parent = 0;
+
+            let name_bytes: *u8 = &pcb[0].name;
+            var k: u32 = 0;
+            while k < 16 {
+                name_bytes[k] = 0;
+                k += 1;
+            }
+            var j: u32 = 0;
+            while name[j] != 0 && j < 15 {
+                name_bytes[j] = name[j];
+                j += 1;
+            }
+
+            let frame: *u32 = &pcb[0].saved_frame;
+            var w: u32 = 0;
+            while w < 33 {
+                frame[w] = 0;
+                w += 1;
+            }
+            frame[2] = stack_top; // x2 = sp for the first MRET into the process.
+            frame[32] = entry; // mepc = process entry.
+
+            PROC_COUNT += 1;
+            return pid;
+        }
+        i += 1;
+    }
+    return 0;
+}
+
+// Called from trap_handler on timer IRQ 0. `frame` is the interrupted process's trap frame.
+// Returns the frame to resume.
+fn sched_tick(frame: *u32) -> *u32 {
+    let old: u32 = CURRENT;
+    if CURRENT != 0 {
+        let running: *Pcb = pcb_at(CURRENT);
+        let saved: *u32 = &running[0].saved_frame;
+        var i: u32 = 0;
+        while i < 33 {
+            saved[i] = frame[i];
+            i += 1;
+        }
+        running[0].state = STATE_READY;
+    }
+
+    var k: u32 = 0;
+    var next_pid: u32 = 0;
+    while k < MAX_PROCS {
+        let pid: u32 = ((CURRENT + k) % MAX_PROCS) + 1;
+        let candidate: *Pcb = pcb_at(pid);
+        if candidate[0].state == STATE_READY {
+            next_pid = pid;
+            break;
+        }
+        k += 1;
+    }
+
+    if next_pid == 0 {
+        CURRENT = 0;
+        return null;
+    }
+
+    let next_pcb: *Pcb = pcb_at(next_pid);
+    next_pcb[0].state = STATE_RUNNING;
+    CURRENT = next_pid;
+    if SWITCH_LOGS < SWITCH_LOG_LIMIT {
+        console_write("switch ");
+        console_write_u32(old);
+        console_write(" -> ");
+        console_write_u32(next_pid);
+        console_write("\n");
+        SWITCH_LOGS += 1;
+    }
+    return &next_pcb[0].saved_frame;
+}
+
+// Boot hand-off: arm the first slice and MRET into the first READY process, or idle.
+fn scheduler_run() {
+    timer_arm_slice();
+    var pid: u32 = 0;
+    var i: u32 = 0;
+    while i < MAX_PROCS {
+        let pcb: *Pcb = (PCBS + i * sizeof(Pcb)) as *Pcb;
+        if pcb[0].state == STATE_READY {
+            pid = i + 1;
+            break;
+        }
+        i += 1;
+    }
+    if pid == 0 {
+        __enter_idle();
+    }
+    let first: *Pcb = pcb_at(pid);
+    first[0].state = STATE_RUNNING;
+    CURRENT = pid;
+    __enter_frame(&first[0].saved_frame);
+}

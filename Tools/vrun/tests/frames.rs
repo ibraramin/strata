@@ -155,6 +155,24 @@ fn spark_target_usage_errors_exit_two() {
         Some(1),
         "hello.vl is not a shader; the spark checker must reject it"
     );
+
+    // A shader has no runtime: `--rt0=kernel` stays a usage error for the spark target.
+    let output = vrun()
+        .arg("lang")
+        .arg("build")
+        .arg(workspace().join("examples/gpu_shader.vl"))
+        .arg("--target=spark")
+        .arg("--rt0=kernel")
+        .arg("-o")
+        .arg(PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("kernel.spark"))
+        .output()
+        .expect("runs vrun");
+    assert_eq!(output.status.code(), Some(2), "spark has no kernel runtime");
+    assert!(
+        stderr(&output).contains("does not apply to `--target=spark`"),
+        "{}",
+        stderr(&output)
+    );
 }
 
 #[test]

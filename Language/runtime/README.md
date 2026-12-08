@@ -1,9 +1,16 @@
 # Language/runtime/ — runtime assembly primitives
 
 Freestanding assembly allowed by the language contract (`docs/specs/LANGUAGE.md` §1). The compiler
-emits symbolic labels; `vrun lang build` prepends the runtime sources (`rt0-halt.s`, then `mem.s`)
-to the compiled program source and assembles all of them as a single flat unit (`docs/specs/ABI.md`
-§4). There is no linker.
+emits symbolic labels; `vrun lang build` prepends the runtime sources to the compiled program source
+and assembles all of them as a single flat unit (`docs/specs/ABI.md` §4). There is no linker.
+
+**Composition rule** (`vrun lang build`, `Tools/vrun/src/lang.rs`; every prelude is embedded with
+`include_str!`, so a build does not depend on the working directory):
+
+| `--rt0` | Preludes, in order | Program entry |
+|---|---|---|
+| `halt` (default) | `rt0-halt.s`, `mem.s` | `#[entry] fn main() -> i32 \| void` |
+| `kernel` | `rt0-kernel.s`, `OS/boot/trap.s`, `mem.s` | `#[entry] fn kmain() -> void` |
 
 ## `rt0-halt.s` — the `_start` shim for apps and tests
 
@@ -53,7 +60,21 @@ or whole-word assumptions, so odd lengths and unaligned pointers are copied corr
 The assembler derives the initial `sp` from `--base` (`ABI.md` §4): `--base 0` → `0x000F_0000`,
 otherwise `base + 0x1_0000`. That rule lives in `vasm`, so the runtime performs no stack setup.
 
-## Kernel runtime
+## `rt0-kernel.s` — the `_start` shim of a kernel image (S6a)
 
-`rt0-kernel.s` — the kernel's single `_start` (`call kmain`, `HALT 1` if it returns) — lands in
-S6a and is not part of this tree yet.
+```
+_start:
+    call kmain
+    li a0, 1
+    halt
+```
+
+- `kmain` is the kernel's `#[entry] fn kmain() -> void` (`LANGUAGE.md` §7); it never returns. If it
+  does, the machine stops with status 1 (`OS.md` §2.4).
+- `--rt0=kernel` also composes `OS/boot/trap.s` (the trap entry/exit stub, the 33-word frame and
+  the `__set_mscratch`/`__install_trap_vector`/`__set_mie`/`__disable_irq`/`__get_mcause`/
+  `__get_mtval`/`__enter_frame`/`__enter_idle` helpers) after this file, so `trap_entry` is never
+  at address 0 — `mtvec == 0` means "no handler" (ISA §6). The kernel must define
+  `trap_handler(frame: *u32) -> *u32`; the stub restores the frame the handler returns (null =
+  idle) and MRETs.
+- The kernel image is loaded at 0 with `sp = 0x000F_0000` (`ABI.md` §1, `MEMORY-MAP.md` §1).

@@ -1,0 +1,21 @@
+// OS/kernel/font.vl — kernel glyph lookup over the shared 8x16 font asset (OS.md §7).
+//
+// OS/font/font.vl exposes the whole table as one string literal returned by font_data()
+// (v1 has no static byte arrays). This module is the only place that knows the indexing rule:
+// 96 glyphs for codes 0x20..=0x7F (DEL is blank), 16 bytes each, rows top-to-bottom, bit 0 =
+// leftmost pixel (OS/font/README.md).
+import "../font/font.vl";
+
+// Returns a pointer to the 16-byte glyph cell for `ch`. Codes below 0x20 and above 0x7F render
+// as `?`; DEL (0x7F) is in range and selects the asset's blank glyph.
+fn font_glyph(ch: u8) -> *u8 {
+    var c: u8 = ch;
+    if c < 0x20 {
+        c = 0x3F;
+    }
+    if c > 0x7F {
+        c = 0x3F;
+    }
+    let base: *u8 = font_data();
+    return (base as u32 + (c as u32 - 32) * 16) as *u8;
+}

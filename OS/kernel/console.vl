@@ -1,0 +1,219 @@
+// OS/kernel/console.vl — mirrored UART + framebuffer console (OS.md §7).
+//
+// Every byte written here goes to the UART TX register (the host transcript) *and* to the
+// 640x480 32-bpp framebuffer. fd 2 (fbcon only) becomes a subset of this once syscalls land;
+// in S6a the kernel log is the only writer.
+//
+// There is no text-grid buffer in v1 (statics cannot be arrays), so the glyphs live only in
+// VRAM: each cell is painted pixel by pixel from the shared font table, and scrolling shifts
+// the whole 640x464 pixel area up by 16 rows and clears the bottom 16 rows.
+//
+// Cursor: a 1 px underline on the cell's last pixel row. Moving the cursor erases the old
+// underline by painting that single row with the background color. That also blanks the bottom
+// row of whatever glyph sits under the cursor, so the underscore `_` (whose only row *is* the
+// bottom row) is invisible while the cursor is on it. Accepted v1 artifact; documented here on
+// purpose rather than papered over.
+//
+// Hex printing uses minimal digits (no leading zeros), `0` for zero; the `0x` prefix is part
+// of the output. This is the kernel's only hex formatter in S6a.
+import "font.vl";
+
+const UART_BASE: u32 = 0x00701000;
+const UART_TX: u32 = 0x00701000;
+const UART_CTRL: u32 = 0x00701008;
+
+const FB_BASE: u32 = 0x00400000;
+const FB_WIDTH: u32 = 640;
+const FB_HEIGHT: u32 = 480;
+const FB_STRIDE: u32 = 2560; // 640 pixels x 4 bytes (MEMORY-MAP §1).
+
+const CELL_W: u32 = 8;
+const CELL_H: u32 = 16;
+const COLS: u32 = 80;
+const ROWS: u32 = 30;
+
+const COLOR_FG: u32 = 0xFFFFFFFF;
+const COLOR_BG: u32 = 0xFF181010; // bytes R=0x10,G=0x10,B=0x18,A=0xFF.
+
+static mut CURSOR_ROW: u32 = 0;
+static mut CURSOR_COL: u32 = 0;
+static mut CURSOR_ON: u32 = 0;
+
+fn fb_put_pixel(x: u32, y: u32, color: u32) {
+    mmio_write32(FB_BASE + y * FB_STRIDE + x * 4, color);
+}
+
+// Fill the whole 640x480 framebuffer with one RGBA word.
+fn fb_fill(color: u32) {
+    var y: u32 = 0;
+    while y < FB_HEIGHT {
+        var x: u32 = 0;
+        while x < FB_WIDTH {
+            fb_put_pixel(x, y, color);
+            x += 1;
+        }
+        y += 1;
+    }
+}
+
+// Shift the text area up by `rows` pixel rows and clear the exposed bottom band.
+fn fb_shift_up(rows: u32) {
+    var y: u32 = 0;
+    while y < (FB_HEIGHT - rows) {
+        var x: u32 = 0;
+        while x < FB_WIDTH {
+            let src: u32 = FB_BASE + (y + rows) * FB_STRIDE + x * 4;
+            fb_put_pixel(x, y, mmio_read32(src));
+            x += 1;
+        }
+        y += 1;
+    }
+    var by: u32 = FB_HEIGHT - rows;
+    while by < FB_HEIGHT {
+        var bx: u32 = 0;
+        while bx < FB_WIDTH {
+            fb_put_pixel(bx, by, COLOR_BG);
+            bx += 1;
+        }
+        by += 1;
+    }
+}
+
+// Address of the first pixel of the cursor underline for cell (row, col).
+fn console_cursor_addr(row: u32, col: u32) -> u32 {
+    return FB_BASE + (row * CELL_H + (CELL_H - 1)) * FB_STRIDE + col * CELL_W * 4;
+}
+
+fn console_cursor_erase() {
+    if CURSOR_ON == 0 {
+        return;
+    }
+    let addr: u32 = console_cursor_addr(CURSOR_ROW, CURSOR_COL);
+    var i: u32 = 0;
+    while i < CELL_W {
+        mmio_write32(addr + i * 4, COLOR_BG);
+        i += 1;
+    }
+}
+
+fn console_cursor_draw() {
+    if CURSOR_ON == 0 {
+        return;
+    }
+    let addr: u32 = console_cursor_addr(CURSOR_ROW, CURSOR_COL);
+    var i: u32 = 0;
+    while i < CELL_W {
+        mmio_write32(addr + i * 4, COLOR_FG);
+        i += 1;
+    }
+}
+
+// Paint one 8x16 cell fully (every pixel, lit or background) from the shared font.
+fn console_draw_cell(c: u8, row: u32, col: u32) {
+    let glyph: *u8 = font_glyph(c);
+    var gy: u32 = 0;
+    while gy < CELL_H {
+        let bits: u32 = glyph[gy] as u32;
+        var gx: u32 = 0;
+        while gx < CELL_W {
+            var color: u32 = COLOR_BG;
+            if ((bits >> gx) & 1) != 0 {
+                color = COLOR_FG;
+            }
+            fb_put_pixel(col * CELL_W + gx, row * CELL_H + gy, color);
+            gx += 1;
+        }
+        gy += 1;
+    }
+}
+
+fn console_scroll() {
+    fb_shift_up(CELL_H);
+}
+
+fn uart_init() {
+    mmio_write32(UART_CTRL, 3); // MEMORY-MAP §6: enable + host echo.
+}
+
+fn fb_init() {
+    fb_fill(COLOR_BG);
+}
+
+fn console_init() {
+    CURSOR_ROW = 0;
+    CURSOR_COL = 0;
+    CURSOR_ON = 1;
+    console_cursor_draw();
+}
+
+// Reset to the top-left and redraw the underline (panic uses it after filling the screen).
+fn console_reset_cursor() {
+    CURSOR_ROW = 0;
+    CURSOR_COL = 0;
+    CURSOR_ON = 1;
+    console_cursor_draw();
+}
+
+fn console_putc(c: u8) {
+    mmio_write8(UART_TX, c);
+    console_cursor_erase();
+    if c == '\n' {
+        CURSOR_COL = 0;
+        CURSOR_ROW += 1;
+        if CURSOR_ROW >= ROWS {
+            console_scroll();
+            CURSOR_ROW = ROWS - 1;
+        }
+    } else {
+        console_draw_cell(c, CURSOR_ROW, CURSOR_COL);
+        CURSOR_COL += 1;
+        if CURSOR_COL >= COLS {
+            CURSOR_COL = 0;
+            CURSOR_ROW += 1;
+            if CURSOR_ROW >= ROWS {
+                console_scroll();
+                CURSOR_ROW = ROWS - 1;
+            }
+        }
+    }
+    console_cursor_draw();
+}
+
+fn console_write(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        console_putc(s[i]);
+        i += 1;
+    }
+}
+
+// Decimal, no leading zeros; "0" for zero. Recursion keeps it branch-light.
+fn console_write_u32(v: u32) {
+    if v >= 10 {
+        console_write_u32(v / 10);
+    }
+    console_putc(((v % 10) + 48) as u8);
+}
+
+// `0x` + minimal lowercase hex digits ("0x0" for zero).
+fn console_write_hex(v: u32) {
+    console_putc(48); // '0'
+    console_putc(120); // 'x'
+    var shift: u32 = 28;
+    var started: bool = false;
+    while true {
+        let nib: u32 = (v >> shift) & 0xF;
+        if started || nib != 0 || shift == 0 {
+            var c: u32 = 48;
+            if nib >= 10 {
+                c = 87; // 'a' - 10
+            }
+            console_putc((c + nib) as u8);
+            started = true;
+        }
+        if shift == 0 {
+            break;
+        }
+        shift -= 4;
+    }
+}

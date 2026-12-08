@@ -1,0 +1,20 @@
+// S6a embedded scheduler demo — slot 5, base 0x0015_0000 (OS.md §3), removed at S7a.
+//
+// Prints three numbered lines over the UART and busy-waits between them. The scheduler slice
+// is 10 ticks x 50,000 retired instructions = 500,000 instructions (MEMORY-MAP §5), so each
+// burn(150000) spans roughly one slice and the transcript interleaves demo/ticker output.
+import "lib.vl";
+
+#[entry]
+fn main() -> void {
+    var n: u32 = 0;
+    while n < 3 {
+        puts("demo ");
+        put_u32(n);
+        puts("\n");
+        burn(150000);
+        n += 1;
+    }
+    // Exit status 0 ends the run cleanly; there is no exit syscall in S6a (ABI §3).
+    HALT(0);
+}

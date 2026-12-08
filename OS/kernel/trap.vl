@@ -1,0 +1,34 @@
+// OS/kernel/trap.vl — trap installation and dispatch (OS.md §2, §4; OS/boot/trap.s).
+//
+// The assembly stub saves a 33-word frame (x0..x31, then mepc) on the trap stack and calls
+// trap_handler(frame). Interrupts are already disabled on entry. The kernel handles exactly one
+// cause in S6a: timer IRQ 0 (0x8000_0000), which acks the timer and enters the scheduler.
+// Faults, ECALL/EBREAK and unexpected interrupt lines are fatal (OS.md §11).
+//
+// mscratch holds the fixed trap-stack top 0x0010_0000 (MEMORY-MAP §1); the stub swaps it with
+// sp on entry and restores it on exit.
+import "timer.vl";
+import "sched.vl";
+import "panic.vl";
+
+extern fn __install_trap_vector();
+extern fn __set_mscratch(v: u32);
+extern fn __get_mcause() -> u32;
+extern fn __get_mtval() -> u32;
+
+const TIMER_IRQ_CAUSE: u32 = 0x80000000;
+
+fn trap_init() {
+    __install_trap_vector();
+    __set_mscratch(0x00100000);
+}
+
+fn trap_handler(frame: *u32) -> *u32 {
+    let cause: u32 = __get_mcause();
+    if cause == TIMER_IRQ_CAUSE {
+        timer_ack();
+        return sched_tick(frame);
+    }
+    panic_trap(cause, __get_mtval(), frame[32]);
+    return null;
+}

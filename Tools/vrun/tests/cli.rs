@@ -392,15 +392,57 @@ fn lang_argument_errors_exit_two() {
 }
 
 #[test]
-fn lang_build_kernel_runtime_is_not_implemented_yet() {
-    let output = vrun()
-        .args(["lang", "build", "main.vl", "-o", "out.vbin", "--rt0=kernel"])
+fn lang_build_kernel_runtime_builds_the_entry_and_trap_preludes() {
+    let dir = sandbox("lang-kernel");
+    let source = dir.join("kernel.vl");
+    fs::write(
+        &source,
+        "#[entry]\nfn kmain() -> void {\n    HALT(0);\n}\n\n\
+         fn trap_handler(frame: *u32) -> *u32 {\n    return frame;\n}\n",
+    )
+    .expect("writes the source");
+
+    // `--emit=asm` prints the composed unit: kernel entry shim + trap stub + program (ABI §4).
+    let listing = vrun()
+        .args(["lang", "build"])
+        .arg(&source)
+        .args(["--rt0=kernel", "--emit=asm"])
         .output()
         .expect("runs");
-    assert_eq!(output.status.code(), Some(2));
-    assert!(
-        stderr(&output).contains("not implemented yet (S6a)"),
-        "{}",
-        stderr(&output)
-    );
+    assert_success(&listing, "vrun lang build --rt0=kernel --emit=asm");
+    let text = stdout(&listing);
+    for symbol in [
+        "_start",
+        "trap_entry",
+        "__set_mscratch",
+        "__get_mcause",
+        "__enter_frame",
+        "__enter_idle",
+        "kmain",
+    ] {
+        // Labels, not comment mentions: the listing prints `trap_entry:` etc. at line start.
+        let label = format!("\n{symbol}:");
+        assert!(text.contains(&label), "kernel listing is missing label `{symbol}`");
+    }
+
+    // The image is kernel-class: loaded at 0 with the kernel stack top (ABI §1, MEMORY-MAP §1).
+    let image = dir.join("kernel.vbin");
+    let output = vrun()
+        .args(["lang", "build"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&image)
+        .args(["--rt0=kernel", "--base", "0"])
+        .output()
+        .expect("runs");
+    assert_success(&output, "vrun lang build --rt0=kernel");
+    let bytes = fs::read(&image).expect("reads the image");
+    assert_eq!(&bytes[0..4], &0x4E49_4256u32.to_le_bytes(), "magic");
+    assert_eq!(&bytes[4..8], &1u32.to_le_bytes(), "version");
+    assert_eq!(&bytes[8..12], &0u32.to_le_bytes(), "entry");
+    assert_eq!(&bytes[12..16], &0u32.to_le_bytes(), "load_addr");
+    let size = u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    assert_eq!(size as usize, bytes.len() - 24, "image_size covers the payload");
+    assert_eq!(&bytes[20..24], &0x000F_0000u32.to_le_bytes(), "stack_top");
+    assert!(bytes.len() > 24, "payload present");
 }

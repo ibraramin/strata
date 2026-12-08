@@ -32,24 +32,29 @@ vrun test
   from the current directory). A case is `<name>.s` + `<name>.out` (exact transcript, missing =
   empty) + `<name>.exit` (expected exit code, missing = 0). Prints `PASS`/`FAIL` per case and a
   summary; exits 0 iff every case passes.
-- **`lang build`** (S4a/S4b) — compiles a V-lang program to a `.vbin` (ABI §5): the frontend
+- **`lang build`** (S4a/S4b/S6a) — compiles a V-lang program to a `.vbin` (ABI §5): the frontend
   (`vlang::analyze`, imports resolved relative to the importing file), then the S4a backend
-  (`vlang::backend::compile`), then the embedded runtime preludes `Language/runtime/rt0-halt.s`
-  (`_start: call main; halt`) and `Language/runtime/mem.s` (`__memcpy`, `__memset`, `__strlen`,
-  `__streq`) are prepended, in that order, and the combined unit is assembled with `vasm`.
+  (`vlang::backend::compile`), then the embedded runtime preludes are prepended and the combined
+  unit is assembled with `vasm`. `--rt0=halt` (default) prepends `Language/runtime/rt0-halt.s`
+  (`_start: call main; halt`) then `Language/runtime/mem.s` (`__memcpy`, `__memset`, `__strlen`,
+  `__streq`); `--rt0=kernel` (S6a) prepends `Language/runtime/rt0-kernel.s` (`_start: call kmain;
+  HALT 1` if it returns), then `OS/boot/trap.s` (trap entry/exit + machine-register helpers) and
+  `mem.s`. All preludes are embedded with `include_str!`, so no build depends on the working
+  directory. A kernel image must define `trap_handler(frame: *u32) -> *u32`; the entry is
+  `#[entry] fn kmain() -> void`. `--rt0=kernel` with a non-zero `--base` still produces a coherent
+  flat image at that base (the loader classes an image by `load_addr`, ABI §1); the kernel proper
+  is base 0 (OS §1).
   `--emit=ast|ir|asm` prints the AST dump, the backend IR, or the exact final assembly unit to
-  stdout and writes no image (`-o` then optional); otherwise `-o` is required. `--rt0=kernel` is
-  reserved for S6a and rejected with exit 2; successful builds print the header summary like `asm`.
+  stdout and writes no image (`-o` then optional); otherwise `-o` is required; successful builds
+  print the header summary like `asm`.
   `--target=spark` (S5) switches to the GPU shader dialect (`LANGUAGE.md` §9): one `shade`
   function, parse-only frontend plus the restricted spark checker, raw little-endian instruction
   words written to `-o <out.spark>` (no header, no runtime preludes). `--emit=asm` prints the spark
   listing, `--emit=ir` the words in hex, `--emit=ast` the parsed AST. `--base` and `--rt0=kernel`
   are usage errors for spark.
 
-`disk` reports a usage error until S7a and `lang build --rt0=kernel` is rejected with
-"not implemented yet (S6a)" — both exit 2, never faked. The frozen flags `--window`, `--keys` and
-`--disk` are accepted by the parser and **rejected** with "not implemented yet" rather than
-silently ignored.
+`disk` reports a usage error until S7a. The frozen flags `--window`, `--keys` and `--disk` are
+accepted by the parser and **rejected** with "not implemented yet" rather than silently ignored.
 
 ## Exit codes (frozen, ABI §5)
 
@@ -115,4 +120,5 @@ cargo clippy -p vrun --all-targets -- -D warnings
 
 `tests/cli.rs` covers the hello transcript, disassembly, every exit-code path (halt 3, trap,
 deadlock, budget, usage, bad header, class caps), partial transcripts on failure, the corpus
-runner, and `lang build` argument/exit-code behavior (including the S6a kernel rejection).
+runner, and `lang build` argument/exit-code behavior (including the `--rt0=kernel` image build and
+its composed preludes).

@@ -1,0 +1,45 @@
+// OS/kernel/timer.vl — the machine timer / scheduler slice (OS.md §4, MEMORY-MAP §5).
+//
+// MTIME is derived by the runner from retired CPU instructions (50,000 per tick). A scheduler
+// slice is 10 ticks (500,000 instructions): arm MTIMECMP = MTIME + 10 and let IRQ line 0 trap.
+// Writing either MTIMECMP half re-arms and clears the pending line, so ack and arm are the same
+// operation. The low-word carry is handled here.
+//
+// timer_init enables the timer and sets mie bit 0, but deliberately leaves mstatus.MIE clear:
+// interrupts only start flowing once the first process frame is MRETed into (scheduler_run).
+
+const TIMER_BASE: u32 = 0x00700000;
+const MTIME_LO: u32 = 0x00700000;
+const MTIME_HI: u32 = 0x00700004;
+const MTIMECMP_LO: u32 = 0x00700008;
+const MTIMECMP_HI: u32 = 0x0070000C;
+const TIMER_CTRL: u32 = 0x00700010;
+const SLICE_TICKS: u32 = 10;
+
+extern fn __set_mie(v: u32);
+
+fn timer_init() {
+    mmio_write32(TIMER_CTRL, 1); // CTRL.enable = bit0.
+    __set_mie(1); // timer IRQ line 0 only (MEMORY-MAP §9).
+}
+
+// Program MTIMECMP = now + SLICE_TICKS, writing LO then HI and carrying into HI on wrap.
+fn timer_arm_slice() {
+    let lo: u32 = mmio_read32(MTIME_LO);
+    let hi: u32 = mmio_read32(MTIME_HI);
+    let next_lo: u32 = lo + SLICE_TICKS;
+    var next_hi: u32 = hi;
+    if next_lo < lo {
+        next_hi = hi + 1;
+    }
+    mmio_write32(MTIMECMP_LO, next_lo);
+    mmio_write32(MTIMECMP_HI, next_hi);
+}
+
+fn timer_ack() {
+    timer_arm_slice();
+}
+
+fn timer_now() -> u32 {
+    return mmio_read32(MTIME_LO);
+}

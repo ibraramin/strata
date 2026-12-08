@@ -1,0 +1,47 @@
+// OS/kernel/panic.vl — the kernel's only failure exit (OS.md §7, §11).
+//
+// Disable interrupts, paint the framebuffer dark red, and print a diagnosis on *both*
+// consoles through console_write (UART + fbcon), so the host transcript records the failure
+// and the screenshot shows it. Then HALT(1): the runner reports exit code 1 (ABI §5).
+//
+// The screen fill is the whole 640x480 VRAM, so no stale text survives a panic.
+import "console.vl";
+
+extern fn __disable_irq();
+
+const PANIC_FILL: u32 = 0xFF000080; // bytes R=0x80,G=0x00,B=0x00,A=0xFF (dark red).
+
+fn panic_begin() {
+    __disable_irq();
+    var y: u32 = 0;
+    while y < 480 {
+        var x: u32 = 0;
+        while x < 640 {
+            mmio_write32(0x00400000 + y * 2560 + x * 4, PANIC_FILL);
+            x += 1;
+        }
+        y += 1;
+    }
+    console_reset_cursor();
+}
+
+fn panic(msg: *u8) {
+    panic_begin();
+    console_write("PANIC: ");
+    console_write(msg);
+    console_write("\n");
+    HALT(1);
+}
+
+fn panic_trap(cause: u32, mtval: u32, pc: u32) {
+    panic_begin();
+    console_write("PANIC: trap\n");
+    console_write("cause=");
+    console_write_u32(cause);
+    console_write(" mtval=");
+    console_write_hex(mtval);
+    console_write(" pc=");
+    console_write_hex(pc);
+    console_write("\n");
+    HALT(1);
+}

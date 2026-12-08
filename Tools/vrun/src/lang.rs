@@ -13,8 +13,11 @@
 //!
 //! `vlang` is host-I/O-free, so this module owns every file read and write: it loads the root
 //! source, resolves imports relative to the importing file, runs the frontend and backend, prepends
-//! the runtime assembly preludes (`rt0-halt.s` then `mem.s`), and assembles the combined unit with
-//! `vasm`.
+//! the runtime assembly preludes, and assembles the combined unit with `vasm`. The preludes are
+//! `rt0-halt.s` then `mem.s` for `--rt0=halt` (ABI §4), and `rt0-kernel.s`, `OS/boot/trap.s` then
+//! `mem.s` for `--rt0=kernel` (OS.md §1–§2: the kernel image is built from those three files plus
+//! the compiled program). All preludes are embedded at build time, so a kernel build does not
+//! depend on the working directory.
 
 use std::fs;
 use std::io::Write;
@@ -28,11 +31,26 @@ use crate::CliError;
 use crate::resolver::FsResolver;
 
 /// The `halt` runtime prelude (`ABI.md` §4), embedded so the binary is self-contained.
-const RUNTIME_ASM: &str = include_str!("../../../Language/runtime/rt0-halt.s");
+const RUNTIME_HALT: &str = include_str!("../../../Language/runtime/rt0-halt.s");
+
+/// The kernel runtime prelude (`OS.md` §2, `ABI.md` §4): `_start` → `kmain`; HALT(1) if it returns.
+const RUNTIME_KERNEL: &str = include_str!("../../../Language/runtime/rt0-kernel.s");
+
+/// The kernel trap stub and machine-register helpers (`OS.md` §2, §4): `OS/boot/trap.s`. Part of
+/// every `--rt0=kernel` image, exactly as `OS.md` §1 lists it among the kernel's build inputs.
+const KERNEL_TRAP_ASM: &str = include_str!("../../../OS/boot/trap.s");
 
 /// The memory/string runtime primitives (`__memcpy`, `__memset`, `__strlen`, `__streq`), embedded
-/// and prepended after [`RUNTIME_ASM`].
+/// and prepended after the entry prelude.
 const RUNTIME_MEM: &str = include_str!("../../../Language/runtime/mem.s");
+
+/// The assembly preludes for one entry flavor, in composition order (`ABI.md` §4).
+fn prelude(rt0: Rt0) -> String {
+    match rt0 {
+        Rt0::Halt => format!("{RUNTIME_HALT}\n{RUNTIME_MEM}\n"),
+        Rt0::Kernel => format!("{RUNTIME_KERNEL}\n{KERNEL_TRAP_ASM}\n{RUNTIME_MEM}\n"),
+    }
+}
 
 const LANG_USAGE: &str = "usage: vrun lang build <main.vl> -o <out.vbin> [--base ADDR] \
 [--rt0=halt|kernel] [--emit=asm|ir|ast] [--target=cpu|spark]";
@@ -104,11 +122,7 @@ fn command_build(arguments: &[String]) -> Result<(), CliError> {
             let value = crate::take_value(arguments, &mut index, "--rt0")?;
             rt0 = match value.as_str() {
                 "halt" => Rt0::Halt,
-                "kernel" => {
-                    return Err(CliError::usage(
-                        "`--rt0=kernel` is not implemented yet (S6a)",
-                    ));
-                }
+                "kernel" => Rt0::Kernel,
                 other => {
                     return Err(CliError::usage(format!(
                         "`--rt0` must be `halt` or `kernel`, got `{other}`"
@@ -165,6 +179,11 @@ fn command_build(arguments: &[String]) -> Result<(), CliError> {
                 "`--base` does not apply to `--target=spark` (a shader has no image address)",
             ));
         }
+        if rt0 == Rt0::Kernel {
+            return Err(CliError::usage(
+                "`--rt0` does not apply to `--target=spark` (a shader has no runtime)",
+            ));
+        }
         return build_spark(&root, output.as_deref(), emit);
     }
     if emit.is_none() && output.is_none() {
@@ -216,14 +235,14 @@ fn command_build(arguments: &[String]) -> Result<(), CliError> {
         let text = match emit {
             Emit::Ast => unreachable!("AST is dumped before the backend"),
             Emit::Ir => compiled.ir.clone(),
-            Emit::Asm => format!("{RUNTIME_ASM}\n{RUNTIME_MEM}\n{}", compiled.asm),
+            Emit::Asm => format!("{}{}", prelude(rt0), compiled.asm),
         };
         write_stdout(&text)?;
         return Ok(());
     }
 
     let output = output.ok_or_else(|| CliError::usage("`lang build` needs `-o <out.vbin>`"))?;
-    let text = format!("{RUNTIME_ASM}\n{RUNTIME_MEM}\n{}", compiled.asm);
+    let text = format!("{}{}", prelude(rt0), compiled.asm);
     let mut resolver = FsResolver;
     let image = match assemble_named("<lang>", &text, base, &mut resolver) {
         Ok(image) => image,

@@ -1,0 +1,162 @@
+// OS/kernel/mem.vl — first-fit kernel heap (OS.md §5, MEMORY-MAP §1).
+//
+// Region 0x0008_0000..0x000D_FFFF (exclusive end 0x000E_0000, 384 KiB), 4-byte aligned. Every
+// block starts with an 8-byte header:
+//
+//     u32 size_and_magic   top byte 0xA5 (HEADER_MAGIC), low 24 bits = block size (incl. header)
+//     u32 next             address of the next free block, 0 = end of list
+//
+// Allocated blocks are *removed* from the free list; their header stays in place so `free`
+// can recover the size. Free inserts in address order and coalesces with the next and then the
+// previous list neighbour (which are physical neighbours once the allocated block is out of the
+// way). Every walk validates the magic and panics on mismatch (OS.md §5, §11).
+//
+// Minimum block is 12 bytes (8 header + 4 payload). alloc rounds the payload up to 4 and only
+// splits when the remainder can itself hold a minimum block.
+import "console.vl";
+import "panic.vl";
+
+const HEAP_BASE: u32 = 0x00080000;
+const HEAP_TOTAL: u32 = 0x00060000; // 384 KiB, end exclusive at 0x000E_0000.
+const HEADER_MAGIC: u32 = 0xA5000000;
+const MASK_MAGIC: u32 = 0xFF000000;
+const MASK_SIZE: u32 = 0x00FFFFFF;
+const MIN_BLOCK: u32 = 12;
+
+static mut HEAP_HEAD: u32 = 0;
+
+fn block_size(addr: u32) -> u32 {
+    let hdr: *u32 = addr as *u32;
+    let word: u32 = hdr[0];
+    if (word & MASK_MAGIC) != HEADER_MAGIC {
+        panic("heap corrupt");
+    }
+    return word & MASK_SIZE;
+}
+
+fn block_next(addr: u32) -> u32 {
+    let hdr: *u32 = addr as *u32;
+    return hdr[1];
+}
+
+fn block_set(addr: u32, size: u32, next: u32) {
+    let hdr: *u32 = addr as *u32;
+    hdr[0] = HEADER_MAGIC | size;
+    hdr[1] = next;
+}
+
+fn block_link(addr: u32, next: u32) {
+    let hdr: *u32 = addr as *u32;
+    hdr[1] = next;
+}
+
+fn mem_init() {
+    block_set(HEAP_BASE, HEAP_TOTAL, 0);
+    HEAP_HEAD = HEAP_BASE;
+    console_write("heap: ");
+    console_write_u32(HEAP_TOTAL);
+    console_write(" bytes\n");
+
+    // Deterministic self-test: three fragments, freed in an order that forces both the
+    // next-neighbour and previous-neighbour coalescing paths. The final alloc can only succeed
+    // if all three became one block again.
+    let a: *u8 = mem_alloc(16);
+    let b: *u8 = mem_alloc(32);
+    let c: *u8 = mem_alloc(64);
+    if a == null || b == null || c == null {
+        panic("heap: selftest alloc failed");
+    }
+    mem_free(c);
+    mem_free(a);
+    mem_free(b);
+    // The whole region is one block again only if the fragments coalesced. A block carries an
+    // 8-byte header, so the largest payload is HEAP_TOTAL - 8.
+    let whole: *u8 = mem_alloc(HEAP_TOTAL - 8);
+    if whole == null {
+        panic("heap: selftest coalesce failed");
+    }
+    mem_free(whole);
+    if mem_free_bytes() != HEAP_TOTAL {
+        panic("heap: selftest free-bytes failed");
+    }
+    console_write("heap ok: first-fit, split, coalesce\n");
+}
+
+// Returns a 4-byte-aligned payload pointer, or null when no block fits.
+fn mem_alloc(size: u32) -> *u8 {
+    var total: u32 = ((size + 3) & 0xFFFFFFFC) + 8;
+    if total < MIN_BLOCK {
+        total = MIN_BLOCK;
+    }
+    var prev: u32 = 0;
+    var cur: u32 = HEAP_HEAD;
+    while cur != 0 {
+        let bsize: u32 = block_size(cur);
+        if bsize >= total {
+            let remainder: u32 = bsize - total;
+            if remainder >= MIN_BLOCK {
+                let rest: u32 = cur + total;
+                block_set(rest, remainder, block_next(cur));
+                block_set(cur, total, 0); // allocated: header keeps the size for free().
+                if prev == 0 {
+                    HEAP_HEAD = rest;
+                } else {
+                    block_link(prev, rest);
+                }
+            } else {
+                if prev == 0 {
+                    HEAP_HEAD = block_next(cur);
+                } else {
+                    block_link(prev, block_next(cur));
+                }
+            }
+            return (cur + 8) as *u8;
+        }
+        prev = cur;
+        cur = block_next(cur);
+    }
+    return null;
+}
+
+fn mem_free(p: *u8) {
+    if p == null {
+        return;
+    }
+    let addr: u32 = (p as u32) - 8;
+    var size: u32 = block_size(addr);
+
+    var prev: u32 = 0;
+    var cur: u32 = HEAP_HEAD;
+    while cur != 0 && cur < addr {
+        prev = cur;
+        cur = block_next(cur);
+    }
+
+    var next: u32 = cur;
+    if next != 0 && (addr + size) == next {
+        size = size + block_size(next);
+        next = block_next(next);
+    }
+
+    if prev != 0 && (prev + block_size(prev)) == addr {
+        let prev_size: u32 = block_size(prev);
+        block_set(prev, prev_size + size, next);
+    } else {
+        block_set(addr, size, next);
+        if prev == 0 {
+            HEAP_HEAD = addr;
+        } else {
+            block_link(prev, addr);
+        }
+    }
+}
+
+fn mem_free_bytes() -> u32 {
+    var total: u32 = 0;
+    var cur: u32 = HEAP_HEAD;
+    while cur != 0 {
+        total = total + block_size(cur);
+        cur = block_next(cur);
+    }
+    return total;
+}

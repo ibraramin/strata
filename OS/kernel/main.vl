@@ -1,0 +1,42 @@
+// OS/kernel/main.vl — the V-OS S6a kernel entry (OS.md §2 staged init order).
+//
+// `_start` (Language/runtime/rt0-kernel.s) calls kmain with sp = 0x000F_0000. kmain never
+// returns; if it does, the runtime HALTs with status 1. S6a's stage ends after the scheduler
+// launch: timer preemption between the two embedded apps is the session's visible result.
+//
+// Not in S6a: syscalls, the keyboard device (0x0070_2000 stays untouched), disk/FS, GPU.
+import "console.vl";
+import "mem.vl";
+import "timer.vl";
+import "trap.vl";
+import "sched.vl";
+
+// S6a stub: the keyboard device is not mapped until S6b, so there is nothing to program and
+// 0x0070_2000 is deliberately never touched. The line keeps the boot log honest.
+fn kbd_init() {
+    // no-op
+}
+
+#[entry]
+fn kmain() -> void {
+    uart_init();
+    fb_init();
+    console_init();
+    console_write("v-os S6a: boot\n");
+    console_write("uart ok | fb 640x480 | console 80x30\n");
+
+    trap_init();
+    console_write("trap: mtvec + mscratch 0x00100000\n");
+
+    mem_init();
+
+    timer_init();
+    console_write("timer: 10-tick slice (500000 instructions)\n");
+
+    kbd_init();
+    console_write("kbd: stub, no input until S6b\n");
+
+    sched_init();
+    console_write("launch\n");
+    scheduler_run();
+}

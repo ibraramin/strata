@@ -2,21 +2,24 @@
 
 ## Current
 
-- **S5 complete: vGPU + spark.** New crate `Gpu/` → `vgpu` (host-I/O-free, dep `vcpu` only): the
-  framebuffer device at `0x0040_0000` and the GPU register block at `0x0060_0000` (control + four
-  4 KiB spark slots), 32-byte command records drained synchronously on `SUBMIT`, FILL/LINE/TRI/
-  SPRITE/SHADE/PRESENT, and the spark VM (frozen encoding, 18 opcodes, embedded 1024-entry sin LUT,
-  PACK 16.16→8-bit, 1024-instruction budget).
-- `vlang` gained a parse-only `load` and `vlang::spark`: the restricted §9.1 checker + lowering to
-  little-endian words (`--target=spark`, `.spark` output, `--emit=ast|ir|asm`). `vcpu` gained one
-  additive `Bus::split_mut` so the runner can lend the GPU RAM + VRAM for one drain.
-- `vrun run --frame-out FILE.png` writes a deterministic dependency-free PNG (stored-deflate zlib)
-  at run end and prints the framebuffer FNV-1a. `examples/gpu_demo.vl` loads the 39 compiled words
-  of `examples/gpu_shader.vl` through MMIO, submits FILL+SHADE+LINE+PRESENT, exits 0.
-- Gate 6/6; workspace 486 passed + 1 ignored; clippy clean. Frame: 640×480 plasma with a yellow
-  diagonal, FNV `0x1f90675b7866005b`, PNG sha256 `a6a405ac…1563`, @vision verdict **PASS**.
-- **Next:** S6a — kernel core + trap stub. Fresh session, paste the kickoff from
-  `docs/sessions/S6a-kernel-core.md`.
+- **S6a complete: V-OS kernel core.** `vrun lang build --rt0=kernel` now composes
+  `rt0-kernel.s` + `OS/boot/trap.s` + `mem.s` and emits a kernel image; the trap stub swaps
+  `sp`/`mscratch` (trap stack top `0x0010_0000`), saves a 33-word frame (`x0`–`x31` + `mepc`,
+  OS.md §3 `saved_frame[33]`), calls `trap_handler(frame) -> *u32` and MRETs into the returned
+  frame (null = idle WFI).
+- Kernel modules (`OS/kernel/`): `main` (OS.md §2 S6a init order), `console` (UART + fbcon 80×30,
+  scroll, 1 px cursor), `font` (8×16 asset lookup), `panic` (dark-red + dual-console + HALT 1),
+  `mem` (first-fit 384 KiB heap, magic headers, split/coalesce, self-test), `timer` (10-tick
+  slice), `trap` (cause dispatch), `sched` (heap PCBs, RR, first entry, idle).
+- Embedded `demo` (slot 5) and `ticker` (slot 7) are built by `OS/build.sh`, embedded as string
+  literals in `OS/build/gen/embedded.vl`, copied into their slots at boot; demo prints
+  `demo 0..2` then `HALT(0)`, ticker prints `tick <n>`; the transcript interleaves both with the
+  first 10 `switch <a> -> <b>` lines.
+- Gate 7/7 on the final tree; workspace 486 passed + 1 ignored; clippy clean; three runs
+  byte-identical (transcript + PNG); `s6a-boot.png` 1,229,438 B, sha256 `5bcbcbef…aaefc`,
+  @vision verdict **PASS**. 10/10 conformance cases (new `trap_frame`).
+- **Next:** S6b — syscalls + shell. Fresh session, paste the kickoff from
+  `docs/sessions/S6b-syscalls-shell.md`.
 
 ## Recent decisions
 
@@ -26,32 +29,40 @@
 - (S2) `vasm`/`vdev` stay `no_std` + `alloc`, zero deps; `.include` only through `IncludeResolver`.
 - (S2) `li`/`la` = `LUI`+`ORI`; layout is a size fixpoint.
 - (S3) `vlang` library is I/O-free; imports via injected `SourceProvider`; deterministic dumps.
-- (S3) Grammar readings: trailing commas in struct defs; no array literals; no float literals.
-- (S3) Types: no implicit conversions; literals adapt; casts int↔int and `u32`↔`*T`.
 - (S4a) Spill-all codegen (`frame = 40 + 4·nregs`), ABI §2 calls, typed sub-word accesses.
-- (S4b) Aggregates are memory-only; copy-on-assign via `__memcpy`; typed loads/stores; 22-program
-  exec suite; `&array` decays to `*T`.
-- (S5) vgpu is two devices (`Vram` + `Gpu`) because the map's hole at `0x0052_C000–0x005F_FFFF`
-  must stay unmapped/faulting; one FB+hole+regs region would accept writes into the hole.
-- (S5) `Bus::split_mut` is the additive runner hook for devices that need RAM *and* another device;
-  no bus behaviour changed.
-- (S5) SUBMIT drains right after the CPU step that wrote it; spark work never advances MTIME.
-- (S5) Ring: clamp to RING_SIZE on overflow, stop on an unreadable record, ignore invalid
-  RING_SIZE/unaligned RING_BASE writes; wide DATA stores write 2/4 consecutive program bytes.
-- (S5) Spark: i32/u32 only, 16.16 whole-number literals inside MOVI's ±16 range (fractions via
-  division), `pack` only at return, locals r8–r27, every assignment statement rejected (§9.1).
-- (S5) `--frame-out` = dependency-free deterministic PNG in vrun (stored deflate) + FNV evidence;
-  `--window` remains a rejected S8 flag.
+- (S4b) Aggregates are memory-only; copy-on-assign via `__memcpy`; typed loads/stores.
+- (S5) vgpu is two devices (`Vram` + `Gpu`); `Bus::split_mut` is the runner hook; SUBMIT drains
+  synchronously; spark work never advances MTIME.
+- (S6a) Trap frame = 33 words (`x0`–`x31` + `mepc`) matching OS §3 `saved_frame[33]`; the stub
+  always restores a PCB frame (the interrupted one is copied first) or idles on null.
+- (S6a) Kernel preludes are `include_str!`-embedded (`rt0-kernel.s`, `OS/boot/trap.s`, `mem.s`);
+  `trap_entry` must never sit at address 0 (`mtvec == 0` = no handler).
+- (S6a) `mstatus.MIE` is enabled only by the first process MRET (`__enter_frame` sets MPIE).
+  `timer_init` enables CTRL + `mie` but leaves `MIE` clear, so boot cannot be preempted.
+- (S6a) Heap header = `{size_and_magic (0xA5 top byte | 24-bit size incl. header), next}`; min
+  block 12 B; split when the remainder ≥ 12; free coalesces next then previous; magic mismatch
+  panics; the self-test proves split + both coalesce directions.
+- (S6a) No text-grid buffer (v1 statics cannot be arrays): the console's source of truth is VRAM;
+  scrolling shifts 480 rows up by 16; cursor erase repaints the cell's last pixel row (hides `_`'s
+  bottom row — documented artifact).
+- (S6a) `PCB.slot` is the slot index (5 demo, 7 ticker), base = `0x0010_0000 + slot·64 KiB`;
+  pids 1/2; `WAITING`/`ZOMBIE` are defined but unused until S6b.
+- (S6a) Embedded app images = payload bytes as one V-lang string literal + entry/size consts,
+  generated by `OS/build.sh` (`od -tu1` + awk, never host-endian `od -tu4`), copied by `__memcpy`
+  at `sched_init`.
+- (S6a) Apps write UART MMIO directly (no syscalls yet); the fb console shows the kernel log. The
+  demo ends the run with `HALT(0)` (`exit` arrives with S6b).
 
 ## In progress
 
-- Nothing. S5 is closed; S6a has not started.
+- Nothing. S6a is closed; S6b has not started.
 
 ## Next up (in order)
 
-1. S6a kernel core (trap stub, `--rt0=kernel`) → S6b syscalls/shell → S7a disk/FS/GPU driver →
+1. S6b syscalls + shell (`docs/sessions/S6b-syscalls-shell.md`) → S7a disk/FS/GPU driver →
    S7b apps (paint, plasma, snake, vtext).
-2. S8 wasm exhibit → S9 buffer/hardening (register allocator, raster fast path).
+2. S8 wasm exhibit → S9 buffer/hardening (register allocator, raster fast path, boot-screen fast
+   path, word-wise `__memcpy`).
 
 ## Blockers
 
@@ -64,5 +75,5 @@
 - One session = one brief; cuts only from the ROADMAP ordered list; stop at ~2× a brief.
 - Every session ends with gate → 4-lane panel → handoff/state/CHANGELOG → commit → fresh session.
 - `vcpu` is host-I/O-free and deterministic; `vasm`/`vdev`/`vgpu` are too; `vlang`'s library has no
-  I/O and file handling lives in its bin and `vrun`.
+  I/O and file handling lives in its bin and `vrun`; the kernel is V-lang + two asm shims.
 - Visual sessions require an inspected screenshot + vision verdict + sha256 in the handoff.
