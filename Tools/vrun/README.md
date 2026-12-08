@@ -9,6 +9,8 @@ vrun asm <src.s> -o <out.vbin> [--base ADDR]
 vrun disasm <in.vbin>
 vrun run <in.vbin> [--headless] [--max-instr N] [--tick-instrs N]
                    [--trace FILE] [--transcript FILE]
+vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
+                [--emit=asm|ir|ast]
 vrun test
 ```
 
@@ -27,10 +29,18 @@ vrun test
   from the current directory). A case is `<name>.s` + `<name>.out` (exact transcript, missing =
   empty) + `<name>.exit` (expected exit code, missing = 0). Prints `PASS`/`FAIL` per case and a
   summary; exits 0 iff every case passes.
+- **`lang build`** (S4a) — compiles a V-lang program to a `.vbin` (ABI §5): the frontend
+  (`vlang::analyze`, imports resolved relative to the importing file), then the S4a backend
+  (`vlang::backend::compile`), then the embedded `Language/runtime/rt0-halt.s` prelude
+  (`_start: call main; halt`) is prepended and the combined unit is assembled with `vasm`.
+  `--emit=ast|ir|asm` prints the AST dump, the backend IR, or the exact final assembly unit to
+  stdout and writes no image (`-o` then optional); otherwise `-o` is required. `--rt0=kernel` is
+  reserved for S6a and rejected with exit 2; successful builds print the header summary like `asm`.
 
-`lang` and `disk` report a usage error until S3+/S7a. The frozen flags `--window`, `--frame-out`,
-`--keys` and `--disk` are accepted by the parser and **rejected** with "not implemented yet" rather
-than silently ignored.
+`disk` reports a usage error until S7a; `lang build --rt0=kernel` is rejected with
+"not implemented yet (S6a)" and `--target` (S5) is rejected as an unknown flag — both exit 2, never
+faked. The frozen flags `--window`, `--frame-out`, `--keys` and `--disk` are accepted by the parser
+and **rejected** with "not implemented yet" rather than silently ignored.
 
 ## Exit codes (frozen, ABI §5)
 
@@ -84,5 +94,5 @@ cargo clippy -p vrun --all-targets -- -D warnings
 ```
 
 `tests/cli.rs` covers the hello transcript, disassembly, every exit-code path (halt 3, trap,
-deadlock, budget, usage, bad header, class caps), partial transcripts on failure, and the corpus
-runner.
+deadlock, budget, usage, bad header, class caps), partial transcripts on failure, the corpus
+runner, and `lang build` argument/exit-code behavior (including the S6a kernel rejection).

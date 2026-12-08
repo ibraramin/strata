@@ -1,0 +1,502 @@
+//! Deterministic IR → vasm emission.
+//!
+//! Every virtual register owns one 4-byte frame slot, so emission is a direct walk over the IR:
+//! load operands into `t0`/`t1`, compute, store the result. `t2` is the address scratch for
+//! frame offsets outside the signed 16-bit immediate range and for static symbols.
+
+use std::fmt::Write;
+
+use super::ir::{BinOp, CmpOp, Function, Label, Op, Program, StaticData, UnOp, VReg};
+use crate::sema::types::Type;
+use crate::sema::{ConstValue, StructLayout};
+
+/// Saved `ra`, relative to `fp`.
+const RA_OFFSET: i64 = -4;
+/// Saved caller `fp`, relative to `fp`.
+const FP_OFFSET: i64 = -8;
+/// First of the eight always-reserved argument scratch slots, relative to `fp`.
+const ARG_BASE: i64 = -12;
+/// Frame slot of virtual register 0, relative to `fp`.
+const VREG_BASE: i64 = -44;
+
+/// Frame size in bytes for `nregs` virtual registers (always a multiple of 4).
+fn frame_size(nregs: u32) -> i64 {
+    // ra (4) + saved fp (4) + 8 argument scratch slots (32) + one slot per vreg.
+    40 + 4 * i64::from(nregs)
+}
+
+fn slot_offset(reg: VReg) -> i64 {
+    VREG_BASE - 4 * i64::from(reg)
+}
+
+fn arg_offset(index: usize) -> i64 {
+    ARG_BASE - 4 * index as i64
+}
+
+/// Renders a whole program: functions sorted by name, then the data section.
+pub(crate) fn emit(program: &Program) -> String {
+    let mut out = String::new();
+    for function in &program.functions {
+        emit_function(&mut out, function);
+    }
+    emit_data(&mut out, program);
+    out
+}
+
+fn emit_function(out: &mut String, function: &Function) {
+    let frame = frame_size(function.nregs);
+    let _ = writeln!(out, "{}:", function.name);
+
+    add_immediate(out, "sp", "sp", -frame);
+    memory(out, "sw", "ra", "sp", frame + RA_OFFSET);
+    memory(out, "sw", "fp", "sp", frame + FP_OFFSET);
+    add_immediate(out, "fp", "sp", frame);
+
+    for op in &function.ops {
+        emit_op(out, function, op);
+    }
+
+    let _ = writeln!(out, "{}:", return_label(&function.name));
+    memory(out, "lw", "ra", "sp", frame + RA_OFFSET);
+    memory(out, "lw", "fp", "sp", frame + FP_OFFSET);
+    add_immediate(out, "sp", "sp", frame);
+    let _ = writeln!(out, "    ret");
+}
+
+fn return_label(function: &str) -> String {
+    format!("__vl.L{function}.ret")
+}
+
+fn label_name(function: &str, label: Label) -> String {
+    format!("__vl.L{function}.{label}")
+}
+
+/// `add dst, src, delta` through `addi` when the immediate fits, else materialized in `t2`.
+fn add_immediate(out: &mut String, dst: &str, src: &str, delta: i64) {
+    if (-2048..=2047).contains(&delta) {
+        let _ = writeln!(out, "    addi {dst}, {src}, {delta}");
+    } else {
+        let _ = writeln!(out, "    li t2, {delta}");
+        let _ = writeln!(out, "    add {dst}, {src}, t2");
+    }
+}
+
+/// One load/store with an offset that may exceed the signed 16-bit immediate field.
+fn memory(out: &mut String, op: &str, reg: &str, base: &str, offset: i64) {
+    if (-2048..=2047).contains(&offset) {
+        let _ = writeln!(out, "    {op} {reg}, {offset}({base})");
+    } else {
+        let _ = writeln!(out, "    li t2, {offset}");
+        let _ = writeln!(out, "    add t2, {base}, t2");
+        let _ = writeln!(out, "    {op} {reg}, 0(t2)");
+    }
+}
+
+fn slot_load(out: &mut String, reg: &str, vreg: VReg) {
+    memory(out, "lw", reg, "fp", slot_offset(vreg));
+}
+
+fn slot_store(out: &mut String, reg: &str, vreg: VReg) {
+    memory(out, "sw", reg, "fp", slot_offset(vreg));
+}
+
+fn arg_load(out: &mut String, reg: &str, index: usize) {
+    memory(out, "lw", reg, "fp", arg_offset(index));
+}
+
+fn arg_store(out: &mut String, reg: &str, index: usize) {
+    memory(out, "sw", reg, "fp", arg_offset(index));
+}
+
+/// Rewrites `reg` into the canonical 32-bit form of `ty` (sign/zero-extended sub-word values).
+fn canonicalize(out: &mut String, reg: &str, ty: &Type) {
+    match ty {
+        Type::I8 => {
+            let _ = writeln!(out, "    slli {reg}, {reg}, 24");
+            let _ = writeln!(out, "    srai {reg}, {reg}, 24");
+        }
+        Type::U8 | Type::Char => {
+            let _ = writeln!(out, "    andi {reg}, {reg}, 255");
+        }
+        Type::I16 => {
+            let _ = writeln!(out, "    slli {reg}, {reg}, 16");
+            let _ = writeln!(out, "    srai {reg}, {reg}, 16");
+        }
+        Type::U16 => {
+            let _ = writeln!(out, "    slli {reg}, {reg}, 16");
+            let _ = writeln!(out, "    srli {reg}, {reg}, 16");
+        }
+        Type::Bool => {
+            let _ = writeln!(out, "    sltu {reg}, r0, {reg}");
+        }
+        Type::I32 | Type::U32 | Type::Ptr(_) | Type::Array(_, _) | Type::Void
+        | Type::Struct(_) => {}
+    }
+}
+
+fn emit_op(out: &mut String, function: &Function, op: &Op) {
+    match op {
+        Op::Arg { dst, index } => {
+            let param_ty = function
+                .params
+                .get(*index)
+                .map_or(&Type::I32, |param| &param.ty);
+            if *index < 4 {
+                let _ = writeln!(out, "    mv t0, a{index}");
+            } else {
+                memory(out, "lw", "t0", "fp", 4 * (*index as i64 - 4));
+            }
+            canonicalize(out, "t0", param_ty);
+            slot_store(out, "t0", *dst);
+        }
+        Op::Imm { dst, value } => {
+            let _ = writeln!(out, "    li t0, {value}");
+            slot_store(out, "t0", *dst);
+        }
+        Op::ImmLabel { dst, label } => {
+            let _ = writeln!(out, "    la t0, {label}");
+            slot_store(out, "t0", *dst);
+        }
+        Op::Copy { dst, src } => {
+            slot_load(out, "t0", *src);
+            slot_store(out, "t0", *dst);
+        }
+        Op::Unary { op, dst, src } => {
+            slot_load(out, "t0", *src);
+            match op {
+                UnOp::Neg => {
+                    let _ = writeln!(out, "    sub t0, r0, t0");
+                }
+                UnOp::Not => {
+                    let _ = writeln!(out, "    xori t0, t0, 1");
+                }
+                UnOp::BitNot => {
+                    let _ = writeln!(out, "    xori t0, t0, -1");
+                }
+            }
+            slot_store(out, "t0", *dst);
+        }
+        Op::Binary { op, dst, lhs, rhs, signed } => {
+            slot_load(out, "t0", *lhs);
+            slot_load(out, "t1", *rhs);
+            let _ = writeln!(out, "    {} t0, t0, t1", binary_mnemonic(*op, *signed));
+            slot_store(out, "t0", *dst);
+        }
+        Op::Cmp { op, dst, lhs, rhs, signed } => {
+            slot_load(out, "t0", *lhs);
+            slot_load(out, "t1", *rhs);
+            emit_comparison(out, *op, *signed);
+            slot_store(out, "t0", *dst);
+        }
+        Op::Truncate { dst, src, ty } => {
+            slot_load(out, "t0", *src);
+            canonicalize(out, "t0", ty);
+            slot_store(out, "t0", *dst);
+        }
+        Op::LoadGlobal { dst, name, ty } => {
+            let _ = writeln!(out, "    la t2, {name}");
+            match ty {
+                Type::I8 => {
+                    let _ = writeln!(out, "    lb t0, 0(t2)");
+                }
+                Type::U8 | Type::Char => {
+                    let _ = writeln!(out, "    lbu t0, 0(t2)");
+                }
+                Type::Bool => {
+                    let _ = writeln!(out, "    lbu t0, 0(t2)");
+                    let _ = writeln!(out, "    sltu t0, r0, t0");
+                }
+                Type::I16 => {
+                    let _ = writeln!(out, "    lh t0, 0(t2)");
+                }
+                Type::U16 => {
+                    let _ = writeln!(out, "    lhu t0, 0(t2)");
+                }
+                Type::I32 | Type::U32 | Type::Ptr(_) | Type::Array(_, _) | Type::Void
+                | Type::Struct(_) => {
+                    let _ = writeln!(out, "    lw t0, 0(t2)");
+                }
+            }
+            slot_store(out, "t0", *dst);
+        }
+        Op::StoreGlobal { name, src, ty } => {
+            slot_load(out, "t0", *src);
+            let _ = writeln!(out, "    la t2, {name}");
+            let mnemonic = match ty {
+                Type::I8 | Type::U8 | Type::Char | Type::Bool => "sb",
+                Type::I16 | Type::U16 => "sh",
+                Type::I32 | Type::U32 | Type::Ptr(_) | Type::Array(_, _) | Type::Void
+                | Type::Struct(_) => "sw",
+            };
+            let _ = writeln!(out, "    {mnemonic} t0, 0(t2)");
+        }
+        Op::Call { name, args, dst, ret } => {
+            for (index, arg) in args.iter().enumerate() {
+                slot_load(out, "t0", *arg);
+                arg_store(out, "t0", index);
+            }
+            for index in 0..args.len().min(4) {
+                let reg = format!("a{index}");
+                arg_load(out, &reg, index);
+            }
+            for index in (4..args.len()).rev() {
+                arg_load(out, "t0", index);
+                let _ = writeln!(out, "    addi sp, sp, -4");
+                let _ = writeln!(out, "    sw t0, 0(sp)");
+            }
+            let _ = writeln!(out, "    call {name}");
+            let stacked = args.len().saturating_sub(4) as i64;
+            if stacked > 0 {
+                add_immediate(out, "sp", "sp", 4 * stacked);
+            }
+            if let Some(dst) = dst {
+                let _ = writeln!(out, "    mv t0, a0");
+                canonicalize(out, "t0", ret);
+                slot_store(out, "t0", *dst);
+            }
+        }
+        Op::Syscall { nr, args, dst } => {
+            slot_load(out, "t0", *nr);
+            let _ = writeln!(out, "    mv sn, t0");
+            for (index, arg) in args.iter().enumerate().take(4) {
+                slot_load(out, "t0", *arg);
+                let _ = writeln!(out, "    mv a{index}, t0");
+            }
+            let _ = writeln!(out, "    ecall");
+            let _ = writeln!(out, "    mv t0, a0");
+            slot_store(out, "t0", *dst);
+        }
+        Op::MmioRead { width, addr, dst } => {
+            slot_load(out, "t2", *addr);
+            let _ = writeln!(out, "    {} t0, 0(t2)", mmio_mnemonic(*width, false));
+            slot_store(out, "t0", *dst);
+        }
+        Op::MmioWrite { width, addr, value } => {
+            // Load the value first: an out-of-range slot uses `t2` as address scratch, so `t2`
+            // must be written last (R1 finding: a large frame could clobber the device address).
+            slot_load(out, "t0", *value);
+            slot_load(out, "t2", *addr);
+            let _ = writeln!(out, "    {} t0, 0(t2)", mmio_mnemonic(*width, true));
+        }
+        Op::Unreachable => {
+            let _ = writeln!(out, "    ebreak");
+        }
+        Op::Halt { status } => {
+            slot_load(out, "t0", *status);
+            let _ = writeln!(out, "    mv a0, t0");
+            let _ = writeln!(out, "    halt");
+        }
+        Op::Label(label) => {
+            let _ = writeln!(out, "{}:", label_name(&function.name, *label));
+        }
+        Op::Jump(label) => {
+            let _ = writeln!(out, "    j {}", label_name(&function.name, *label));
+        }
+        Op::BranchIfZero { cond, target } => {
+            slot_load(out, "t0", *cond);
+            let _ = writeln!(out, "    beqz t0, {}", label_name(&function.name, *target));
+        }
+        Op::Ret { value } => {
+            match value {
+                Some(reg) => {
+                    slot_load(out, "t0", *reg);
+                    let _ = writeln!(out, "    mv a0, t0");
+                }
+                None => {
+                    let _ = writeln!(out, "    li a0, 0");
+                }
+            }
+            let _ = writeln!(out, "    j {}", return_label(&function.name));
+        }
+    }
+}
+
+fn binary_mnemonic(op: BinOp, signed: bool) -> &'static str {
+    match op {
+        BinOp::Add => "add",
+        BinOp::Sub => "sub",
+        BinOp::Mul => "mul",
+        BinOp::Div if signed => "div",
+        BinOp::Div => "divu",
+        BinOp::Rem if signed => "rem",
+        BinOp::Rem => "remu",
+        BinOp::And => "and",
+        BinOp::Or => "or",
+        BinOp::Xor => "xor",
+        BinOp::Shl => "sll",
+        BinOp::Shr if signed => "sra",
+        BinOp::Shr => "srl",
+    }
+}
+
+/// Emits `t0 = (t0 op t1) ? 1 : 0` for the comparison, with `t0`/`t1` already loaded.
+fn emit_comparison(out: &mut String, op: CmpOp, signed: bool) {
+    let slt = if signed { "slt" } else { "sltu" };
+    match op {
+        CmpOp::Eq => {
+            let _ = writeln!(out, "    xor t0, t0, t1");
+            let _ = writeln!(out, "    sltiu t0, t0, 1");
+        }
+        CmpOp::Ne => {
+            let _ = writeln!(out, "    xor t0, t0, t1");
+            let _ = writeln!(out, "    sltu t0, r0, t0");
+        }
+        CmpOp::Lt => {
+            let _ = writeln!(out, "    {slt} t0, t0, t1");
+        }
+        CmpOp::Gt => {
+            let _ = writeln!(out, "    {slt} t0, t1, t0");
+        }
+        CmpOp::Le => {
+            let _ = writeln!(out, "    {slt} t0, t1, t0");
+            let _ = writeln!(out, "    xori t0, t0, 1");
+        }
+        CmpOp::Ge => {
+            let _ = writeln!(out, "    {slt} t0, t0, t1");
+            let _ = writeln!(out, "    xori t0, t0, 1");
+        }
+    }
+}
+
+fn mmio_mnemonic(width: u32, store: bool) -> &'static str {
+    match (width, store) {
+        (1, false) => "lbu",
+        (2, false) => "lhu",
+        (4, false) => "lw",
+        (1, true) => "sb",
+        (2, true) => "sh",
+        _ => "sw",
+    }
+}
+
+// ------------------------------------------------------------------------------------------
+// Data section
+// ------------------------------------------------------------------------------------------
+
+fn emit_data(out: &mut String, program: &Program) {
+    for static_data in &program.statics {
+        emit_static(out, program, static_data);
+    }
+    for (bytes, label) in &program.strings {
+        let _ = writeln!(out, ".align 1");
+        let _ = writeln!(out, "{label}:");
+        emit_bytes(out, bytes);
+    }
+}
+
+fn emit_static(out: &mut String, program: &Program, static_data: &StaticData) {
+    let align = type_align(program, &static_data.ty).unwrap_or(1);
+    let _ = writeln!(out, ".align {align}");
+    let _ = writeln!(out, "{}:", static_data.name);
+    emit_value(out, program, &static_data.ty, static_data.value.as_ref());
+}
+
+fn type_size(program: &Program, ty: &Type) -> Option<u32> {
+    match ty {
+        Type::Struct(name) => program.layouts.get(name).map(|layout| layout.size),
+        other => other.size(),
+    }
+}
+
+fn type_align(program: &Program, ty: &Type) -> Option<u32> {
+    match ty {
+        Type::Struct(name) => program.layouts.get(name).map(|layout| layout.align),
+        other => other.align(),
+    }
+}
+
+/// Emits the bytes of one value of type `ty` (scalar, pointer or flattened struct).
+fn emit_value(out: &mut String, program: &Program, ty: &Type, value: Option<&ConstValue>) {
+    match ty {
+        Type::I8 | Type::U8 | Type::Char | Type::Bool => {
+            let _ = writeln!(out, "    .byte {}", scalar_bits(value, 1));
+        }
+        Type::I16 | Type::U16 => {
+            let _ = writeln!(out, "    .half {}", scalar_bits(value, 2));
+        }
+        Type::I32 | Type::U32 | Type::Ptr(_) => {
+            let _ = writeln!(out, "    .word {}", word_value(program, value));
+        }
+        Type::Array(..) => {
+            let size = type_size(program, ty).unwrap_or(0);
+            if size > 0 {
+                let _ = writeln!(out, "    .space {size}");
+            }
+        }
+        Type::Struct(name) => match program.layouts.get(name) {
+            Some(layout) => emit_struct(out, program, layout, value),
+            None => {
+                let _ = writeln!(out, "    .space 0");
+            }
+        },
+        Type::Void => {}
+    }
+}
+
+fn emit_struct(
+    out: &mut String,
+    program: &Program,
+    layout: &StructLayout,
+    value: Option<&ConstValue>,
+) {
+    let fields = match value {
+        Some(ConstValue::Struct(fields)) => Some(fields),
+        _ => None,
+    };
+    let mut position = 0u32;
+    for field in &layout.fields {
+        if field.offset > position {
+            let _ = writeln!(out, "    .space {}", field.offset - position);
+            position = field.offset;
+        }
+        let field_value = fields.and_then(|fields| fields.get(&field.name));
+        emit_value(out, program, &field.ty, field_value);
+        position += type_size(program, &field.ty).unwrap_or(0);
+    }
+    if layout.size > position {
+        let _ = writeln!(out, "    .space {}", layout.size - position);
+    }
+}
+
+/// Scalar initialization bits masked to `width` bytes.
+fn scalar_bits(value: Option<&ConstValue>, width: u32) -> u64 {
+    let bits = match value {
+        Some(ConstValue::Int(value)) => *value as u32,
+        Some(ConstValue::Bool(value)) => u32::from(*value),
+        Some(ConstValue::Char(value)) => u32::from(*value),
+        Some(ConstValue::Null) | None => 0,
+        Some(ConstValue::Str(_)) | Some(ConstValue::Addr(_)) | Some(ConstValue::Struct(_)) => 0,
+    };
+    match width {
+        1 => u64::from(bits & 0xFF),
+        2 => u64::from(bits & 0xFFFF),
+        _ => u64::from(bits),
+    }
+}
+
+/// A 32-bit data word: string labels and global addresses print as symbol references.
+fn word_value(program: &Program, value: Option<&ConstValue>) -> String {
+    match value {
+        Some(ConstValue::Str(bytes)) => program
+            .strings
+            .get(bytes)
+            .cloned()
+            .unwrap_or_else(|| "0".to_string()),
+        Some(ConstValue::Addr(name)) => name.clone(),
+        other => scalar_bits(other, 4).to_string(),
+    }
+}
+
+fn emit_bytes(out: &mut String, bytes: &[u8]) {
+    let mut values = Vec::with_capacity(bytes.len() + 1);
+    values.extend_from_slice(bytes);
+    values.push(0);
+    for chunk in values.chunks(16) {
+        let list = chunk
+            .iter()
+            .map(|byte| byte.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(out, "    .byte {list}");
+    }
+}

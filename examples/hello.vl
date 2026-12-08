@@ -1,0 +1,33 @@
+// S4a example: print "hello from v-lang\n" over the emulated UART.
+//
+// Only the S4a scalar core is used. Printing a *u8 string with a loop would need pointer
+// indexing (`p[i]`), which arrives in S4b, so each byte goes through `putc` explicitly.
+
+const UART_TX: u32 = 0x701000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+#[entry]
+fn main() -> i32 {
+    putc('h');
+    putc('e');
+    putc('l');
+    putc('l');
+    putc('o');
+    putc(' ');
+    putc('f');
+    putc('r');
+    putc('o');
+    putc('m');
+    putc(' ');
+    putc('v');
+    putc('-');
+    putc('l');
+    putc('a');
+    putc('n');
+    putc('g');
+    putc('\n');
+    return 0;
+}

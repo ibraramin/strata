@@ -5,6 +5,41 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — S4a V-lang backend core (2026-12-08)
+
+- `Language/vlang/src/backend/{mod,ir,emit}.rs`: a checked translation unit now lowers to a linear
+  IR and then to deterministic vasm. Functions and args per ABI §2 (0–3 in `a0`–`a3`, 4–7 pushed
+  arg7→arg4, caller cleans), `fp`-relative spill-all frames (`frame = 40 + 4·nregs`), locals and
+  block scopes, `let`/`var`, assignment + compound ops, all scalar unary/binary ops with
+  signedness/wrapping and sub-word truncation, casts, short-circuit `&&`/`||`, if/else, while,
+  for-range, break/continue, calls and recursion, `const`/`static`/`static mut` globals, deduped
+  NUL-terminated string data, and the `syscall`, `mmio_*`, `sizeof`, `alignof`, `unreachable` and
+  `HALT` builtins. `compile(unit, checked) -> Compiled { ir, asm }`; `asm` excludes the runtime.
+- Frontend API additively exports its existing type tables: `Checked::expr_type(span)` and
+  `Checked::type_syntax(span)` (filled from the checker's span-keyed maps). Parser, AST,
+  diagnostics and every frontend golden are unchanged; the library stays host-I/O-free and
+  zero-regular-dependency (vcpu/vasm/vdev are dev-dependencies of the execution tests).
+- Pointers, arrays, structs, aggregate copies and aggregate params/returns are still S4b: they
+  return span-cited `backend: … is implemented in S4b` diagnostics, never panics.
+- `Language/runtime/rt0-halt.s` (`_start: call main; halt`, a0 = main's status) and
+  `Language/runtime/README.md`; `vrun lang build <main.vl> -o <out.vbin> [--base] [--rt0]
+  [--emit=ast|ir|asm]` composes runtime + program in one vasm unit and writes the `.vbin`;
+  `--emit` prints to stdout without writing an image; `--rt0=kernel` (S6a) and `--target` (S5) are
+  rejected with exit 2 rather than faked.
+- Tests: `Language/vlang/tests/backend_core.rs` (20 tests, 19 run + 1 `#[ignore]`d golden updater)
+  covers golden program-only asm/IR, byte-identical determinism, 4/6/8-argument convention, control
+  flow, short-circuit, globals/consts/recursion, string dedupe, casts/sub-word wrap, division,
+  bitwise/`!`, mmio + `HALT`, `unreachable`, `sizeof`/`alignof`, void `main`, bool/struct static
+  data, clean S4b diagnostics, and a large-frame MMIO regression. It boots `vcpu`+`vdev` directly
+  and asserts transcripts/status. `examples/hello.vl` prints `hello from v-lang` and exits 0.
+- Fixed during review: `Op::MmioWrite` loaded the device address into `t2` before the value, so a
+  value slot outside the 12-bit range clobbered `t2` and the store silently targeted the stack; it
+  now loads the value first. The regression test fails on the old order (empty transcript) and
+  passes on the fix.
+- Verification: DoD gate 6/6; `cargo test -p vlang` = 169 executed (136 lib + 13 frontend + 19
+  backend + 1 doctest); workspace 408 non-doctest tests + 3 doctests; clippy `-D warnings` clean.
+  `docs/specs/`, `Cpu/`, `Language/vasm/`, `Drivers/` and the frontend goldens are untouched.
+
 ### Added — S3 V-lang frontend + golden diagnostics (2026-12-08)
 
 - `Language/vlang` (package `vlang`, workspace member; lib + `vlang` bin; zero dependencies,

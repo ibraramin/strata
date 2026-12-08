@@ -1,0 +1,43 @@
+// Golden fixture for the S4a backend: the core language surface only.
+// Arrays, structs, pointers and indexing are deliberately absent (they are S4b).
+
+const LIMIT: u32 = 5;
+const STEP: i32 = 3;
+const GREETING: *u8 = "v-lang";
+
+static mut ACCUMULATOR: i32 = 0;
+
+fn mix(a: i32, b: i32, c: i32, d: i32, e: i32) -> i32 {
+    return a + b * 2 + c * 3 + d * 4 + e * 5;
+}
+
+fn classify(n: i32) -> i32 {
+    if n < 0 {
+        return -1;
+    } else if n == 0 {
+        return 0;
+    } else {
+        return 1;
+    }
+}
+
+#[entry]
+fn main() -> i32 {
+    ACCUMULATOR = 0;
+    var i: u32 = 0;
+    while i < LIMIT {
+        ACCUMULATOR += STEP;
+        i += 1;
+    }
+    for k in 0..4 {
+        if k % 2 == 0 {
+            continue;
+        }
+        ACCUMULATOR += k;
+    }
+    let flagged: bool = (ACCUMULATOR > 0) && (GREETING != null);
+    if flagged && classify(ACCUMULATOR - 20) == 0 {
+        return mix(1, 2, 3, 4, 5) + ACCUMULATOR;
+    }
+    return 0;
+}

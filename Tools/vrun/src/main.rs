@@ -5,6 +5,8 @@
 //! vrun disasm <in.vbin>
 //! vrun run <in.vbin> [--headless] [--max-instr N] [--tick-instrs N]
 //!                    [--trace FILE] [--transcript FILE]
+//! vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
+//!                 [--emit=asm|ir|ast]
 //! vrun test
 //! ```
 //!
@@ -15,6 +17,7 @@
 //! echoed to stdout.
 
 mod corpus;
+mod lang;
 mod loader;
 mod resolver;
 mod runner;
@@ -34,6 +37,8 @@ usage:
   vrun disasm <in.vbin>
   vrun run <in.vbin> [--headless] [--max-instr N] [--tick-instrs N]
                      [--trace FILE] [--transcript FILE]
+  vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
+                  [--emit=asm|ir|ast]
   vrun test";
 
 struct CliError {
@@ -78,7 +83,7 @@ fn dispatch(arguments: &[String]) -> Result<(), CliError> {
         "disasm" => command_disasm(rest),
         "run" => command_run(rest),
         "test" => command_test(rest),
-        "lang" => Err(CliError::usage("`lang` is not implemented yet (S3+)")),
+        "lang" => lang::command_lang(rest),
         "disk" => Err(CliError::usage("`disk` is not implemented yet (S7a)")),
         "-h" | "--help" | "help" => {
             println!("{USAGE}");

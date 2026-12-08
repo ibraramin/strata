@@ -20,6 +20,11 @@ dependencies = [
 [[package]]
 name = "vlang"
 version = "0.1.0"
+dependencies = [
+ "vasm",
+ "vcpu",
+ "vdev",
+]
 
 [[package]]
 name = "vrun"
@@ -28,4 +33,5 @@ dependencies = [
  "vasm",
  "vcpu",
  "vdev",
+ "vlang",
 ]

@@ -2,7 +2,7 @@
 //!
 //! Implements `docs/specs/LANGUAGE.md` v1 §2–8: lexical analysis, the frozen grammar, `import`
 //! resolution, name resolution, constant evaluation, type checking, struct layout and entry
-//! validation. **No IR and no code generation** — that is S4.
+//! validation. The [`backend`] module lowers a checked unit to linear IR and vasm assembly.
 //!
 //! The crate is host-I/O-free: the library never touches the filesystem. Callers hand in already
 //! loaded root files plus a [`SourceProvider`] that resolves imports, so the same frontend runs in
@@ -30,6 +30,7 @@
 #![warn(missing_docs)]
 
 pub mod ast;
+pub mod backend;
 pub mod diag;
 pub mod dump;
 pub mod lexer;

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 pub use types::{FieldLayout, StructLayout, Type};
 
 use crate::ast::TranslationUnit;
-use crate::diag::Diagnostic;
+use crate::diag::{Diagnostic, FileId, Span};
 
 /// Runtime entry contract (LANGUAGE.md §7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +75,30 @@ pub struct Checked {
     pub statics: BTreeMap<String, ConstValue>,
     /// Name of the `#[entry]` function, when one was declared.
     pub entry: Option<String>,
+    /// Resolved type of every checked expression, keyed by its exact span.
+    ///
+    /// The backend consumes this through [`Checked::expr_type`]; it is not stable API by key.
+    pub(crate) expr_types: BTreeMap<(FileId, u32, u32), Type>,
+    /// Resolved type of every `TypeSyntax` the checker resolved, keyed by its exact span.
+    ///
+    /// The backend consumes this through [`Checked::type_syntax`].
+    pub(crate) type_syntaxes: BTreeMap<(FileId, u32, u32), Type>,
+}
+
+impl Checked {
+    /// Resolved type of the expression whose span is exactly `span`.
+    ///
+    /// Every expression in a program without errors has an entry; a `None` here after a clean
+    /// `check` is an internal frontend/backend contract violation.
+    pub fn expr_type(&self, span: Span) -> Option<&Type> {
+        self.expr_types.get(&(span.file, span.start, span.end))
+    }
+
+    /// Resolved type written by a `TypeSyntax` — a declaration, struct field, cast target,
+    /// `sizeof`/`alignof` operand or array length — at its exact span.
+    pub fn type_syntax(&self, span: Span) -> Option<&Type> {
+        self.type_syntaxes.get(&(span.file, span.start, span.end))
+    }
 }
 
 /// Runs every semantic pass over a translation unit.

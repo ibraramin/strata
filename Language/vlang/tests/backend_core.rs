@@ -1,0 +1,819 @@
+//! S4a backend integration tests: golden IR/asm, determinism, ABI, execution and clean S4b
+//! diagnostics.
+//!
+//! Every execution test assembles the compiled program together with `Language/runtime/rt0-halt.s`
+//! on `vcpu` + `vdev` (mirroring `Tools/vrun/src/loader.rs::boot` and the `runner.rs` step loop) and
+//! asserts the HALT status and the UART transcript. No host I/O, clocks or threads are involved.
+//!
+//! Goldens live in `tests/backend/` and are generated from the current compiler output; the
+//! ignored `golden_updater` test prints the current asm/IR so they can be refreshed deliberately.
+
+use vcpu::{Bus, Machine, State};
+use vdev::{TIMER_BASE, TIMER_SIZE, UART_BASE, UART_SIZE, Timer, Uart};
+use vlang::backend::{compile, Compiled};
+use vlang::{analyze, sema, Diagnostic, SourceProvider, SourceText};
+
+/// Halt runtime prelude prepended by `vrun lang build` (ABI §4).
+const RUNTIME: &str = include_str!("../../../Language/runtime/rt0-halt.s");
+/// Step budget for one test program; every fixture is far below this.
+const STEP_BUDGET: u64 = 200_000;
+
+const CORE_SOURCE: &str = include_str!("backend/core.vl");
+const CORE_ASM: &str = include_str!("backend/core.asm");
+const CORE_IR: &str = include_str!("backend/core.ir");
+
+struct NoImports;
+
+impl SourceProvider for NoImports {
+    fn load(&mut self, _from: &str, _import: &str) -> Result<SourceText, String> {
+        Err("these tests do not use imports".to_string())
+    }
+}
+
+/// Analyzes one root file, requiring a clean frontend, then runs the backend.
+fn compile_source(source: &str) -> Result<Compiled, Vec<Diagnostic>> {
+    let root = SourceText::new("main.vl", source);
+    let out = analyze(vec![root], &mut NoImports, &sema::Options::default());
+    if !out.diagnostics.is_empty() {
+        let rendered = out
+            .diagnostics
+            .iter()
+            .map(|diagnostic| out.sources.render(diagnostic))
+            .collect::<Vec<_>>()
+            .join("\n");
+        panic!("frontend diagnostics:\n{rendered}");
+    }
+    compile(&out.unit, &out.checked)
+}
+
+/// Assembles `runtime + program` at base 0 and boots the same machine `vrun run` builds.
+fn boot(compiled: &Compiled) -> Machine {
+    let source = format!("{RUNTIME}\n{}", compiled.asm);
+    let image = match vasm::assemble(&source, 0) {
+        Ok(image) => image,
+        Err(diagnostics) => {
+            let rendered = diagnostics
+                .iter()
+                .map(vasm::Diagnostic::render)
+                .collect::<Vec<_>>()
+                .join("\n");
+            panic!("assembly failed:\n{rendered}");
+        }
+    };
+
+    let mut bus = Bus::new();
+    bus.map(TIMER_BASE, TIMER_SIZE, Timer::new())
+        .unwrap_or_else(|error| panic!("cannot map the timer: {error:?}"));
+    bus.map(UART_BASE, UART_SIZE, Uart::new())
+        .unwrap_or_else(|error| panic!("cannot map the UART: {error:?}"));
+
+    let mut machine = Machine::new(bus);
+    let copied = machine
+        .bus_mut()
+        .ram_mut()
+        .load(image.load_addr, &image.payload);
+    assert!(
+        copied,
+        "payload of {} bytes does not fit at {:#010x}",
+        image.payload.len(),
+        image.load_addr
+    );
+    machine.set_pc(image.entry);
+    machine.set_gpr(2, image.stack_top);
+    machine.set_gpr(4, 0);
+    machine
+}
+
+/// Steps until HALT, returning `(status, UART transcript)`.
+fn run_until_halt(machine: &mut Machine) -> (u32, Vec<u8>) {
+    let mut steps: u64 = 0;
+    loop {
+        match machine.state() {
+            State::Halted { status } => {
+                let transcript = machine
+                    .bus_mut()
+                    .device_as_mut::<Uart>(UART_BASE)
+                    .expect("UART is mapped")
+                    .take_transcript();
+                return (status, transcript);
+            }
+            State::UnhandledTrap { cause, mtval, pc } => panic!(
+                "unhandled trap: cause {cause}, mtval {mtval:#010x}, pc {pc:#010x} after {steps} steps"
+            ),
+            State::Suspended => panic!(
+                "unexpected WFI suspend at pc {:#010x} after {steps} steps",
+                machine.pc()
+            ),
+            State::Running => {}
+        }
+        assert!(
+            steps < STEP_BUDGET,
+            "step budget exhausted after {steps} steps at pc {:#010x}",
+            machine.pc()
+        );
+        machine.step();
+        steps += 1;
+    }
+}
+
+/// Compiles and runs one source, returning `(status, transcript)`.
+fn run(source: &str) -> (u32, Vec<u8>) {
+    let compiled = compile_source(source)
+        .unwrap_or_else(|diagnostics| panic!("backend diagnostics:\n{diagnostics:?}"));
+    let mut machine = boot(&compiled);
+    run_until_halt(&mut machine)
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Compares whole texts and, on mismatch, shows the first differing line with context.
+fn assert_text_eq(label: &str, expected: &str, actual: &str) {
+    if expected == actual {
+        return;
+    }
+    let expected_lines = expected.lines().collect::<Vec<_>>();
+    let actual_lines = actual.lines().collect::<Vec<_>>();
+    let mut first = 0;
+    while first < expected_lines.len()
+        && first < actual_lines.len()
+        && expected_lines[first] == actual_lines[first]
+    {
+        first += 1;
+    }
+    let start = first.saturating_sub(3);
+    let expected_start = start.min(expected_lines.len());
+    let actual_start = start.min(actual_lines.len());
+    let expected_end = (first + 4).min(expected_lines.len());
+    let actual_end = (first + 4).min(actual_lines.len());
+    panic!(
+        "{label} differs at line {}:\n--- expected ---\n{}\n--- actual ---\n{}",
+        first + 1,
+        expected_lines[expected_start..expected_end].join("\n"),
+        actual_lines[actual_start..actual_end].join("\n"),
+    );
+}
+
+#[test]
+fn golden_asm_and_ir() {
+    let compiled = compile_source(CORE_SOURCE).expect("golden fixture compiles");
+    assert_text_eq("program-only assembly", CORE_ASM, &compiled.asm);
+    assert_text_eq("linear IR", CORE_IR, &compiled.ir);
+}
+
+/// Golden updater: prints the current program-only asm and IR to stdout.
+///
+/// Run deliberately, then copy the sections into `tests/backend/core.asm` and `core.ir`:
+/// `cargo test -p vlang --test backend_core golden_updater -- --ignored --nocapture`
+#[test]
+#[ignore = "golden updater; prints the current compiler output"]
+fn golden_updater() {
+    let compiled = compile_source(CORE_SOURCE).expect("golden fixture compiles");
+    println!("<<<CORE_ASM>>>");
+    print!("{}", compiled.asm);
+    println!("<<<CORE_IR>>>");
+    print!("{}", compiled.ir);
+    println!("<<<END>>>");
+}
+
+#[test]
+fn codegen_is_deterministic() {
+    let first = compile_source(CORE_SOURCE).expect("first compile");
+    let second = compile_source(CORE_SOURCE).expect("second compile");
+    assert_eq!(first.ir, second.ir, "IR must be byte-identical across runs");
+    assert_eq!(first.asm, second.asm, "asm must be byte-identical across runs");
+
+    let first_hash = fnv1a(first.asm.as_bytes());
+    let second_hash = fnv1a(second.asm.as_bytes());
+    assert_eq!(first_hash, second_hash, "asm hash must be stable");
+    assert_ne!(first_hash, 0, "FNV-1a of the asm is never zero in practice");
+    println!("backend asm FNV-1a: {first_hash:#018x}");
+}
+
+#[test]
+fn calling_convention_at_four_and_above() {
+    let source = r#"
+fn mix(a: i32, b: i32, c: i32, d: i32) -> i32 {
+    return a * 1000 + b * 100 + c * 10 + d;
+}
+
+fn seven(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> i32 {
+    return a + b * 2 + c * 3 + d * 4 + e * 5 + f * 6;
+}
+
+#[entry]
+fn main() -> i32 {
+    if mix(1, 2, 3, 4) != 1234 {
+        return 1;
+    }
+    if seven(1, 2, 3, 4, 5, 6) != 91 {
+        return 2;
+    }
+    return 0;
+}
+"#;
+    let compiled = compile_source(source).expect("calls compile");
+    let asm = &compiled.asm;
+
+    assert!(asm.contains("call mix"), "4-arg call missing");
+    assert!(asm.contains("call seven"), "6-arg call missing");
+    for register in ["a0", "a1", "a2", "a3"] {
+        assert!(
+            asm.contains(&format!("lw {register}, ")),
+            "argument register {register} was not loaded"
+        );
+    }
+    // ABI §2: args 0-3 travel in a0-a3, each stacked arg is pushed with one 4-byte slot.
+    // `seven` pushes 2 (6 - 4); `mix` pushes 0, so the whole program contains exactly 2 pushes.
+    assert_eq!(
+        asm.matches("addi sp, sp, -4").count(),
+        2,
+        "expected exactly n-4 = 2 stack pushes for the 6-arg call"
+    );
+    assert_eq!(asm.matches("sw t0, 0(sp)").count(), 2);
+
+    let (status, transcript) = run(source);
+    assert_eq!(status, 0);
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn control_flow_executes() {
+    let source = r#"
+fn classify(n: i32) -> i32 {
+    if n < 0 {
+        return 10;
+    } else if n == 0 {
+        return 20;
+    } else {
+        return 30;
+    }
+}
+
+#[entry]
+fn main() -> i32 {
+    var total: i32 = classify(-1) + classify(0) + classify(5);
+    var i: i32 = 0;
+    while i < 5 {
+        i += 1;
+    }
+    for k in 0..4 {
+        total += k;
+    }
+    var seen: i32 = 0;
+    for k in 0..10 {
+        if k == 2 {
+            continue;
+        }
+        if k == 5 {
+            break;
+        }
+        seen += 1;
+    }
+    return total + i + seen;
+}
+"#;
+    let (status, transcript) = run(source);
+    // 10 + 20 + 30 + (0+1+2+3) + 5 + 4 skipped-by-continue-and-break iterations = 75.
+    assert_eq!(status, 75);
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn short_circuit_skips_right_hand_side() {
+    let source = r#"
+static mut COUNT: i32 = 0;
+
+fn bump() -> bool {
+    COUNT += 1;
+    return true;
+}
+
+#[entry]
+fn main() -> i32 {
+    if false && bump() {
+        return 1;
+    }
+    if true || bump() {
+        COUNT += 0;
+    } else {
+        return 2;
+    }
+    return COUNT;
+}
+"#;
+    let (status, transcript) = run(source);
+    assert_eq!(status, 0, "neither right-hand side may run");
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn globals_consts_and_recursion() {
+    let source = r#"
+const LIMIT: i32 = 6;
+const BANNER: *u8 = "v-lang";
+
+static mut ACCUMULATOR: i32 = 0;
+
+fn factorial(n: i32) -> i32 {
+    if n <= 1 {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+#[entry]
+fn main() -> i32 {
+    var i: i32 = 0;
+    while i < LIMIT {
+        ACCUMULATOR += i;
+        i += 1;
+    }
+    if factorial(LIMIT) != 720 {
+        return 1;
+    }
+    if BANNER == "v-lang" {
+        return ACCUMULATOR;
+    }
+    return 2;
+}
+"#;
+    let compiled = compile_source(source).expect("globals program compiles");
+    assert!(compiled.asm.contains("ACCUMULATOR:"), "static global missing");
+    assert!(
+        compiled.asm.contains(".byte 118, 45, 108, 97, 110, 103, 0"),
+        "const string bytes missing from .data"
+    );
+
+    let (status, transcript) = run(source);
+    assert_eq!(status, 15, "0+1+2+3+4+5");
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn strings_are_deduped_and_zero_terminated() {
+    let source = r#"
+#[entry]
+fn main() -> i32 {
+    let first: *u8 = "same literal";
+    let second: *u8 = "same literal";
+    if first != second {
+        return 1;
+    }
+    return 0;
+}
+"#;
+    let compiled = compile_source(source).expect("string program compiles");
+    let labels = compiled
+        .asm
+        .lines()
+        .filter(|line| line.starts_with("__vl.str."))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        labels.len(),
+        1,
+        "identical literals must share one label, got {labels:?}"
+    );
+    let byte_runs = compiled
+        .asm
+        .lines()
+        .filter(|line| line.trim_start().starts_with(".byte"))
+        .collect::<Vec<_>>();
+    assert_eq!(byte_runs.len(), 1, "identical literals must emit one byte run");
+    assert!(
+        compiled
+            .asm
+            .contains(".byte 115, 97, 109, 101, 32, 108, 105, 116, 101, 114, 97, 108, 0"),
+        "string bytes must be zero-terminated"
+    );
+
+    let (status, transcript) = run(source);
+    assert_eq!(status, 0, "pointer equality holds for deduplicated literals");
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn casts_and_subword_wrap() {
+    let source = r#"
+#[entry]
+fn main() -> i32 {
+    let byte_max: i8 = 127;
+    let i8_wrap: i8 = byte_max + 1;
+    let u8_max: u8 = 255;
+    let u8_wrap: u8 = u8_max + 1;
+    let i16_max: i16 = 32767;
+    let i16_wrap: i16 = i16_max + 1;
+    let u16_max: u16 = 65535;
+    let u16_wrap: u16 = u16_max + 1;
+    let i8_shift: i8 = 64;
+    let i8_shifted: i8 = i8_shift << 1;
+    let u8_shift: u8 = 128;
+    let u8_shifted: u8 = u8_shift << 1;
+    let negative: i8 = -8;
+    let arithmetic_shift: i8 = negative >> 1;
+    let high: u8 = 248;
+    let logical_shift: u8 = high >> 1;
+    let wide: i32 = 0x12345678;
+    let narrowed: i16 = wide as i16;
+    let minus_one: i32 = -1;
+    let byte: u8 = minus_one as u8;
+    let widened: i32 = byte as i32;
+
+    if i8_wrap != -128 {
+        return 1;
+    }
+    if u8_wrap != 0 {
+        return 2;
+    }
+    if i16_wrap != -32768 {
+        return 3;
+    }
+    if u16_wrap != 0 {
+        return 4;
+    }
+    if i8_shifted != -128 {
+        return 5;
+    }
+    if u8_shifted != 0 {
+        return 6;
+    }
+    if arithmetic_shift != -4 {
+        return 7;
+    }
+    if logical_shift != 124 {
+        return 8;
+    }
+    if narrowed != 22136 {
+        return 9;
+    }
+    if widened != 255 {
+        return 10;
+    }
+    return 0;
+}
+"#;
+    let (status, transcript) = run(source);
+    assert_eq!(status, 0);
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn division_semantics() {
+    let source = r#"
+#[entry]
+fn main() -> i32 {
+    let zero: i32 = 0;
+    let minus_one: i32 = -1;
+    let minimum: i32 = -2147483648;
+    let unsigned_zero: u32 = 0;
+
+    if -7 / 2 != -3 {
+        return 1;
+    }
+    if -7 % 2 != -1 {
+        return 2;
+    }
+    if minimum / minus_one != minimum {
+        return 3;
+    }
+    if 7 / zero != -1 {
+        return 4;
+    }
+    if 7 % zero != 7 {
+        return 5;
+    }
+    let dividend: i32 = 7;
+    if dividend / zero != -1 {
+        return 6;
+    }
+    if dividend % zero != dividend {
+        return 7;
+    }
+    if 7 / unsigned_zero != 4294967295 {
+        return 8;
+    }
+    if 7 % unsigned_zero != 7 {
+        return 9;
+    }
+    return 0;
+}
+"#;
+    let (status, transcript) = run(source);
+    assert_eq!(status, 0);
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn builtins_mmio_read_write_and_halt() {
+    let source = r#"
+const UART_TX: u32 = 0x701000;
+const UART_STATUS: u32 = 0x701004;
+
+fn stop() -> void {
+    HALT(7);
+}
+
+#[entry]
+fn main() -> i32 {
+    mmio_write8(UART_TX, 65);
+    mmio_write8(UART_TX, 66);
+    let status: u32 = mmio_read32(UART_STATUS);
+    if status != 1 {
+        return 1;
+    }
+    stop();
+    return 0;
+}
+"#;
+    let (status, transcript) = run(source);
+    assert_eq!(status, 7, "HALT(7) must stop the machine with status 7");
+    assert_eq!(transcript, b"AB");
+}
+
+#[test]
+fn sizeof_alignof() {
+    let source = r#"
+struct Mixed {
+    a: i8,
+    b: i32,
+    c: u16,
+}
+
+#[entry]
+fn main() -> i32 {
+    if sizeof(i32) != 4 {
+        return 1;
+    }
+    if alignof(i16) != 2 {
+        return 2;
+    }
+    if sizeof(Mixed) != 12 {
+        return 3;
+    }
+    if alignof(Mixed) != 4 {
+        return 4;
+    }
+    return 0;
+}
+"#;
+    let (status, transcript) = run(source);
+    assert_eq!(status, 0, "layout: a@0, b@4, c@8, size 12, align 4");
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn s4b_constructs_are_clean_diagnostics() {
+    let cases = [
+        (
+            "struct literal",
+            r#"
+struct Pair {
+    left: i32,
+    right: i32,
+}
+
+#[entry]
+fn main() -> i32 {
+    let pair: Pair = Pair { left: 1, right: 2 };
+    return pair.left;
+}
+"#,
+        ),
+        (
+            "pointer indexing",
+            r#"
+#[entry]
+fn main() -> i32 {
+    let base: *u8 = "x";
+    return base[0] as i32;
+}
+"#,
+        ),
+        (
+            "address-of",
+            r#"
+#[entry]
+fn main() -> i32 {
+    let value: i32 = 1;
+    let pointer: *i32 = &value;
+    return 0;
+}
+"#,
+        ),
+        (
+            "dereference",
+            r#"
+#[entry]
+fn main() -> i32 {
+    let pointer: *i32 = 0 as *i32;
+    return *pointer;
+}
+"#,
+        ),
+    ];
+
+    for (name, source) in cases {
+        let errors = match compile_source(source) {
+            Ok(_) => panic!("{name}: expected an S4b backend diagnostic, but compilation succeeded"),
+            Err(errors) => errors,
+        };
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.message.contains("implemented in S4b")),
+            "{name}: expected an `implemented in S4b` diagnostic, got {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn large_frame_mmio_write_targets_the_device() {
+    // R1 regression: a value slot beyond the signed 16-bit immediate range is loaded through `t2`,
+    // so the device address must be materialized *after* the value (emit.rs `Op::MmioWrite`).
+    let mut source = String::from("const UART_TX: u32 = 0x701000;\n#[entry]\nfn main() -> i32 {\n");
+    for index in 0..520 {
+        source.push_str(&format!("    let x{index}: i32 = {index};\n"));
+    }
+    source.push_str("    mmio_write8(UART_TX, 65);\n    return 0;\n}\n");
+
+    let compiled = compile_source(&source).expect("large-frame program compiles");
+    assert!(
+        compiled.asm.contains("li t2,"),
+        "the frame must exceed the 16-bit offset range for this regression"
+    );
+    let (status, transcript) = run(&source);
+    assert_eq!(status, 0);
+    assert_eq!(transcript, b"A", "the write must reach UART TX, not the stack");
+}
+
+#[test]
+fn examples_hello_prints_and_exits_zero() {
+    let hello = include_str!("../../../examples/hello.vl");
+    let (status, transcript) = run(hello);
+    assert_eq!(status, 0);
+    assert_eq!(transcript, b"hello from v-lang\n");
+}
+
+#[test]
+fn stack_arguments_six_and_seven() {
+    let source = r#"
+fn eight(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32) -> i32 {
+    return a + b * 2 + c * 3 + d * 4 + e * 5 + f * 6 + g * 7 + h * 8;
+}
+
+#[entry]
+fn main() -> i32 {
+    return eight(1, 2, 3, 4, 5, 6, 7, 8);
+}
+"#;
+    let compiled = compile_source(source).expect("eight-argument call compiles");
+    let asm = &compiled.asm;
+
+    // ABI §2: args 0-3 in a0-a3; args 4-7 are pushed right-to-left, so arg4 ends at 0(sp) and
+    // arg7 at 12(sp) on entry to the callee (whose fp equals the caller's post-push sp).
+    assert_eq!(
+        asm.matches("addi sp, sp, -4").count(),
+        4,
+        "an 8-arg call must push exactly n-4 = 4 stack slots"
+    );
+    assert_eq!(asm.matches("sw t0, 0(sp)").count(), 4);
+    assert!(
+        asm.contains("lw t0, 0(fp)"),
+        "callee must load arg4 from 0(fp)"
+    );
+    assert!(
+        asm.contains("lw t0, 12(fp)"),
+        "callee must load arg7 from 12(fp)"
+    );
+
+    let (status, transcript) = run(source);
+    assert_eq!(status, 204, "1 + 4 + 9 + 16 + 25 + 36 + 49 + 64");
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn unreachable_emits_ebreak() {
+    let source = r#"
+#[entry]
+fn main() -> i32 {
+    unreachable();
+    return 0;
+}
+"#;
+    let compiled = compile_source(source).expect("unreachable program compiles");
+    assert!(
+        compiled.asm.contains("ebreak"),
+        "unreachable() must emit ebreak"
+    );
+
+    // The execution helper treats a trap as a test failure, so only the never-taken branch runs.
+    let never_taken = r#"
+#[entry]
+fn main() -> i32 {
+    if false {
+        unreachable();
+    }
+    return 0;
+}
+"#;
+    let (status, transcript) = run(never_taken);
+    assert_eq!(status, 0);
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn bitwise_and_logical_operators() {
+    // v1 rejects equality on `bool` (LANGUAGE.md §5), so the `!` checks use `if` directly.
+    let source = r#"
+#[entry]
+fn main() -> i32 {
+    let a: u8 = 240;
+    let b: u8 = 15;
+    if (a & b) != 0 {
+        return 1;
+    }
+    if (a | b) != 255 {
+        return 2;
+    }
+    if (a ^ b) != 255 {
+        return 3;
+    }
+    if (~a) != 15 {
+        return 4;
+    }
+    if !true {
+        return 5;
+    }
+    if !(1 == 2) {
+        let reached: i32 = 1;
+    } else {
+        return 6;
+    }
+    if ~0 != -1 {
+        return 7;
+    }
+    if (-16 >> 2) != -4 {
+        return 8;
+    }
+    if (240 & 15) != 0 {
+        return 9;
+    }
+    return 0;
+}
+"#;
+    let (status, transcript) = run(source);
+    assert_eq!(status, 0);
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn void_main_returns_zero() {
+    let source = r#"
+#[entry]
+fn main() -> void {
+    mmio_write8(0x701000, 90);
+}
+"#;
+    let (status, transcript) = run(source);
+    assert_eq!(status, 0, "void main must leave a0 = 0");
+    assert_eq!(transcript, b"Z");
+}
+
+#[test]
+fn static_data_for_bool_and_struct() {
+    let source = r#"
+struct Pair {
+    a: i8,
+    b: i32,
+}
+
+static FLAG: bool = true;
+static PAIR: Pair = Pair { a: 7, b: 9 };
+
+#[entry]
+fn main() -> i32 {
+    return 0;
+}
+"#;
+    let compiled = compile_source(source).expect("bool and struct statics compile");
+    let asm = &compiled.asm;
+    assert!(
+        asm.contains("FLAG:\n    .byte 1"),
+        "bool static must emit one byte of 1"
+    );
+    // Pair layout: a@0, b@4 (3 bytes of padding), size 8, align 4.
+    assert!(
+        asm.contains("PAIR:\n    .byte 7\n    .space 3\n    .word 9"),
+        "struct static must be flattened with padding"
+    );
+
+    let (status, transcript) = run(source);
+    assert_eq!(status, 0);
+    assert!(transcript.is_empty());
+}

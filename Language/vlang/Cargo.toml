@@ -13,4 +13,9 @@ path = "src/lib.rs"
 name = "vlang"
 path = "src/main.rs"
 
+[dev-dependencies]
+vcpu.workspace = true
+vasm.workspace = true
+vdev.workspace = true
+
 [dependencies]

@@ -13,3 +13,4 @@ path = "src/main.rs"
 vcpu.workspace = true
 vasm.workspace = true
 vdev.workspace = true
+vlang = { path = "../../Language/vlang" }

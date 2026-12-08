@@ -346,3 +346,61 @@ fn numeric_flags_are_range_checked_and_tick_instrs_is_wired() {
         .expect("runs");
     assert_eq!(output.status.code(), Some(2));
 }
+
+#[test]
+fn lang_argument_errors_exit_two() {
+    // No subcommand.
+    let output = vrun().arg("lang").output().expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+
+    // Unknown subcommand.
+    let output = vrun().args(["lang", "frobnicate"]).output().expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+
+    // No source file.
+    let output = vrun().args(["lang", "build"]).output().expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+
+    // No `-o` and no `--emit`.
+    let output = vrun()
+        .args(["lang", "build", "main.vl"])
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("-o"), "{}", stderr(&output));
+
+    // Invalid `--emit` value.
+    let output = vrun()
+        .args(["lang", "build", "main.vl", "-o", "out.vbin", "--emit=bogus"])
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+
+    // Unknown flag.
+    let output = vrun()
+        .args(["lang", "build", "main.vl", "-o", "out.vbin", "--nope"])
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+
+    // More than one root file.
+    let output = vrun()
+        .args(["lang", "build", "a.vl", "b.vl", "-o", "out.vbin"])
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn lang_build_kernel_runtime_is_not_implemented_yet() {
+    let output = vrun()
+        .args(["lang", "build", "main.vl", "-o", "out.vbin", "--rt0=kernel"])
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("not implemented yet (S6a)"),
+        "{}",
+        stderr(&output)
+    );
+}

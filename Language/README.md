@@ -5,8 +5,8 @@ Two crates plus runtime assembly:
 | Path | Package | Role |
 |---|---|---|
 | `vasm/` | `vasm` | two-pass assembler, disassembler, `.vbin` encode/decode (S2) |
-| `vlang/` | `vlang` | V-lang frontend — lexer, parser, imports, sema, layout, entry, `check`/`emit-ast` (S3); backend core (S4a), aggregates + exec suite (S4b), spark target (S5) |
-| `runtime/` | — | `rt0-halt.s`, `rt0-kernel.s`, `mem.s` primitives (allowed assembly) |
+| `vlang/` | `vlang` | V-lang frontend — lexer, parser, imports, sema, layout, entry, `check`/`emit-ast` (S3); backend core — IR + vasm codegen (S4a); aggregates + exec suite (S4b); spark target (S5) |
+| `runtime/` | — | `rt0-halt.s` (S4a); `rt0-kernel.s`, `mem.s` primitives planned (S6a) |
 
 - Contracts: `docs/specs/ISA.md` §9 (assembly syntax), `docs/specs/ABI.md` (image + CLI),
   `docs/specs/LANGUAGE.md` (language + spark).
@@ -17,7 +17,8 @@ Two crates plus runtime assembly:
   `emit-ast` dump is hash-compared across runs).
 - Test gates today: `cargo test -p vasm`, `cargo test -p vlang` (unit tests + the
   `tests/frontend.rs` golden suite: `tests/frontend/ok/**`, `err/*.expected`, the AST goldens and
-  CLI exit codes). Planned, not yet defined: `cargo test -p vlang --test exec` (S4b) and
+  CLI exit codes), and `cargo test -p vlang --test backend_core` (S4a backend goldens + execution).
+  Planned, not yet defined: `cargo test -p vlang --test exec` (S4b) and
   `cargo test -p vlang --test spark` (S5).
 
 Rules: the grammar and type rules are frozen v1; extensions need an ADR.

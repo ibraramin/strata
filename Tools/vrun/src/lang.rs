@@ -1,0 +1,254 @@
+//! `vrun lang build` — compile V-lang to a `.vbin` (ABI §5, LANGUAGE §7).
+//!
+//! The toolchain surface is frozen by `docs/specs/ABI.md` §5:
+//!
+//! ```text
+//! vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
+//!                 [--emit=asm|ir|ast]
+//! ```
+//!
+//! `vlang` is host-I/O-free, so this module owns every file read and write: it loads the root
+//! source, resolves imports relative to the importing file, runs the frontend and backend, prepends
+//! the runtime assembly, and assembles the combined unit with `vasm`.
+
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+
+use vasm::assemble_named;
+use vlang::sema::{Options, Rt0};
+use vlang::{Severity, SourceProvider, SourceText, analyze};
+
+use crate::CliError;
+use crate::resolver::FsResolver;
+
+/// The `halt` runtime prelude (`ABI.md` §4), embedded so the binary is self-contained.
+const RUNTIME_ASM: &str = include_str!("../../../Language/runtime/rt0-halt.s");
+
+const LANG_USAGE: &str = "usage: vrun lang build <main.vl> -o <out.vbin> [--base ADDR] \
+[--rt0=halt|kernel] [--emit=asm|ir|ast]";
+
+/// Which artifact `--emit` prints instead of building an image.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Emit {
+    Ast,
+    Ir,
+    Asm,
+}
+
+/// Entry point for `vrun lang ...`; `arguments` excludes the leading `lang`.
+pub fn command_lang(arguments: &[String]) -> Result<(), CliError> {
+    let Some(subcommand) = arguments.first() else {
+        return Err(CliError::usage(format!(
+            "`lang` needs a subcommand\n{LANG_USAGE}"
+        )));
+    };
+    let rest = &arguments[1..];
+    match subcommand.as_str() {
+        "build" => command_build(rest),
+        other => Err(CliError::usage(format!(
+            "unknown `lang` subcommand `{other}`\n{LANG_USAGE}"
+        ))),
+    }
+}
+
+fn command_build(arguments: &[String]) -> Result<(), CliError> {
+    let mut root: Option<String> = None;
+    let mut output: Option<String> = None;
+    let mut base: u32 = 0;
+    let mut rt0 = Rt0::Halt;
+    let mut emit: Option<Emit> = None;
+    let mut index = 0;
+    while index < arguments.len() {
+        let argument = arguments[index].clone();
+        if argument == "-o"
+            || argument == "--output"
+            || argument.starts_with("-o=")
+            || argument.starts_with("--output=")
+        {
+            let flag = if argument.starts_with("--output") {
+                "--output"
+            } else {
+                "-o"
+            };
+            output = Some(crate::take_value(arguments, &mut index, flag)?);
+            continue;
+        }
+        if argument == "--base" || argument.starts_with("--base=") {
+            let value = crate::take_value(arguments, &mut index, "--base")?;
+            base = crate::parse_u32("--base", &value)?;
+            continue;
+        }
+        if argument == "--rt0" || argument.starts_with("--rt0=") {
+            let value = crate::take_value(arguments, &mut index, "--rt0")?;
+            rt0 = match value.as_str() {
+                "halt" => Rt0::Halt,
+                "kernel" => {
+                    return Err(CliError::usage(
+                        "`--rt0=kernel` is not implemented yet (S6a)",
+                    ));
+                }
+                other => {
+                    return Err(CliError::usage(format!(
+                        "`--rt0` must be `halt` or `kernel`, got `{other}`"
+                    )));
+                }
+            };
+            continue;
+        }
+        if argument == "--emit" || argument.starts_with("--emit=") {
+            let value = crate::take_value(arguments, &mut index, "--emit")?;
+            emit = Some(match value.as_str() {
+                "ast" => Emit::Ast,
+                "ir" => Emit::Ir,
+                "asm" => Emit::Asm,
+                other => {
+                    return Err(CliError::usage(format!(
+                        "`--emit` must be `asm`, `ir` or `ast`, got `{other}`"
+                    )));
+                }
+            });
+            continue;
+        }
+        if argument.starts_with('-') {
+            return Err(CliError::usage(format!(
+                "unknown flag `{argument}` for `lang build`"
+            )));
+        }
+        if root.is_some() {
+            return Err(CliError::usage(
+                "`lang build` takes exactly one source file",
+            ));
+        }
+        root = Some(argument);
+        index += 1;
+    }
+
+    let root = root.ok_or_else(|| CliError::usage("`lang build` needs a source file"))?;
+    if emit.is_none() && output.is_none() {
+        return Err(CliError::usage(
+            "`lang build` needs `-o <out.vbin>` (or pass `--emit=ast|ir|asm` to print instead)",
+        ));
+    }
+
+    let root_source = read_root(&root)?;
+    let mut provider = FsProvider;
+    let frontend = analyze(vec![root_source], &mut provider, &Options { rt0 });
+
+    let mut has_error = false;
+    for diagnostic in &frontend.diagnostics {
+        eprintln!("{}", frontend.sources.render(diagnostic));
+        has_error |= diagnostic.severity == Severity::Error;
+    }
+    if has_error {
+        return Err(CliError::runtime(format!(
+            "compilation failed ({} diagnostic(s))",
+            frontend.diagnostics.len()
+        )));
+    }
+
+    // An AST dump is a frontend-only artifact; it never needs the backend or an entry point.
+    if emit == Some(Emit::Ast) {
+        let text = vlang::dump::dump(&frontend.unit, &frontend.sources);
+        write_stdout(&text)?;
+        return Ok(());
+    }
+
+    if frontend.checked.entry.is_none() {
+        return Err(CliError::runtime("no #[entry] function"));
+    }
+    let compiled = match vlang::backend::compile(&frontend.unit, &frontend.checked) {
+        Ok(compiled) => compiled,
+        Err(diagnostics) => {
+            for diagnostic in &diagnostics {
+                eprintln!("{}", frontend.sources.render(diagnostic));
+            }
+            return Err(CliError::runtime(format!(
+                "compilation failed ({} error(s))",
+                diagnostics.len()
+            )));
+        }
+    };
+
+    if let Some(emit) = emit {
+        let text = match emit {
+            Emit::Ast => unreachable!("AST is dumped before the backend"),
+            Emit::Ir => compiled.ir.clone(),
+            Emit::Asm => format!("{RUNTIME_ASM}\n{}", compiled.asm),
+        };
+        write_stdout(&text)?;
+        return Ok(());
+    }
+
+    let output = output.ok_or_else(|| CliError::usage("`lang build` needs `-o <out.vbin>`"))?;
+    let text = format!("{RUNTIME_ASM}\n{}", compiled.asm);
+    let mut resolver = FsResolver;
+    let image = match assemble_named("<lang>", &text, base, &mut resolver) {
+        Ok(image) => image,
+        Err(errors) => {
+            for error in &errors {
+                eprintln!("vrun: {}", error.render());
+            }
+            return Err(CliError::runtime(format!(
+                "assembly failed ({} error(s))",
+                errors.len()
+            )));
+        }
+    };
+    fs::write(&output, image.to_bytes())
+        .map_err(|error| CliError::runtime(format!("cannot write `{output}`: {error}")))?;
+    eprintln!(
+        "vrun: wrote {output} (entry={:#010x} load={:#010x} size={} stack_top={:#010x})",
+        image.entry,
+        image.load_addr,
+        image.image_size(),
+        image.stack_top
+    );
+    Ok(())
+}
+
+fn write_stdout(text: &str) -> Result<(), CliError> {
+    let mut stdout = std::io::stdout();
+    stdout
+        .write_all(text.as_bytes())
+        .map_err(|error| CliError::runtime(format!("cannot write stdout: {error}")))?;
+    stdout
+        .flush()
+        .map_err(|error| CliError::runtime(format!("cannot flush stdout: {error}")))?;
+    Ok(())
+}
+
+fn read_root(path: &str) -> Result<SourceText, CliError> {
+    let text = fs::read_to_string(path)
+        .map_err(|error| CliError::runtime(format!("cannot read `{path}`: {error}")))?;
+    let key = fs::canonicalize(path)
+        .map(|canonical| canonical.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| path.to_string());
+    Ok(SourceText {
+        key,
+        path: path.to_string(),
+        text,
+    })
+}
+
+/// Filesystem-backed import resolution: imports are relative to the importing file's directory
+/// (absolute import paths are accepted too); identity is the canonical path.
+struct FsProvider;
+
+impl SourceProvider for FsProvider {
+    fn load(&mut self, from_path: &str, import: &str) -> Result<SourceText, String> {
+        let base = Path::new(from_path)
+            .parent()
+            .unwrap_or_else(|| Path::new(""));
+        let joined = base.join(import);
+        let canonical = fs::canonicalize(&joined)
+            .map_err(|error| format!("`{}`: {error}", joined.display()))?;
+        let text = fs::read_to_string(&joined)
+            .map_err(|error| format!("`{}`: {error}", joined.display()))?;
+        Ok(SourceText {
+            key: canonical.to_string_lossy().into_owned(),
+            path: joined.to_string_lossy().into_owned(),
+            text,
+        })
+    }
+}

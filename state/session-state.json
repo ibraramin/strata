@@ -2,8 +2,8 @@
   "project": "vl-stack",
   "goal": "Self-built computing stack — custom 32-bit RISC CPU, custom GPU with shader VM, own systems language, OS + drivers + apps in that language — packaged as a browser-viewable showcase proving low-level depth.",
   "north_star_ref": "docs/NORTH-STAR.md",
-  "current_phase": "S3 complete (gate 5/5) — vlang frontend + golden diagnostics; next: S4a backend core.",
-  "active_session": "S3 closed; start S4a in a fresh session",
+  "current_phase": "S4a complete (gate 6/6; 5-lane review R1/R2/Q1/Q2 + fresh confirmation all APPROVED) — V-lang backend core; next: S4b aggregates + exec suite.",
+  "active_session": "S4a closed; start S4b in a fresh session",
   "decisions": [
     "S0: host toolchain Rust stable 1.92 / edition 2024, cargo workspace",
     "S0: fully custom 32-bit fixed-width RISC ISA, machine-mode only, no FPU/paging/U-mode",
@@ -60,7 +60,18 @@
     "S3 panel round 1: R1 APPROVED; R2/Q1/Q2 CHANGES_REQUESTED — fixed the lexer UTF-8 escape panic (bump_char full-char advance), removed the unrecorded parenthesized-lvalue extension (paren-start tracking + p[0].field fixture), made \\\" string-only, corrected the README's planned-vs-current test gates, and added recursion + strict-branch + diamond/depth/FsProvider/multi-file/CLI coverage; R1's non-blocking notes (duplicate cascade, -2147483648, coverage gaps) also fixed",
     "S3 panel round 2 + fresh lane: R1/R2/Q1/Q2 APPROVED and the fresh confirmation lane APPROVED; zero blocking findings; final gate 5/5, crate 139 (125 lib + 13 integration + 1 doctest), workspace 379, 37 error goldens, 2 AST goldens",
     "S3: a bookkeeping commit ae8dbe1 (S2 audit) landed mid-session over c3d6649 and committed only docs/state describing this session's WIP; the S3 commit hands off on top of it and this session's handoff/CHANGELOG supersede that mid-flight snapshot",
-    "S3 brief erratum recorded: task 5's 'array literals' do not exist in the frozen §4 grammar (rejected with a golden); the S4a 'li via ADDI' erratum still stands (vasm emits LUI+ORI)"
+    "S3 brief erratum recorded: task 5's 'array literals' do not exist in the frozen §4 grammar (rejected with a golden); the S4a 'li via ADDI' erratum still stands (vasm emits LUI+ORI)",
+    "S4a: the backend lives in `vlang` as `backend::{ir,emit}` behind `compile(unit, checked) -> Compiled { ir, asm }`; the library stays host-I/O-free and zero-dep (vcpu/vasm/vdev are dev-dependencies only)",
+    "S4a: the frontend exports its existing span-keyed tables additively — `Checked::expr_type(span)` / `type_syntax(span)` filled from `expr_types`/`type_cache` in `check::finish`; no parser/AST/diagnostic change and all frontend goldens stay byte-identical",
+    "S4a: spill-all codegen — every vreg owns a 4-byte fp-relative slot (`frame = 40 + 4·nregs`; ra@fp-4, fp@fp-8, 8 arg-scratch slots fp-12..fp-40, vreg i @ fp-44-4i); no register allocator (an S9 hardening candidate)",
+    "S4a: ABI §2 calls — args evaluated left-to-right into scratch slots, a0–a3 loaded, args 7→4 pushed (arg4 at 0(sp)), caller cleans; ra always saved; `extern fn` bodies are never emitted",
+    "S4a: sub-word values are canonical 32-bit (sign/zero-extended; bool 0/1), truncated after arithmetic/shift/bitwise ops; loads lb/lbu/lh/lhu, stores sb/sh; shift counts mask per ISA low 5 bits then truncate to the operand width",
+    "S4a: data — functions/statics sorted by name; strings deduped by bytes (labels assigned on first use, emitted sorted by bytes); internal labels contain `.` (`__vl.L<fn>.<n>`, `__vl.str.N`) so they cannot collide with V-lang identifiers; struct statics flatten with layout offsets/padding",
+    "S4a: runtime `Language/runtime/rt0-halt.s` = `_start: call main; halt` (a0 = status); `vrun lang build` embeds it with include_str!, composes runtime + program in one vasm unit, delegates `--base`/stack-top to vasm, and rejects `--rt0=kernel` (S6a) / `--target` (S5) instead of faking them",
+    "S4a: `vrun lang build --emit=ast|ir|asm` prints to stdout and writes no image (`-o` optional); AST is frontend-only and needs no entry, IR/asm require one; exit codes 0/1/2, diagnostics to stderr, errors gate (warnings would exit 0)",
+    "S4a panel: R2/Q1 APPROVED; R1 CHANGES_REQUESTED on a real defect — `Op::MmioWrite` loaded the device address into `t2` before the value, and an out-of-range value slot clobbered `t2`, silently targeting the stack; fixed value-first with the regression `large_frame_mmio_write_targets_the_device` (mutation-verified: old order gives an empty transcript); Q2 CHANGES_REQUESTED on evidence gaps (8-arg stack positions, `unreachable`, bitwise/`!`), closed with five tests; round 2 R1/Q2 APPROVED + fresh confirmation APPROVED",
+    "S4a: bool/struct static data emission (the pre-existing general static-data path) is now pinned by a test; aggregate runtime values/params/returns remain clean S4b diagnostics",
+    "S4a: `for` over u32 with an exclusive upper bound terminates (body runs for hi-1; increment reaches hi; `hi < hi` exits) — the reviewer's wrap note was checked and retracted; syscall execution evidence waits for S6a (halt mode has no trap handler)"
   ],
   "open_risks": [
     "S4b (aggregates) and S6b/S7a (syscalls/FS/driver) remain the critical path; cuts ordered in ROADMAP.md",
@@ -94,13 +105,21 @@
     "S3: no wasm32 build was attempted for vlang; it uses std with no I/O (unlike vasm's no_std), so S8 owns the parity check",
     "S3: sema/resolve.rs struct_spans is last-wins while the other tables are first-wins; harmless (fallback span only; duplicate structs are already errors)",
     "S3: reviewer lanes had no shell (S1/S2 evidence model) so their verdicts are static/log-based; the orchestrator's gate log is the execution evidence",
-    "S3 resolved the S3-WIP risks recorded by the S2 audit (frontend green: 139 crate tests, gate 5/5); the old entries remain as history"
+    "S3 resolved the S3-WIP risks recorded by the S2 audit (frontend green: 139 crate tests, gate 5/5); the old entries remain as history",
+    "S4a: spill-all codegen is deliberately unoptimized (one frame slot per vreg); performance/size are not S4a targets — a register allocator is an S9 hardening candidate and would regenerate the asm golden",
+    "S4a: large-frame paths are exercised (600-local unit test, 520-local MMIO regression), but `--base != 0` through `vrun lang build` is still unpinned (only vasm's base rule is tested) — add a header-assertion follow-up",
+    "S4a: `--emit=ir|asm` and image builds require an `#[entry]` (the AST dump does not); CLI success paths for `--emit` are exercised by the DoD gate, not by `cargo test -p vrun`",
+    "S4a: syscall execution cannot be tested in halt mode (ECALL traps with mtvec==0); asm-level assertion only until S6a's trap stub",
+    "S4a: dead jumps after `return`/if-else joins are emitted (size-only, deterministic, golden-pinned); no peephole pass in S4a",
+    "S4a: reviewer lanes have no shell, so their verdicts are static/log-based; the orchestrator's gate log is the execution evidence",
+    "S4a: S3 WIP risks were closed by the S3 session; the S4a entries above supersede the 'next: S4a' guidance"
   ],
   "blocked_by": [],
   "next_actions": [
-    "Start a fresh session with the S4a kickoff prompt from docs/sessions/S4a-backend-core.md; read state/handoff/latest.md first",
-    "S4a: IR + codegen to vasm assembly honoring LUI+ORI (brief erratum), aggregate params by pointer (ABI §2), and the frontend's recorded type/layout rules; keep cargo test -p vlang as the regression net",
-    "Keep vlang host-I/O-free (file handling stays in the bin); do not change docs/specs without an ADR; Cpu/ is frozen and vasm/vdev stay no_std",
+    "Start a fresh session with the S4b kickoff prompt from docs/sessions/S4b-aggregates-exec.md; read state/handoff/latest.md first",
+    "S4b: arrays/structs/pointers (&/*/p[i]), aggregate copies, aggregate params/returns per ABI §2, and the exec suite; keep cargo test -p vlang as the regression net",
+    "Keep vlang host-I/O-free (file handling stays in the bin/vrun); do not change docs/specs without an ADR; Cpu/ is frozen and vasm/vdev stay no_std",
+    "Follow-ups: pin `vrun lang build --base != 0` (header assertion); optional CLI success-path tests for --emit/-o",
     "Founder action: docs/NORTH-STAR.md 'Current stage' still says S1 (founder-owned; do not edit)"
   ],
   "artifacts": [
@@ -207,8 +226,19 @@
     "tests/frontend/err/** (39 .vl, 37 .expected)",
     "tests/frontend/ast/minimal.ast",
     "tests/frontend/ast/imports.ast",
-    "Language/README.md"
+    "Language/README.md",
+    "Language/vlang/src/backend/mod.rs",
+    "Language/vlang/src/backend/ir.rs",
+    "Language/vlang/src/backend/emit.rs",
+    "Language/vlang/tests/backend_core.rs",
+    "Language/vlang/tests/backend/core.vl",
+    "Language/vlang/tests/backend/core.asm",
+    "Language/vlang/tests/backend/core.ir",
+    "Language/runtime/rt0-halt.s",
+    "Language/runtime/README.md",
+    "Tools/vrun/src/lang.rs",
+    "examples/hello.vl"
   ],
   "last_updated": "2026-12-08",
-  "sessions_since_alignment_audit": 5
+  "sessions_since_alignment_audit": 6
 }

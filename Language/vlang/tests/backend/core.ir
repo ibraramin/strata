@@ -1,0 +1,143 @@
+fn classify(n: i32) -> i32 {
+  v0 = arg 0
+  v1 = copy v0
+  v2 = imm 0
+  v3 = lt.s v1, v2
+  branch_zero v3, L0
+  v4 = imm 1
+  v5 = neg v4
+  ret v5
+  jump L1
+  L0:
+  v6 = copy v0
+  v7 = imm 0
+  v8 = eq v6, v7
+  branch_zero v8, L2
+  v9 = imm 0
+  ret v9
+  jump L3
+  L2:
+  v10 = imm 1
+  ret v10
+  L3:
+  L1:
+  ret
+}
+fn main() -> i32 {
+  v0 = imm 0
+  store ACCUMULATOR: i32 = v0
+  v2 = imm 0
+  v1 = copy v2
+  L0:
+  v3 = copy v1
+  v4 = imm 5
+  v5 = lt.u v3, v4
+  branch_zero v5, L1
+  v6 = load ACCUMULATOR: i32
+  v7 = imm 3
+  v8 = add v6, v7
+  store ACCUMULATOR: i32 = v8
+  v9 = copy v1
+  v10 = imm 1
+  v11 = add v9, v10
+  v1 = copy v11
+  jump L0
+  L1:
+  v12 = imm 0
+  v13 = imm 4
+  v14 = copy v12
+  L2:
+  v15 = lt.s v14, v13
+  branch_zero v15, L4
+  v16 = copy v14
+  v17 = imm 2
+  v18 = rem v16, v17
+  v19 = imm 0
+  v20 = eq v18, v19
+  branch_zero v20, L5
+  jump L3
+  L5:
+  v21 = load ACCUMULATOR: i32
+  v22 = copy v14
+  v23 = add v21, v22
+  store ACCUMULATOR: i32 = v23
+  L3:
+  v24 = imm 1
+  v25 = add v14, v24
+  v14 = copy v25
+  jump L2
+  L4:
+  v27 = load ACCUMULATOR: i32
+  v28 = imm 0
+  v29 = gt.s v27, v28
+  branch_zero v29, L6
+  v31 = addr __vl.str.0
+  v32 = imm 0
+  v33 = ne v31, v32
+  branch_zero v33, L6
+  v34 = imm 1
+  v30 = copy v34
+  jump L7
+  L6:
+  v35 = imm 0
+  v30 = copy v35
+  L7:
+  v36 = trunc.bool v30
+  v26 = copy v36
+  v37 = copy v26
+  branch_zero v37, L8
+  v39 = load ACCUMULATOR: i32
+  v40 = imm 20
+  v41 = sub v39, v40
+  v42 = call classify(v41) -> i32
+  v43 = imm 0
+  v44 = eq v42, v43
+  branch_zero v44, L8
+  v45 = imm 1
+  v38 = copy v45
+  jump L9
+  L8:
+  v46 = imm 0
+  v38 = copy v46
+  L9:
+  branch_zero v38, L10
+  v47 = imm 1
+  v48 = imm 2
+  v49 = imm 3
+  v50 = imm 4
+  v51 = imm 5
+  v52 = call mix(v47, v48, v49, v50, v51) -> i32
+  v53 = load ACCUMULATOR: i32
+  v54 = add v52, v53
+  ret v54
+  L10:
+  v55 = imm 0
+  ret v55
+  ret
+}
+fn mix(a: i32, b: i32, c: i32, d: i32, e: i32) -> i32 {
+  v0 = arg 0
+  v1 = arg 1
+  v2 = arg 2
+  v3 = arg 3
+  v4 = arg 4
+  v5 = copy v0
+  v6 = copy v1
+  v7 = imm 2
+  v8 = mul v6, v7
+  v9 = add v5, v8
+  v10 = copy v2
+  v11 = imm 3
+  v12 = mul v10, v11
+  v13 = add v9, v12
+  v14 = copy v3
+  v15 = imm 4
+  v16 = mul v14, v15
+  v17 = add v13, v16
+  v18 = copy v4
+  v19 = imm 5
+  v20 = mul v18, v19
+  v21 = add v17, v20
+  ret v21
+  ret
+}

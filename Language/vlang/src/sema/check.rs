@@ -1669,6 +1669,8 @@ impl<'a> Checker<'a> {
             constants,
             statics,
             entry: self.entry,
+            expr_types: self.expr_types,
+            type_syntaxes: self.type_cache,
         };
         (diagnostics, checked)
     }
