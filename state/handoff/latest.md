@@ -100,6 +100,12 @@ apps proving context switches. No syscalls, no shell, no disk/FS.
   kernel ever ships a custom stub.
 - Reviewer lanes have no shell (unchanged since S1): their verdicts are static/log-based and the
   orchestrator's gate/clippy/corpus logs + the committed conformance case are the execution evidence.
+- The `trap_frame` case's `t3`/`t4` check uses one marker for both registers, so a stub that omitted
+  *both* `t3`/`t4` restores would still pass that pair (`s0` is genuinely checked via `sp == s0`, and
+  the other registers/offsets are covered); distinct clobber values would make it airtight — a test
+  hardening candidate for S6b/S9. The nested-trap description in the durable state was also recorded
+  with the corrected wording (a second trap swaps onto the interrupted process's stack, not the
+  trap-stack frame).
 
 ## Blockers
 

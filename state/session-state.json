@@ -182,7 +182,9 @@
     "S6a: WAITING/ZOMBIE states, sleep/yield/exit, the keyboard device and --keys are unimplemented by stage; kbd_init touches nothing and 0x0070_2000 stays unmapped",
     "S6a: the kernel does not validate embedded app headers at boot — build.sh validates magic/version/entry==load/size, and OS §3's spawn-time validation arrives with the FS loader (S7a)",
     "S6a: vrun embeds OS/boot/trap.s with include_str!, so `--rt0=kernel` depends on the OS layout (deliberate: cwd-independent builds, mirrors the existing runtime preludes); revisit if a kernel ever ships a custom stub",
-    "S6a: reviewer lanes have no shell (unchanged), so their verdicts are static/log-based; the orchestrator's gate log plus the committed conformance case are the execution evidence"
+    "S6a: reviewer lanes have no shell (unchanged), so their verdicts are static/log-based; the orchestrator's gate log plus the committed conformance case are the execution evidence",
+    "S6a: trap_frame's t3/t4 assertion uses the same marker for both registers, so a stub omitting both t3/t4 restores would pass that pair (s0 is checked via sp==s0 and the offsets/other regs are covered); distinct clobber values are a cheap S6b/S9 hardening",
+    "S6a correction to the earlier nested-trap risk entry: a second trap taken in the handler swaps onto the interrupted process's stack (mscratch still holds the interrupted sp) and overwrites that, not the trap-stack frame; it panics either way and cannot resume a corrupted process"
   ],
   "blocked_by": [],
   "next_actions": [
