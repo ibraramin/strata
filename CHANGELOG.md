@@ -5,6 +5,48 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — S7a disk, VBFS, GPU driver (2026-12-09)
+
+- **Disk model** (`Drivers/src/disk.rs`): the frozen PIO controller at `0x0070_3000` — LBA/CMD/
+  STATUS/SECTOR_COUNT plus the 512-byte DATA window; synchronous commands, out-of-range LBA sets
+  the error bit and leaves the window unchanged, reserved commands ignored, no IRQ. Partial images
+  are zero-padded to whole sectors; `vrun run --disk FILE` backs it with a host image and a run
+  without `--disk` gets a 0-sector device.
+- **`vrun disk pack <dir> -o <disk.img>`**: deterministic VBFS builder (OS §6) — 16-byte
+  superblock, 64-entry table at sectors 1–4, sector-aligned data from sector 5, files sorted by
+  name bytes, `.vbin`-magic files flagged executable, zero-padded tail; rejects >64 files, names
+  >15 bytes, `/`/NUL in a name and non-regular files.
+- **VBFS kernel driver** (`OS/kernel/fs.vl` + `disk.vl`): `fs_init` copies the table into kernel
+  memory, validates every entry and panics on a missing/foreign disk (`PANIC: disk: missing or
+  empty`, `PANIC: fs: bad magic`); real `open`/`read`/`close`/`readdir` over absolute `/name` with
+  a 16-entry owner-checked descriptor table (fds 3–18), byte-range reads through the sector window,
+  `0` = EOF, and `exit` releases the caller's descriptors.
+- **Spawn from disk** (`OS/kernel/syscall.vl`): `/name` is looked up in VBFS; the 24-byte header is
+  read to a heap scratch and validated (magic/version, `load_addr == slot base`, payload cap, entry
+  aligned/inside, `stack_top == base + 64 KiB`, and the file truly holds `24 + size` bytes); the
+  PCB is created before the payload is copied straight into the slot, so a full table is `-ENOSPC`
+  with no slot written. The S6b embedded app table, `demo`/`crash` and `OS/build/gen/` are gone;
+  `/shell` loads from the disk at boot.
+- **GPU driver** (`OS/kernel/gpu.vl`): a 128-entry ring in kernel heap with a monotonic HEAD;
+  `gpu_submit` copies records + an optional PRESENT and publishes CMD_HEAD/SUBMIT (synchronous
+  drain); `gpu_upload_shader` writes a spark program through PROG_SEL/LEN/ADDR/DATA. Apps never
+  touch MMIO.
+- **Shell** (`OS/apps/shell.vl`): `ls` (readdir + size by read-to-EOF), `cat <file>` and
+  `hexdump <file>` added to the S6b command set; `OS/fs/README` ships inside the image and explains
+  the stack from inside the machine.
+- **`gputest`** (`OS/apps/gputest.vl`, slot 5): uploads a hand-encoded 3-instruction spark program
+  (red `PACK`), rejects an invalid slot, submits a deterministic FILL/LINE/TRI/SHADE scene with
+  PRESENT through syscall 13, and exits 0; the gate captures its frame.
+- **Tests**: 11 disk-device unit tests; `disk pack` CLI tests (sorted image layout, long names,
+  65 files, subdirectories, unreadable `--disk`); the committed S7a smoke
+  (`tests/boot_smoke.{keys,expect}` + `Tools/vrun/tests/smoke.rs`) now runs
+  `help ls cat /README run gputest exit` against `build/disk.img`, and a four-case boot-negative
+  test (bad-magic shell, non-slot load address, missing shell, foreign superblock) pins the
+  spawn/FS panic paths.
+- **Docs**: `OS/README.md` (FS map, driver boundary, syscall table), `OS/kernel/README.md`
+  (disk/FS/GPU modules), `Drivers/README.md` (disk registers), `Tools/vrun/README.md` (`disk pack`,
+  `--disk`), `Gpu/README.md` (upload flow).
+
 ### Added — S6b V-OS syscalls + shell: keyboard, spawn, panic path (2026-12-09)
 
 - **Syscalls 0–19** (`OS/kernel/syscall.vl`), the frozen ABI §3 table: `exit` (ZOMBIE + freed

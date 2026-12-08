@@ -2,30 +2,27 @@
 
 ## Current
 
-- **S6b complete: V-OS syscalls + shell.** The frozen syscall table 0–19 is live
-  (`OS/kernel/syscall.vl`): `exit`/`write`/`read_key`/`yield`/`sleep`/`spawn`/`wait`/`time`/
-  `alloc`/`free`/`getpid`/`ps`/`console_clear`/`meminfo` are functional; `open`/`read`/`close`
-  return staged errors (VBFS is S7a) and `gpu_submit`/`gpu_upload_shader` return `-EINVAL` (driver is
-  S7a). `ECALL` (cause 11) dispatches through the trap handler, which advances `mepc` by 4;
-  `read_key`/`wait` block by leaving `mepc` on the `ecall` and re-executing on wake, `sleep`
-  completes eagerly with a deadline.
-- **Keyboard**: `vdev::Keyboard` (`0x0070_2000`, 256-byte queue, IRQ 1, IRQ_ACK) is mapped in every
-  boot; `vrun run --keys "…"` preloads it (`\n \t \r \0 \\ \xNN`), the corpus understands
-  `<name>.keys`, and `tests/conformance/keyboard.s` pins the register rules.
-- **Scheduler**: WAITING/ZOMBIE are in use (block/wake/exit/reap), the frozen PCB is unchanged
-  (wait kind + sleep deadline live in two parallel heap arrays), and the S6a switch log is gone.
-- **Shell** (`OS/apps/shell.vl`, pid 1, slot 0): `v-os> ` prompt, `help ps clear time echo mem ls
-  run <app> <app> exit`; `ps` shows `pid state slot exit name`, `mem` proves an alloc/free
-  round-trip, `run` joins a live instance on `-EBUSY`, `exit` → `goodbye` + `HALT(0)`.
-- **Apps**: `libv.vl` (syscall wrappers/formatting/strings/panic), `shell` (slot 0), `demo`
-  (slot 5, pre-spawned at boot, fd-2 banner + `sleep`/`yield` lines, `exit(0)`), `crash` (slot 6,
-  `EBREAK` → real `PANIC: trap`, runner exit 1). `ticker` and the S6a `lib.vl` are removed.
-- Gate 10/10 on the final tree (boot `steps=75811242 exit=0`; panic `steps=23870477 exit=1`);
-  workspace 506 passed + 1 ignored; clippy clean; corpus 11/11; both runs byte-identical over three
-  repetitions; `s6b-boot.png` sha256 `dbb0902f…e995efa`, `s6b-panic.png` sha256 `b90c87fa…4da3a0`,
-  @vision PASS on both.
-- **Next:** S7a — disk/FS/VBFS + the GPU driver. Fresh session, paste the kickoff from
-  `docs/sessions/S7a-disk-fs-gpu-driver.md`.
+- **S7a complete: disk, VBFS, GPU driver.** V-OS boots from `build/disk.img`: the kernel mounts
+  VBFS (`fs_init` panics on a missing/foreign disk), the shell (`/shell`, pid 1) loads from the
+  disk, `ls`/`cat`/`hexdump` read real files, and apps spawn from the filesystem with full header
+  validation. The embedded app table, `demo` and `crash` are gone.
+- **Disk**: `vdev::Disk` (PIO at `0x0070_3000`, 512-byte DATA window, no IRQ, error bit on a bad
+  LBA) backed by `vrun run --disk FILE`; `vrun disk pack <dir> -o <img>` builds the OS §6 VBFS
+  image (superblock, 64-entry table, sector-aligned data, sorted names, validation).
+- **FS**: one 16-entry descriptor table (fds 3–18, owner-checked, closed on exit), `/name` lookup,
+  byte-range `read` with EOF, `readdir` enumeration; read-only and flat by contract.
+- **GPU driver**: a 128-entry heap ring with a monotonic HEAD; `gpu_submit` (records + optional
+  PRESENT) and `gpu_upload_shader` (PROG_SEL/LEN/ADDR/DATA). `apps/libv.vl` has GPU record
+  builders; apps never touch MMIO.
+- **`gputest`** (slot 5): homes the console, uploads a 3-instruction spark program, submits a
+  deterministic FILL/LINE/TRI/SHADE scene with PRESENT, exits 0. Gate frame sha256 `bbd668b2…`,
+  boot console sha256 `4dc61d9f…`, @vision PASS on both.
+- Gate 9/9 on the final tree (boot `steps=119944975 exit=0`; missing-disk `steps=20960149 exit=1`
+  with `PANIC: disk: missing or empty`); workspace 525 passed + 1 ignored; vdev+vgpu 86; clippy
+  clean; corpus 11/11; 3/3 byte-identical determinism. Panel: round 1 fixed a smoke-test build race
+  and two evidence gaps; rounds 2–3 APPROVED across all four lanes.
+- **Next:** S7b — the four demo apps (`paint`, `snake`, `plasma`, `vtext`) from the disk. Fresh
+  session, paste the kickoff from `docs/sessions/S7b-apps.md`.
 
 ## Recent decisions
 
@@ -52,28 +49,37 @@
   keyboard IRQ / child exit / timer deadline (wrap-safe compare).
 - (S6b) `exit` frees the slot (zombies do not occupy it) and leaves the PCB ZOMBIE for `wait`;
   `wait` requires `parent == caller`, else `-ECHILD`.
-- (S6b) `OS/build.sh` embeds each app's complete `.vbin`; `spawn_path` re-validates magic/version/
-  load/entry/size like the future FS loader, and reads the header with byte loads (embedded blobs
-  are string literals, not word-aligned).
-- (S6b) Boot spawns shell (pid 1) + demo (pid 2), the demo parented to the shell: `run demo` joins a
-  live instance and reaps a stale zombie before spawning (the smoke's second demo reuses pid 2).
-- (S6b) `ticker` and the direct-UART `lib.vl` are removed; `apps/libv.vl` is the only app runtime.
-- (S6b) Console blits use address accumulators (two-word scroll), which took the smoke from ~190 M
-  to ~76 M steps; the shell `help` is three compact lines for the same budget reason.
-- (S6b) Unknown syscall numbers return `-EINVAL` (a legal app action must not panic the kernel).
-- (S6b) `ps` writes ABI §3's 32-byte record (pid@0, state@4, name@8, slot@24, exit@28) and the shell
-  self-checks it with a sentinel fill (`ps: layout ok`), mutation-verified against the old 16/20 bug.
+- (S6b) `ps` writes ABI §3's 32-byte record and the shell self-checks it with a sentinel fill.
+- (S7a) `vdev::Disk` is a synchronous PIO model; a partial image is zero-padded, an empty image is
+  0 sectors (the missing-disk panic), a bad LBA sets the error bit and leaves DATA unchanged.
+- (S7a) `vrun disk pack` writes exactly OS §6 (superblock sector 0, 64×32 B table at 1–4, data from
+  5, sorted names, sector-aligned, zero-padded); `--disk FILE` is a host-file load; no `--disk`
+  means an empty disk.
+- (S7a) `fs_init` validates the superblock and every table entry before the shell exists and panics
+  with `PANIC: disk: missing or empty` / `PANIC: fs: bad …`.
+- (S7a) One 16-entry kernel descriptor table (fds 3–18) with owner pids; `exit` closes the caller's
+  fds; `readdir` returns the full name length, copying up to the caller's buffer length.
+- (S7a) Spawn validates everything before copying, creates the PCB before the payload copy so a
+  full table is `-ENOSPC` with no slot write, and copies the payload last.
+- (S7a) GPU: 128-entry heap ring, monotonic HEAD (`HEAD & 127`), CMD_HEAD then SUBMIT; spark upload
+  through PROG_SEL/LEN/ADDR/DATA; apps stay behind syscalls.
+- (S7a) `gputest` homes the console (syscall 17) before drawing so the shell's trailing lines do
+  not scroll the scene; its red band is a hand-encoded MOVI/PACK/HALT spark program.
+- (S7a) `OS/build.sh` packs `build/fs/{shell,gputest,README}` into `build/disk.img`; the embedded
+  image generator and the demo/crash apps are removed (OS §3 S7a).
+- (S7a) The committed smoke is the S7a stage script; a second smoke test boots four bad disks to pin
+  the spawn/FS panic paths, and both tests hold the build mutex for their whole body.
 
 ## In progress
 
-- Nothing. S6b is closed; S7a has not started.
+- Nothing. S7a is closed; S7b has not started.
 
 ## Next up (in order)
 
-1. S7a disk/FS/GPU driver (`docs/sessions/S7a-disk-fs-gpu-driver.md`) → S7b apps (paint, plasma,
-   snake, vtext).
-2. S8 wasm exhibit → S9 buffer/hardening (register allocator, raster fast path, console scroll
-   cost, word-wise `__memcpy`).
+1. S7b apps (`docs/sessions/S7b-apps.md`): `paint`, `snake`, `plasma` (build-time spark compile →
+   upload), `vtext`; seven-file disk; four inspected PNGs.
+2. S8 wasm exhibit → S9 buffer/hardening (console scroll cost, register allocator, `__memcpy`
+   word path, `wait` pid generation, FS hardening).
 
 ## Blockers
 
@@ -88,3 +94,4 @@
 - `vcpu` is host-I/O-free and deterministic; `vasm`/`vdev`/`vgpu` are too; `vlang`'s library has no
   I/O and file handling lives in its bin and `vrun`; the kernel is V-lang + two asm shims.
 - Visual sessions require an inspected screenshot + vision verdict + sha256 in the handoff.
+- Kernel runs need `--disk build/disk.img` (no disk = the deliberate panic path).

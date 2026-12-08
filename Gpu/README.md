@@ -60,6 +60,24 @@ pub mod lut {
 still decides where VRAM lives — the GPU writes pixels only through
 `mem.write32(FB_BASE + (y*640 + x)*4, color)`.
 
+## Kernel driver and the upload flow (S7a)
+
+Apps never touch this window; `OS/kernel/gpu.vl` is the only writer (OS §7's driver boundary):
+
+- `gpu_init` allocates a 128-entry ring in kernel heap, writes `RING_BASE`/`RING_SIZE`, and resets
+  `CMD_HEAD`. The driver's HEAD is a monotonic counter (`index = HEAD & 127`), so wrap-around is
+  correct and the published span never exceeds the ring.
+- `gpu_submit` (syscall 13) copies the caller's 8-word records (byte-safe loads, so an unaligned
+  app buffer is legal) and appends `{op = 6 (PRESENT), 0…}` when `flags` bit0 is set, then writes
+  `CMD_HEAD` and `SUBMIT`. The runner drains synchronously right after the storing instruction
+  retires, so the frame is complete when the syscall returns; `CMD_TAIL == CMD_HEAD` between
+  submits.
+- `gpu_upload_shader` (syscall 19) is the frozen upload path: select `PROG_SEL`, write `LEN`, then
+  `ADDR`/`DATA` per byte (ADDR never auto-increments). `gputest` uploads three hand-encoded
+  instructions (`MOVI r28, 64` → 1.0 red, `PACK r31`, `HALT`) and submits a `SHADE` of a 96×96
+  rect, which proves program memory reaches the VM end to end; S7b's `plasma` will compile its
+  shader with `vrun lang build --target=spark` and shade the full screen.
+
 ## Pinned choices
 
 These are the implementation decisions the contract leaves open. Tests pin each one.

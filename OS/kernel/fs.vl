@@ -1,0 +1,338 @@
+// OS/kernel/fs.vl — VBFS v1, the read-only filesystem on the disk (OS.md §6).
+//
+// Layout (512-byte sectors): sector 0 superblock ("VBFS" | version 1 | file_count | reserved),
+// sectors 1..4 the 64-entry table (32-byte entries), sector 5.. file data. An entry is
+// `name[16]` (NUL-padded, ≤15 chars) | `flags` | `base_lba` | `byte_len` | `reserved` at offsets
+// 0, 16, 20, 24, 28. Names carry no leading slash on disk; the kernel presents `/name` (flat
+// namespace, no directories, no writes, case-sensitive).
+//
+// `fs_init` copies the table into kernel memory and panics on a missing/corrupt disk (OS §11).
+// Descriptors live in one kernel-wide table; an entry records its owner pid so a process can only
+// read/close its own fds, and `sys_exit` releases the exiting process's descriptors.
+import "bytes.vl";
+import "console.vl";
+import "disk.vl";
+import "errors.vl";
+import "mem.vl";
+import "panic.vl";
+
+const FS_MAGIC: u32 = 0x53464256; // "VBFS" little-endian: bytes 56 42 46 53.
+const FS_VERSION: u32 = 1;
+const FS_MAX_FILES: u32 = 64;
+const FS_ENTRY_BYTES: u32 = 32;
+const FS_NAME_BYTES: u32 = 16;
+const FS_TABLE_LBA: u32 = 1;
+const FS_DATA_LBA: u32 = 5;
+const FS_MAX_SECTORS: u32 = 0x00100000; // 512 MiB: keeps sector_count * 512 inside u32.
+const FS_MAX_FDS: u32 = 16;
+
+const FS_NAME_OFFSET: u32 = 0;
+const FS_FLAGS_OFFSET: u32 = 16;
+const FS_BASE_OFFSET: u32 = 20;
+const FS_LEN_OFFSET: u32 = 24;
+
+// One open file, owner-checked (ABI §3: fds 3+ are files).
+struct Fd {
+    used: u32,
+    owner: u32,
+    file: u32,
+    offset: u32,
+}
+
+static mut FS_TABLE: u32 = 0;
+static mut FS_COUNT: u32 = 0;
+static mut FS_FDS: u32 = 0;
+
+fn fs_init() {
+    let sectors: u32 = disk_sector_count();
+    if sectors < FS_DATA_LBA {
+        // No disk (0 sectors) or one too small to hold the superblock + table.
+        panic("disk: missing or empty");
+    }
+    if sectors > FS_MAX_SECTORS {
+        panic("fs: disk too large");
+    }
+    if !disk_load(0) {
+        panic("fs: superblock unreadable");
+    }
+    if disk_word(0) != FS_MAGIC {
+        panic("fs: bad magic");
+    }
+    if disk_word(4) != FS_VERSION {
+        panic("fs: bad version");
+    }
+    let count: u32 = disk_word(8);
+    if count > FS_MAX_FILES {
+        panic("fs: file count");
+    }
+    FS_COUNT = count;
+
+    let table_mem: *u8 = mem_alloc(FS_MAX_FILES * FS_ENTRY_BYTES);
+    if table_mem == null {
+        panic("fs: no memory for the table");
+    }
+    FS_TABLE = table_mem as u32;
+
+    // Copy `count` entries (ceil(count*32/512) sectors) into kernel memory.
+    let need: u32 = count * FS_ENTRY_BYTES;
+    var copied: u32 = 0;
+    var sector: u32 = FS_TABLE_LBA;
+    while copied < need {
+        if !disk_load(sector) {
+            panic("fs: table unreadable");
+        }
+        var chunk: u32 = DISK_SECTOR_BYTES;
+        if chunk > need - copied {
+            chunk = need - copied;
+        }
+        var i: u32 = 0;
+        while i < chunk {
+            let dst: *u8 = (FS_TABLE + copied + i) as *u8;
+            dst[0] = disk_byte(i);
+            i += 1;
+        }
+        copied += chunk;
+        sector += 1;
+    }
+
+    // Validate every entry before the shell can see it: a terminated non-empty name, data after
+    // the fixed region, and a byte range wholly inside the image.
+    var index: u32 = 0;
+    while index < FS_COUNT {
+        let entry: u32 = FS_TABLE + index * FS_ENTRY_BYTES;
+        if ((entry + FS_NAME_OFFSET) as *u8)[0] == 0 {
+            panic("fs: empty name");
+        }
+        var name_len: u32 = 0;
+        var terminated: bool = false;
+        while name_len < FS_NAME_BYTES {
+            if ((entry + FS_NAME_OFFSET + name_len) as *u8)[0] == 0 {
+                terminated = true;
+                break;
+            }
+            name_len += 1;
+        }
+        if !terminated {
+            panic("fs: name not terminated");
+        }
+        let base: u32 = load_u32(entry + FS_BASE_OFFSET);
+        let len: u32 = load_u32(entry + FS_LEN_OFFSET);
+        if base < FS_DATA_LBA || base > sectors {
+            panic("fs: bad base lba");
+        }
+        if len > (sectors - base) * DISK_SECTOR_BYTES {
+            panic("fs: bad length");
+        }
+        index += 1;
+    }
+
+    let fd_mem: *u8 = mem_alloc(FS_MAX_FDS * sizeof(Fd));
+    if fd_mem == null {
+        panic("fs: no memory for descriptors");
+    }
+    FS_FDS = fd_mem as u32;
+    let fds: *Fd = FS_FDS as *Fd;
+    var reset: u32 = 0;
+    while reset < FS_MAX_FDS {
+        fds[reset].used = 0;
+        fds[reset].owner = 0;
+        fds[reset].file = 0;
+        fds[reset].offset = 0;
+        reset += 1;
+    }
+
+    console_write("fs: ");
+    console_write_u32(FS_COUNT);
+    console_write(" files (vbfs v1)\n");
+}
+
+fn fs_count() -> u32 {
+    return FS_COUNT;
+}
+
+// Length of entry `index`'s name (bytes before the NUL, at most 15).
+fn fs_name_len(index: u32) -> u32 {
+    let entry: u32 = FS_TABLE + index * FS_ENTRY_BYTES;
+    var n: u32 = 0;
+    while n < FS_NAME_BYTES - 1 {
+        if ((entry + FS_NAME_OFFSET + n) as *u8)[0] == 0 {
+            break;
+        }
+        n += 1;
+    }
+    return n;
+}
+
+// Finds a file by its bare name (no leading '/'); -ENOENT when absent.
+fn fs_lookup(name: *u8) -> i32 {
+    var index: u32 = 0;
+    while index < FS_COUNT {
+        let entry: u32 = FS_TABLE + index * FS_ENTRY_BYTES;
+        var k: u32 = 0;
+        var equal: bool = true;
+        while k < FS_NAME_BYTES {
+            let stored: u8 = ((entry + FS_NAME_OFFSET + k) as *u8)[0];
+            let wanted: u8 = name[k];
+            if stored != wanted {
+                equal = false;
+                break;
+            }
+            if stored == 0 {
+                break;
+            }
+            k += 1;
+        }
+        if equal {
+            return index as i32;
+        }
+        index += 1;
+    }
+    return ERR_ENOENT;
+}
+
+fn fs_entry_len(index: u32) -> u32 {
+    return load_u32(FS_TABLE + index * FS_ENTRY_BYTES + FS_LEN_OFFSET);
+}
+
+// Copies `len` bytes at `offset` of file `index` into `dst`; false when the range/read is invalid.
+fn fs_copy(index: u32, offset: u32, dst: *u8, len: u32) -> bool {
+    if index >= FS_COUNT {
+        return false;
+    }
+    let entry: u32 = FS_TABLE + index * FS_ENTRY_BYTES;
+    let base: u32 = load_u32(entry + FS_BASE_OFFSET);
+    let size: u32 = load_u32(entry + FS_LEN_OFFSET);
+    if offset > size || len > size - offset {
+        return false;
+    }
+    var done: u32 = 0;
+    while done < len {
+        let position: u32 = offset + done;
+        let lba: u32 = base + position / DISK_SECTOR_BYTES;
+        let within: u32 = position % DISK_SECTOR_BYTES;
+        if !disk_load(lba) {
+            return false;
+        }
+        var chunk: u32 = DISK_SECTOR_BYTES - within;
+        if chunk > len - done {
+            chunk = len - done;
+        }
+        var i: u32 = 0;
+        while i < chunk {
+            dst[done + i] = disk_byte(within + i);
+            i += 1;
+        }
+        done += chunk;
+    }
+    return true;
+}
+
+// syscall 5: open(path, flags) — absolute `/name`, read-only flags 0, fd 3..18.
+fn fs_open(path: *u8, flags: u32, owner: u32) -> i32 {
+    if path == null {
+        return ERR_EINVAL;
+    }
+    if path[0] != 47 {
+        return ERR_EINVAL; // OS §3: absolute /name.
+    }
+    if flags != 0 {
+        return ERR_EINVAL; // read-only v1.
+    }
+    let file: i32 = fs_lookup((path as u32 + 1) as *u8);
+    if file < 0 {
+        return ERR_ENOENT;
+    }
+    let fds: *Fd = FS_FDS as *Fd;
+    var slot: u32 = 0;
+    while slot < FS_MAX_FDS {
+        if fds[slot].used == 0 {
+            fds[slot].used = 1;
+            fds[slot].owner = owner;
+            fds[slot].file = file as u32;
+            fds[slot].offset = 0;
+            return (slot + 3) as i32;
+        }
+        slot += 1;
+    }
+    return ERR_ENOSPC;
+}
+
+// syscall 6: read(fd, buf, len) — bytes read, 0 at EOF, negative error.
+fn fs_read(fd: i32, buf: *u8, len: u32, owner: u32) -> i32 {
+    if fd < 3 || fd >= (FS_MAX_FDS as i32 + 3) {
+        return ERR_EBADF;
+    }
+    let slot: u32 = (fd - 3) as u32;
+    let fds: *Fd = FS_FDS as *Fd;
+    if fds[slot].used == 0 || fds[slot].owner != owner {
+        return ERR_EBADF;
+    }
+    if len == 0 {
+        return 0;
+    }
+    if buf == null {
+        return ERR_EINVAL;
+    }
+    let size: u32 = fs_entry_len(fds[slot].file);
+    let offset: u32 = fds[slot].offset;
+    if offset >= size {
+        return 0; // EOF.
+    }
+    var want: u32 = size - offset;
+    if want > len {
+        want = len;
+    }
+    if !fs_copy(fds[slot].file, offset, buf, want) {
+        return ERR_EINVAL;
+    }
+    fds[slot].offset = offset + want;
+    return want as i32;
+}
+
+// syscall 7: close(fd).
+fn fs_close(fd: i32, owner: u32) -> i32 {
+    if fd < 3 || fd >= (FS_MAX_FDS as i32 + 3) {
+        return ERR_EBADF;
+    }
+    let slot: u32 = (fd - 3) as u32;
+    let fds: *Fd = FS_FDS as *Fd;
+    if fds[slot].used == 0 || fds[slot].owner != owner {
+        return ERR_EBADF;
+    }
+    fds[slot].used = 0;
+    return 0;
+}
+
+// Releases every descriptor a process held (called from `sys_exit`).
+fn fs_close_all(owner: u32) {
+    let fds: *Fd = FS_FDS as *Fd;
+    var slot: u32 = 0;
+    while slot < FS_MAX_FDS {
+        if fds[slot].used != 0 && fds[slot].owner == owner {
+            fds[slot].used = 0;
+        }
+        slot += 1;
+    }
+}
+
+// syscall 16: readdir(index, buf, len) — name length (0 = end of list), bytes copied up to `len`.
+fn fs_readdir(index: u32, buf: *u8, len: u32) -> i32 {
+    if index >= FS_COUNT {
+        return 0;
+    }
+    if buf == null || len == 0 {
+        return ERR_EINVAL;
+    }
+    let name_len: u32 = fs_name_len(index);
+    var copy: u32 = name_len;
+    if copy > len {
+        copy = len;
+    }
+    let entry: u32 = FS_TABLE + index * FS_ENTRY_BYTES;
+    var i: u32 = 0;
+    while i < copy {
+        buf[i] = ((entry + FS_NAME_OFFSET + i) as *u8)[0];
+        i += 1;
+    }
+    return name_len as i32;
+}

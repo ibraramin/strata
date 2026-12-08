@@ -12,10 +12,13 @@
 //!   [`timer::Timer::fast_forward_to_deadline`] is the runner's WFI hook.
 //! - [`keyboard::Keyboard`] — the keyboard at `0x0070_2000` (§7): a 256-byte queue, DATA pops,
 //!   IRQ line 1 is asserted while a byte is pending and cleared by IRQ_ACK or an empty read.
+//! - [`disk::Disk`] — the PIO disk at `0x0070_3000` (§8): LBA/CMD/STATUS/SECTOR_COUNT plus the
+//!   512-byte DATA window; commands complete synchronously, an out-of-range LBA sets the error
+//!   bit and leaves the window unchanged, and the device raises no IRQ in v1.
 //!
 //! The crate is host-I/O-free (`no_std` + `alloc`, no `unsafe`): the runner feeds the timer's
-//! retired-instruction count, drains the UART's transcript and preloads the keyboard queue from
-//! `--keys`. The disk model lands in S7a.
+//! retired-instruction count, drains the UART's transcript, preloads the keyboard queue from
+//! `--keys`, and hands the disk the bytes of `--disk FILE`.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -23,10 +26,12 @@
 
 extern crate alloc;
 
+pub mod disk;
 pub mod keyboard;
 pub mod timer;
 pub mod uart;
 
+pub use disk::{DISK_BASE, DISK_DATA_OFFSET, DISK_SECTOR_SIZE, DISK_SIZE, Disk};
 pub use keyboard::{KEYBOARD_BASE, KEYBOARD_CAPACITY, KEYBOARD_SIZE, Keyboard};
 pub use timer::{TIMER_BASE, TIMER_SIZE, Timer, TICK_INSTRS_DEFAULT};
 pub use uart::{UART_BASE, UART_CTRL_RESET, UART_SIZE, Uart};

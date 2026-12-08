@@ -1,0 +1,12 @@
+// OS/kernel/errors.vl — the ABI §3 negative error values, shared by the kernel modules.
+//
+// The syscall layer, the filesystem and the GPU driver all return these; V-lang has one global
+// namespace per unit, so a single definition serves every importer.
+
+const ERR_ENOENT: i32 = -1;
+const ERR_EBADF: i32 = -2;
+const ERR_ENOMEM: i32 = -3;
+const ERR_EINVAL: i32 = -4;
+const ERR_EBUSY: i32 = -5;
+const ERR_ENOSPC: i32 = -6;
+const ERR_ECHILD: i32 = -7;

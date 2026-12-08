@@ -1,4 +1,4 @@
-// OS/kernel/syscall.vl — the frozen syscall table 0–19 (ABI §3) and the embedded spawn table.
+// OS/kernel/syscall.vl — the frozen syscall table 0–19 (ABI §3) over the VBFS disk and GPU driver.
 //
 // The trap handler calls syscall_dispatch(frame) on an ECALL (cause 11). Registers arrive in the
 // 33-word frame: frame[4..8] = a0..a3, frame[30] = sn, frame[32] = mepc. A completed syscall
@@ -11,26 +11,19 @@
 //   * sleep completes eagerly (a0 = 0, mepc += 4) and stores a deadline; waking early would
 //     otherwise restart the sleep forever.
 //
-// Stage deviations, recorded here and in the handoff (OS §6/§7):
-//   * open/read/close have no filesystem yet → -ENOENT / -EBADF (VBFS lands in S7a);
-//   * readdir reports an empty list (0) for every index;
-//   * gpu_submit / gpu_upload_shader → -EINVAL until the S7a driver exists;
-//   * spawn resolves only the embedded /shell, /demo and /crash images.
+// S7a replaces the S6b staged behaviour: open/read/close/readdir are the real VBFS calls, spawn
+// loads the app image from the disk, and gpu_submit/gpu_upload_shader drive the S7a ring and spark
+// window. `exit` releases the caller's file descriptors before it zombies the PCB.
+import "bytes.vl";
 import "console.vl";
+import "errors.vl";
+import "fs.vl";
+import "gpu.vl";
 import "kbd.vl";
 import "mem.vl";
 import "panic.vl";
 import "sched.vl";
 import "timer.vl";
-import "../build/gen/embedded.vl";
-
-const ERR_ENOENT: i32 = -1;
-const ERR_EBADF: i32 = -2;
-const ERR_ENOMEM: i32 = -3;
-const ERR_EINVAL: i32 = -4;
-const ERR_EBUSY: i32 = -5;
-const ERR_ENOSPC: i32 = -6;
-const ERR_ECHILD: i32 = -7;
 
 const SLOT_BASE: u32 = 0x00100000;
 const SLOT_SIZE: u32 = 0x00010000;
@@ -40,14 +33,18 @@ const VBIN_MAGIC: u32 = 0x4E494256;
 const VBIN_VERSION: u32 = 1;
 const PS_RECORD: u32 = 32;
 
-// The spawn table: one embedded .vbin (header + payload) per name, selected by spawn_lookup.
-static mut SPAWN_IMAGE: u32 = 0;
+// Scratch buffer for the 24-byte `.vbin` header a spawn validates before it copies a payload.
+static mut SPAWN_HEADER: u32 = 0;
 
 // `__memcpy` is declared once per kernel (OS/kernel/sched.vl) and shared here.
 
 fn syscall_init() {
-    SPAWN_IMAGE = 0;
-    console_write("syscalls: 0-19 (fs/gpu staged)\n");
+    let header: *u8 = mem_alloc(24);
+    if header == null {
+        panic("syscall: no memory for the spawn header");
+    }
+    SPAWN_HEADER = header as u32;
+    console_write("syscalls: 0-19 (vbfs + gpu)\n");
 }
 
 fn streq(a: *u8, b: *u8) -> bool {
@@ -64,51 +61,24 @@ fn streq(a: *u8, b: *u8) -> bool {
     return false;
 }
 
-fn spawn_lookup(name: *u8) -> bool {
-    if streq(name, "/shell") {
-        SPAWN_IMAGE = embedded_shell() as u32;
-        return true;
-    }
-    if streq(name, "/demo") {
-        SPAWN_IMAGE = embedded_demo() as u32;
-        return true;
-    }
-    if streq(name, "/crash") {
-        SPAWN_IMAGE = embedded_crash() as u32;
-        return true;
-    }
-    return false;
-}
-
-// Embedded images are `.vbin` bytes inside a V-lang string literal, so the image base is only
-// byte-aligned: the header is read with byte loads instead of a misaligned word load. `store_u32`
-// mirrors that on the write side, so an app may hand `ps`/`meminfo` any 4-byte-aligned buffer
-// (an unaligned one is still honoured instead of trapping the kernel).
-fn store_u32(addr: u32, value: u32) {
-    let p: *u8 = addr as *u8;
-    p[0] = (value & 0xFF) as u8;
-    p[1] = ((value >> 8) & 0xFF) as u8;
-    p[2] = ((value >> 16) & 0xFF) as u8;
-    p[3] = ((value >> 24) & 0xFF) as u8;
-}
-
-fn load_u32(addr: u32) -> u32 {
-    let p: *u8 = addr as *u8;
-    let b0: u32 = p[0] as u32;
-    let b1: u32 = p[1] as u32;
-    let b2: u32 = p[2] as u32;
-    let b3: u32 = p[3] as u32;
-    return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
-}
-
-// Validates an embedded image exactly like the future FS loader (OS.md §3): magic/version,
-// load_addr == slot base, entry aligned and inside the image, payload within the app cap.
-// On success the payload is copied into its slot and a PCB is created.
+// Spawns `/name` from the VBFS disk (OS §3): the file is a complete `.vbin` (header + payload), so
+// the kernel re-validates magic/version, `load_addr == slot base`, the ABI §1 payload cap, the
+// entry inside the image, and the fixed `stack_top == base + 64 KiB`. The PCB is created before the
+// payload copy (so a full table fails with -ENOSPC without touching the slot) and the payload is
+// copied last; interrupts are off inside the trap handler, so the new process cannot run early.
 fn spawn_path_from(path: *u8, parent: u32) -> i32 {
-    if !spawn_lookup(path) {
+    if path == null || path[0] != 47 {
+        return ERR_EINVAL;
+    }
+    let name: *u8 = (path as u32 + 1) as *u8;
+    let file: i32 = fs_lookup(name);
+    if file < 0 {
         return ERR_ENOENT;
     }
-    let image: u32 = SPAWN_IMAGE;
+    if !fs_copy(file as u32, 0, SPAWN_HEADER as *u8, 24) {
+        return ERR_EINVAL;
+    }
+    let image: u32 = SPAWN_HEADER;
     if load_u32(image) != VBIN_MAGIC {
         return ERR_EINVAL;
     }
@@ -140,19 +110,20 @@ fn spawn_path_from(path: *u8, parent: u32) -> i32 {
         // the process with sp outside its own slot (kernel-heap corruption on the first push).
         return ERR_EINVAL;
     }
+    let file_len: u32 = fs_entry_len(file as u32);
+    if file_len < 24 || size > file_len - 24 {
+        return ERR_EINVAL;
+    }
     let slot: u32 = (load - SLOT_BASE) / SLOT_SIZE;
     if sched_slot_busy(slot) {
         return ERR_EBUSY;
     }
-    __memcpy(load as *u8, (image + 24) as *u8, size);
-
-    var name: *u8 = path;
-    if name[0] == 47 {
-        name = (path as u32 + 1) as *u8; // '/' is 47: PCBs carry the bare name.
-    }
     let pid: u32 = sched_spawn(name, slot, entry, stack_top, parent);
     if pid == 0 {
         return ERR_ENOSPC;
+    }
+    if !fs_copy(file as u32, 24, load as *u8, size) {
+        panic("spawn: short image read");
     }
     return pid as i32;
 }
@@ -171,6 +142,7 @@ fn sys_return(frame: *u32, value: i32) -> *u32 {
 fn syscall_dispatch(frame: *u32) -> *u32 {
     let number: u32 = frame[30];
     if number == 0 {
+        fs_close_all(sched_current());
         return sched_exit(frame[4] as i32);
     }
     if number == 1 {
@@ -186,13 +158,14 @@ fn syscall_dispatch(frame: *u32) -> *u32 {
         return sys_sleep(frame);
     }
     if number == 5 {
-        return sys_open(frame);
+        return sys_return(frame, fs_open(frame[4] as *u8, frame[5], sched_current()));
     }
     if number == 6 {
-        return sys_read(frame);
+        let value: i32 = fs_read(frame[4] as i32, frame[5] as *u8, frame[6], sched_current());
+        return sys_return(frame, value);
     }
     if number == 7 {
-        return sys_close(frame);
+        return sys_return(frame, fs_close(frame[4] as i32, sched_current()));
     }
     if number == 8 {
         return sys_spawn(frame);
@@ -210,7 +183,7 @@ fn syscall_dispatch(frame: *u32) -> *u32 {
         return sys_free(frame);
     }
     if number == 13 {
-        return sys_return(frame, ERR_EINVAL); // gpu_submit: S7a driver.
+        return sys_return(frame, gpu_submit(frame[4] as *u8, frame[5], frame[6]));
     }
     if number == 14 {
         return sys_return(frame, sched_current() as i32);
@@ -219,7 +192,7 @@ fn syscall_dispatch(frame: *u32) -> *u32 {
         return sys_ps(frame);
     }
     if number == 16 {
-        return sys_return(frame, 0); // readdir: empty list (no FS yet).
+        return sys_return(frame, fs_readdir(frame[4], frame[5] as *u8, frame[6]));
     }
     if number == 17 {
         console_clear();
@@ -229,7 +202,8 @@ fn syscall_dispatch(frame: *u32) -> *u32 {
         return sys_meminfo(frame);
     }
     if number == 19 {
-        return sys_return(frame, ERR_EINVAL); // gpu_upload_shader: S7a driver.
+        let value: i32 = gpu_upload_shader(frame[4], frame[5] as *u8, frame[6]);
+        return sys_return(frame, value);
     }
     return sys_return(frame, ERR_EINVAL);
 }
@@ -283,22 +257,7 @@ fn sys_sleep(frame: *u32) -> *u32 {
     return sched_block(frame, WAIT_SLEEP, deadline);
 }
 
-// syscall 5 — open: no filesystem yet (VBFS lands in S7a).
-fn sys_open(frame: *u32) -> *u32 {
-    return sys_return(frame, ERR_ENOENT);
-}
-
-// syscall 6 — read: no descriptor can be open, so every read is EBADF.
-fn sys_read(frame: *u32) -> *u32 {
-    return sys_return(frame, ERR_EBADF);
-}
-
-// syscall 7 — close: same stage rule.
-fn sys_close(frame: *u32) -> *u32 {
-    return sys_return(frame, ERR_EBADF);
-}
-
-// syscall 8 — spawn(path): embedded images only this session.
+// syscall 8 — spawn(path): an absolute /name loaded from VBFS.
 fn sys_spawn(frame: *u32) -> *u32 {
     if frame[4] == 0 {
         return sys_return(frame, ERR_EINVAL);
@@ -374,23 +333,12 @@ fn sys_meminfo(frame: *u32) -> *u32 {
     return sys_return(frame, 0);
 }
 
-// Boot spawns (OS.md §2 S6b): the shell is pid 1 and must succeed; the embedded demo is
-// pre-spawned so the canonical smoke's `ps` shows both `shell` and `demo` (brief task 6) —
-// `run demo` joins it when it is still alive and re-spawns it once it exited.
-fn spawn_boot_apps() {
+// Boot spawn (OS.md §2 S7a): the shell is pid 1 and loads from the VBFS disk; a boot that cannot
+// spawn it panics (OS §3/§11). The S6b embedded demo/crash table is gone — apps live on the disk.
+fn shell_spawn() {
     let shell_pid: i32 = spawn_path_from("/shell", 0);
     if shell_pid != 1 {
         panic("boot: shell spawn failed");
     }
-    // The demo is parented to the shell (pid 1), not the kernel: the shell is the only process
-    // that can `wait` for it, which is what makes `run demo`'s join path and the stale-zombie
-    // reap work. OS §2's boot stage spawns both on the shell's behalf.
-    let demo_pid: i32 = spawn_path_from("/demo", 1);
-    if demo_pid <= 0 {
-        panic("boot: demo spawn failed");
-    }
-    console_write("spawn: ");
-    console_write_u32(sched_live_count());
-    console_write(" apps\n");
-    sched_report_all();
+    console_write("spawn: shell pid 1 from /shell\n");
 }

@@ -1,0 +1,48 @@
+// OS/kernel/disk.vl — the V-OS disk driver (OS.md §2, MEMORY-MAP §8).
+//
+// The controller is a synchronous PIO sector device: write LBA, write CMD (1 = read), then read
+// the 512-byte DATA window. There is no IRQ in v1. The kernel addresses whole sectors; the FS
+// layer (`fs.vl`) turns byte ranges into sector loads.
+//
+// An out-of-range LBA sets STATUS error and leaves the window unchanged, so every helper reports
+// success instead of trusting the device. Nothing here faults: a missing disk is caught by
+// `fs_init`, which panics with a clear message (OS §11).
+import "console.vl";
+
+const DISK_LBA: u32 = 0x00703000;
+const DISK_CMD: u32 = 0x00703004;
+const DISK_STATUS: u32 = 0x00703008;
+const DISK_SECTOR_COUNT: u32 = 0x0070300C;
+const DISK_DATA: u32 = 0x00703100; // the 512-byte window at offset 0x100.
+
+const DISK_CMD_READ: u32 = 1;
+const DISK_STATUS_ERROR: u32 = 2;
+const DISK_SECTOR_BYTES: u32 = 512;
+
+// No device register needs initialising; disk_init reports the image size so a boot transcript
+// shows which disk the machine accepted.
+fn disk_init() {
+    console_write("disk: ");
+    console_write_u32(disk_sector_count());
+    console_write(" sectors\n");
+}
+
+fn disk_sector_count() -> u32 {
+    return mmio_read32(DISK_SECTOR_COUNT);
+}
+
+// Loads `lba` into the DATA window; false when the device reported an error (bad LBA).
+fn disk_load(lba: u32) -> bool {
+    mmio_write32(DISK_LBA, lba);
+    mmio_write32(DISK_CMD, DISK_CMD_READ);
+    return (mmio_read32(DISK_STATUS) & DISK_STATUS_ERROR) == 0;
+}
+
+// One word (4 bytes) or byte inside the currently loaded sector window.
+fn disk_word(offset: u32) -> u32 {
+    return mmio_read32(DISK_DATA + offset);
+}
+
+fn disk_byte(offset: u32) -> u8 {
+    return mmio_read8(DISK_DATA + offset);
+}

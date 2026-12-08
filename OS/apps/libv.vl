@@ -175,6 +175,75 @@ fn put_hex(v: u32) {
     }
 }
 
+fn put_hex_digit(nib: u32) {
+    var c: u32 = 48;
+    if nib >= 10 {
+        c = 87; // 'a' - 10
+    }
+    putc((c + (nib & 15)) as u8);
+}
+
+// Exactly two lowercase hex digits (hexdump byte column).
+fn put_hex_byte(v: u32) {
+    put_hex_digit((v >> 4) & 15);
+    put_hex_digit(v & 15);
+}
+
+// Exactly four lowercase hex digits (hexdump offsets).
+fn put_hex_4(v: u32) {
+    put_hex_digit((v >> 12) & 15);
+    put_hex_digit((v >> 8) & 15);
+    put_hex_digit((v >> 4) & 15);
+    put_hex_digit(v & 15);
+}
+
+// ---------------------------------------------------------------------------------------------
+// GPU command records (MEMORY-MAP §3.1): 8 words of 32 bytes, coordinates packed x | y << 16.
+// ---------------------------------------------------------------------------------------------
+
+fn gpu_xy(x: u32, y: u32) -> u32 {
+    return (x & 0xFFFF) | ((y & 0xFFFF) << 16);
+}
+
+fn gpu_wh(w: u32, h: u32) -> u32 {
+    return (w & 0xFFFF) | ((h & 0xFFFF) << 16);
+}
+
+fn gpu_zero(records: *u8, index: u32) {
+    let words: *u32 = records as u32 as *u32;
+    var word: u32 = 0;
+    while word < 8 {
+        words[index * 8 + word] = 0;
+        word += 1;
+    }
+}
+
+// op/a/b/c of record `index` (the trailing words are zeroed; add uniforms separately).
+fn gpu_rec(records: *u8, index: u32, op: u32, a: u32, b: u32, c: u32) {
+    gpu_zero(records, index);
+    let words: *u32 = records as u32 as *u32;
+    words[index * 8] = op;
+    words[index * 8 + 1] = a;
+    words[index * 8 + 2] = b;
+    words[index * 8 + 3] = c;
+}
+
+// op/a/b/c and d (TRI's color word, SHADE's u0).
+fn gpu_rec4(records: *u8, index: u32, op: u32, a: u32, b: u32, c: u32, d: u32) {
+    gpu_rec(records, index, op, a, b, c);
+    let words: *u32 = records as u32 as *u32;
+    words[index * 8 + 4] = d;
+}
+
+// SHADE uniforms u0..u3 (words 4..7).
+fn gpu_uniforms(records: *u8, index: u32, u0: u32, u1: u32, u2: u32, u3: u32) {
+    let words: *u32 = records as u32 as *u32;
+    words[index * 8 + 4] = u0;
+    words[index * 8 + 5] = u1;
+    words[index * 8 + 6] = u2;
+    words[index * 8 + 7] = u3;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Strings.
 // ---------------------------------------------------------------------------------------------

@@ -484,3 +484,130 @@ fn lang_build_kernel_runtime_builds_the_entry_and_trap_preludes() {
     assert_eq!(&bytes[20..24], &0x000F_0000u32.to_le_bytes(), "stack_top");
     assert!(bytes.len() > 24, "payload present");
 }
+
+/// Reads a little-endian u32 at `offset` of `bytes`.
+fn word(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+    ])
+}
+
+#[test]
+fn disk_pack_writes_a_sorted_vbfs_image() {
+    let dir = sandbox("disk-pack");
+    let root = dir.join("fs");
+    fs::create_dir_all(&root).expect("creates the input tree");
+    // 600 bytes whose first four bytes are the .vbin magic: VBFS marks it executable.
+    let mut app = vec![0u8; 600];
+    app[0..4].copy_from_slice(b"VBIN");
+    fs::write(root.join("zeta"), &app).expect("writes zeta");
+    fs::write(root.join("alpha"), b"hello readme").expect("writes alpha");
+    let image_path = dir.join("disk.img");
+    let output = vrun()
+        .args(["disk", "pack"])
+        .arg(&root)
+        .arg("-o")
+        .arg(&image_path)
+        .output()
+        .expect("runs vrun disk pack");
+    assert_success(&output, "vrun disk pack");
+    assert!(stderr(&output).contains("2 files"), "{}", stderr(&output));
+
+    let bytes = fs::read(&image_path).expect("reads the image");
+    assert_eq!(&bytes[0..4], b"VBFS", "superblock magic");
+    assert_eq!(word(&bytes, 4), 1, "VBFS version");
+    assert_eq!(word(&bytes, 8), 2, "file count");
+    assert_eq!(word(&bytes, 12), 0, "superblock reserved word");
+    assert_eq!(bytes.len() % 512, 0, "the image is sector-aligned");
+
+    // Table entry 0 = "alpha" (byte order), 16 bytes, not executable, data at LBA 5.
+    let first = 512;
+    assert_eq!(&bytes[first..first + 5], b"alpha");
+    assert_eq!(&bytes[first + 5..first + 16], &[0u8; 11], "name NUL-padded");
+    assert_eq!(word(&bytes, first + 16), 0, "alpha flags");
+    assert_eq!(word(&bytes, first + 20), 5, "alpha base_lba");
+    assert_eq!(word(&bytes, first + 24), 12, "alpha byte_len");
+    assert_eq!(word(&bytes, first + 28), 0, "entry reserved word");
+    assert_eq!(&bytes[512 * 5..512 * 5 + 12], b"hello readme");
+
+    // Entry 1 = "zeta" (600 bytes -> 2 sectors), executable, after alpha's single sector.
+    let second = 512 + 32;
+    assert_eq!(&bytes[second..second + 4], b"zeta");
+    assert_eq!(word(&bytes, second + 16), 1, "zeta executable flag");
+    assert_eq!(word(&bytes, second + 20), 6, "zeta base_lba");
+    assert_eq!(word(&bytes, second + 24), 600, "zeta byte_len");
+    assert_eq!(&bytes[512 * 6..512 * 6 + 4], b"VBIN");
+    // The last sector is zero-padded past the file's 600 bytes.
+    let tail = 512 * 6 + 600;
+    assert!(bytes[tail..].iter().all(|&byte| byte == 0), "zero pad");
+}
+
+#[test]
+fn disk_pack_rejects_long_names() {
+    let dir = sandbox("disk-long-name");
+    let root = dir.join("fs");
+    fs::create_dir_all(&root).expect("creates the input tree");
+    fs::write(root.join("0123456789abcdef"), b"x").expect("writes the long name");
+    let output = vrun()
+        .args(["disk", "pack"])
+        .arg(&root)
+        .arg("-o")
+        .arg(dir.join("disk.img"))
+        .output()
+        .expect("runs vrun disk pack");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("at most 15 bytes"), "{}", stderr(&output));
+}
+
+#[test]
+fn disk_pack_rejects_more_than_64_files() {
+    let dir = sandbox("disk-too-many");
+    let root = dir.join("fs");
+    fs::create_dir_all(&root).expect("creates the input tree");
+    for index in 0..65 {
+        fs::write(root.join(format!("f{index:02}")), b"x").expect("writes a file");
+    }
+    let output = vrun()
+        .args(["disk", "pack"])
+        .arg(&root)
+        .arg("-o")
+        .arg(dir.join("disk.img"))
+        .output()
+        .expect("runs vrun disk pack");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("at most 64"), "{}", stderr(&output));
+}
+
+#[test]
+fn disk_pack_rejects_a_subdirectory() {
+    let dir = sandbox("disk-subdir");
+    let root = dir.join("fs");
+    fs::create_dir_all(root.join("nested")).expect("creates the nested directory");
+    let output = vrun()
+        .args(["disk", "pack"])
+        .arg(&root)
+        .arg("-o")
+        .arg(dir.join("disk.img"))
+        .output()
+        .expect("runs vrun disk pack");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("not a regular file"), "{}", stderr(&output));
+}
+
+#[test]
+fn run_with_an_unreadable_disk_image_is_a_runtime_error() {
+    let dir = sandbox("disk-missing-file");
+    let image = assemble(&dir, "halt", "    li a0, 0\n    halt\n");
+    let output = vrun()
+        .arg("run")
+        .arg(&image)
+        .arg("--disk")
+        .arg(dir.join("nope.img"))
+        .output()
+        .expect("runs vrun run");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("cannot read"), "{}", stderr(&output));
+}

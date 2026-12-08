@@ -1,11 +1,12 @@
 # Drivers/ — `vdev`
 
 Deterministic models of the machine's simple devices, implementing `vcpu::Device`. The crate
-ships the UART console, the timer and the keyboard; the disk controller lands in S7a.
+ships the UART console, the timer, the keyboard and the PIO disk controller.
 
-- **Host-I/O-free:** `#![no_std]` (+ `alloc`), no `unsafe`. The runner feeds the timer and drains
-  the UART's transcript; nothing here reads files, clocks or threads.
-- **Registers are frozen** in `docs/specs/MEMORY-MAP.md` §5–7. Multi-byte registers are
+- **Host-I/O-free:** `#![no_std]` (+ `alloc`), no `unsafe`. The runner feeds the timer, drains
+  the UART's transcript, preloads the keyboard and hands the disk its image bytes; nothing here
+  reads files, clocks or threads.
+- **Registers are frozen** in `docs/specs/MEMORY-MAP.md` §5–8. Multi-byte registers are
   little-endian; wide CPU accesses are handled atomically per register.
 
 ## UART console (`0x0070_1000`) — `uart::Uart`
@@ -64,6 +65,29 @@ is written or DATA is read while empty. DATA is read-only (writes are ignored). 
 from `Keyboard::push` or `Keyboard::with_keys` — the runner's `--keys` preload at boot — so input
 is deterministic and host-independent.
 
+## Disk (`0x0070_3000`) — `disk::Disk`
+
+| Off | Name | Access | Behaviour |
+|---|---|---|---|
+| 0x00 | LBA | RW | sector number for the next command |
+| 0x04 | CMD | WO | 1 = read sector → DATA window; 2 = write DATA window → sector |
+| 0x08 | STATUS | RO | bit0 busy (always 0), bit1 error, bit2 ready (always 1) |
+| 0x0C | SECTOR_COUNT | RO | total sectors |
+| 0x100–0x2FF | DATA | RW | 512-byte transfer window |
+
+Commands complete synchronously (a command retires before the CPU's write does). An out-of-range
+`LBA` sets the error bit and leaves the DATA window unchanged; a successful command clears it.
+Reserved command values are ignored. The device raises **no IRQ** in v1 and never faults.
+`Disk::with_image(base, bytes)` zero-pads a partial image to a whole sector
+(`sector_count = ceil(len / 512)`); an empty image has 0 sectors, which the kernel's `fs_init`
+reports as a missing disk. Byte, halfword and word accesses to the window are supported (a wide
+access whose byte range would leave the window is dropped whole); the kernel reads sectors with
+word loads (`disk_word`).
+
+Writes exist for the frozen contract (`CMD 2`) but the v1 filesystem is read-only, so the kernel
+never issues them; `--disk` images are built by `vrun disk pack` and treated as immutable at run
+time.
+
 ## Tests
 
 ```sh
@@ -73,6 +97,9 @@ cargo clippy -p vdev --all-targets -- -D warnings
 
 Unit tests cover the reset CTRL value, dropped writes while disabled, byte-order of TX, wide-write
 single-byte behaviour, `MTIME` derivation, monotonic retired counts, level IRQ assertion, comparator
-half writes/re-arm, byte writes into a comparator half, fast-forward behaviour, and the keyboard
-queue rules (in-order pops, count/status, empty-read and IRQ_ACK line clearing, zero-ack no-op,
-newest-dropped overflow, preload, 8/16-bit access, clone independence).
+half writes/re-arm, byte writes into a comparator half, fast-forward behaviour, the keyboard queue
+rules (in-order pops, count/status, empty-read and IRQ_ACK line clearing, zero-ack no-op,
+newest-dropped overflow, preload, 8/16-bit access, clone independence), and the disk controller
+(sector read into the window, word/byte window access, out-of-range read/write error + unchanged
+data, window→sector writes, reserved commands, whole-word window bounds, empty and partial images,
+no IRQ, clone independence).

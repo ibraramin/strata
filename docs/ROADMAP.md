@@ -1,7 +1,7 @@
 # ROADMAP — VL Stack
 
-Status: **S2 complete (vasm + vdev + vrun, gate 8/8). Next: S3.** Contract-first: every session
-builds against `docs/specs/` v1.
+Status: **S7a complete (disk + VBFS + GPU driver, gate green). Next: S7b.** Contract-first: every
+session builds against `docs/specs/` v1.
 
 ## Shape
 

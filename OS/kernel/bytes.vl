@@ -1,0 +1,23 @@
+// OS/kernel/bytes.vl — little-endian, alignment-free memory access (shared by the kernel modules).
+//
+// V-OS writes 32-bit fields into caller buffers at ABI-frozen offsets (the 32-byte `ps` record,
+// the 16-byte VBFS superblock, an 8-word GPU command record). A caller's buffer may be only
+// byte-aligned — the S6b embedded images proved that a word load on an odd address faults with
+// cause 4 — so the kernel reads and writes such fields byte by byte.
+
+fn load_u32(addr: u32) -> u32 {
+    let p: *u8 = addr as *u8;
+    let b0: u32 = p[0] as u32;
+    let b1: u32 = p[1] as u32;
+    let b2: u32 = p[2] as u32;
+    let b3: u32 = p[3] as u32;
+    return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+}
+
+fn store_u32(addr: u32, value: u32) {
+    let p: *u8 = addr as *u8;
+    p[0] = (value & 0xFF) as u8;
+    p[1] = ((value >> 8) & 0xFF) as u8;
+    p[2] = ((value >> 16) & 0xFF) as u8;
+    p[3] = ((value >> 24) & 0xFF) as u8;
+}

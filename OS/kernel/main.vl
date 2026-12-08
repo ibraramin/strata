@@ -1,12 +1,15 @@
-// OS/kernel/main.vl — the V-OS S6b kernel entry (OS.md §2 staged init order).
+// OS/kernel/main.vl — the V-OS S7a kernel entry (OS.md §2 staged init order).
 //
 // `_start` (Language/runtime/rt0-kernel.s) calls kmain with sp = 0x000F_0000. kmain never
-// returns; if it does, the runtime HALTs with status 1. S6b's stage ends after the shell (pid 1)
-// and the embedded demo are spawned and the scheduler launches them: the shell prompt, syscalls,
-// keyboard input and the panic path are the session's visible result.
+// returns; if it does, the runtime HALTs with status 1. S7a's stage adds the GPU driver and the
+// VBFS disk: the kernel brings up the GPU ring and the disk, panics clearly when the disk is
+// missing or invalid, mounts the filesystem, and loads the pid-1 shell from `/shell` on the disk.
 //
-// Not in S6b: disk/FS/VBFS, the GPU driver, the external app set (S7a/S7b).
+// Not in S7a: the external app set (S7b), the shader pipeline used by plasma (S7b), wasm (S8).
 import "console.vl";
+import "disk.vl";
+import "fs.vl";
+import "gpu.vl";
 import "kbd.vl";
 import "mem.vl";
 import "panic.vl";
@@ -20,7 +23,7 @@ fn kmain() -> void {
     uart_init();
     fb_init();
     console_init();
-    console_write("v-os S6b: boot\n");
+    console_write("v-os S7a: boot\n");
     console_write("uart ok | fb 640x480 | console 80x30\n");
 
     trap_init();
@@ -34,9 +37,13 @@ fn kmain() -> void {
     kbd_init();
     console_write("kbd: irq 1, 256-byte queue\n");
 
+    gpu_init();
+    disk_init();
+    fs_init();
+
     syscall_init();
     sched_init();
-    spawn_boot_apps();
+    shell_spawn();
 
     console_write("launch\n");
     scheduler_run();

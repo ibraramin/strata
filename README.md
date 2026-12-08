@@ -42,10 +42,11 @@ toolchain is Rust; everything that runs *inside* the machine is built in this re
 
 ## Status
 
-**S2 complete — assembler + CLI.** `vcpu` (ISA v1 core, 168 vectors), `vasm` (assembler,
-disassembler, `.vbin`), `vdev` (UART + timer) and `vrun` (`asm`/`disasm`/`run`/`test`) are green;
-`hello.s` prints over the emulated UART and the 9-case assembly corpus is gated. Next: S3 — V-lang
-frontend (`docs/sessions/S3-lang-frontend.md`). Target: browser-ready showcase in ~4 weeks at 3
+**S7a complete — disk, VBFS, GPU driver.** `vcpu` (ISA v1), `vasm`, `vlang` (frontend + backend +
+spark), `vgpu`, `vdev` (UART/timer/keyboard/disk) and `vrun` (`asm`/`disasm`/`run`/`test` + `disk
+pack`) are green; V-OS boots from a VBFS image, the shell lists/reads/hexdumps files, apps spawn
+from disk, and `gputest` drives the GPU ring and the spark upload window end to end. Next: S7b —
+the four demo apps (`docs/sessions/S7b-apps.md`). Target: browser-ready showcase in ~4 weeks at 3
 sessions/week, with a documented cut list.
 
 ## The rules that keep this shippable

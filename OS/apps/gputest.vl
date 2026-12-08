@@ -1,0 +1,90 @@
+// OS/apps/gputest.vl — the S7a GPU driver test app (slot 5; OS.md §3, §9).
+//
+// Proves the driver end to end before the S7b app set lands:
+//   * uploads a 3-instruction spark program (slot 0) through syscall 19 and rejects an invalid
+//     slot (the driver's error path);
+//   * submits a deterministic FILL / LINE / TRI / SHADE scene — 7 records plus a PRESENT flag —
+//     through syscall 13;
+//   * exits 0 once the submit was accepted.
+//
+// The spark words are the frozen LANGUAGE §9.2 encoding, hand-assembled (S7b's plasma compiles
+// its shader with `vrun lang build --target=spark` instead):
+//   MOVI r28, 64  = 0x07800040   r28 = 64 << 10 = 1.0 in 16.16 (red channel)
+//   PACK r31      = 0x43E00000   r31 = 0xFF000000 | 0<<16 | 0<<8 | 255 = opaque red
+//   HALT          = 0x00000000
+// so the SHADE rect is a flat red square drawn by the GPU VM from uploaded program memory.
+import "libv.vl";
+
+const SCENE_RECORDS: u32 = 7;
+
+fn spark_program() -> *u8 {
+    return "\x40\x00\x80\x07\x00\x00\xe0\x43\x00\x00\x00\x00";
+}
+
+fn fail(message: *u8) {
+    puts("gputest: ");
+    puts(message);
+    putc(10);
+    sys_exit(1);
+}
+
+#[entry]
+fn main() -> void {
+    let records: *u8 = sys_alloc(SCENE_RECORDS * 32);
+    if records == null {
+        fail("out of memory");
+        return;
+    }
+
+    let uploaded: i32 = sys_gpu_upload(0, spark_program(), 12);
+    if uploaded != 0 {
+        puts("gputest: upload ");
+        put_i32(uploaded);
+        putc(10);
+        sys_exit(1);
+        return;
+    }
+    if sys_gpu_upload(4, spark_program(), 12) != ERR_EINVAL {
+        fail("slot guard failed");
+        return;
+    }
+
+    // Home the console cursor before drawing: the console has no text buffer, so a newline past
+    // row 29 shifts the whole framebuffer up 16 pixel rows (OS §7). Clearing puts the cursor at
+    // row 0, so this app's own status line and the shell's `exit 0` land on rows 0..2 instead of
+    // scrolling the scene — the gate's frame evidence shows the scene as submitted.
+    sys_console_clear();
+
+    // FILL background, sky band, ground band. The top four text rows (0..63) stay sky.
+    gpu_rec(records, 0, 1, gpu_xy(0, 0), gpu_wh(640, 480), 0xFF181018);
+    gpu_rec(records, 1, 1, gpu_xy(0, 0), gpu_wh(640, 240), 0xFFA03010);
+    gpu_rec(records, 2, 1, gpu_xy(0, 240), gpu_wh(640, 240), 0xFF104020);
+    // Flat triangle (top-left fill rule, clipped).
+    gpu_rec4(records, 3, 3, gpu_xy(320, 100), gpu_xy(80, 420), gpu_xy(560, 420), 0xFF00FFFF);
+    // Two diagonals.
+    gpu_rec(records, 4, 2, gpu_xy(0, 64), gpu_xy(639, 479), 0xFFFFFFFF);
+    gpu_rec(records, 5, 2, gpu_xy(639, 64), gpu_xy(0, 479), 0xFF0000FF);
+    // SHADE slot 0: the uploaded constant-red program over a 96x96 rect.
+    gpu_rec(records, 6, 5, 0, gpu_xy(480, 300), gpu_wh(96, 96));
+    gpu_uniforms(records, 6, 0, 0, 0, 0);
+
+    let submitted: i32 = sys_gpu_submit(records, SCENE_RECORDS, 1); // bit0 = append PRESENT.
+    if submitted != 0 {
+        puts("gputest: submit ");
+        put_i32(submitted);
+        putc(10);
+        sys_exit(1);
+        return;
+    }
+    canary();
+    puts("gputest: 7 records + present, scene ok\n");
+    sys_exit(0);
+}
+
+// A zero-record submit is invalid (ABI §3 requires at least one record): the driver must refuse
+// it instead of publishing an empty ring.
+fn canary() {
+    if sys_gpu_submit(0 as *u8, 0, 0) != ERR_EINVAL {
+        fail("empty submit guard failed");
+    }
+}

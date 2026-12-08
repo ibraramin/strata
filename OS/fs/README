@@ -1,0 +1,11 @@
+V-OS README
+
+This machine is a complete stack built from scratch:
+  32-bit RISC CPU (V-ISA) emulated instruction by instruction
+  V-lang compiler: Rust front end -> V-asm -> machine code
+  V-OS kernel: 8 processes, preemptive slices, VBFS disk, keyboard
+  vGPU: 640x480 framebuffer, 128-entry command ring, spark VM
+
+Everything runs on the emulated CPU: no host shortcut draws a pixel.
+Disk files: /shell (pid 1), /gputest (GPU test), /README (this file).
+Try: ls, cat /README, hexdump /README, run gputest, ps, mem, time, exit.

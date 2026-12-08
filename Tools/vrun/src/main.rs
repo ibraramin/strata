@@ -5,9 +5,10 @@
 //! vrun disasm <in.vbin>
 //! vrun run <in.vbin> [--headless] [--max-instr N] [--tick-instrs N]
 //!                    [--trace FILE] [--transcript FILE] [--frame-out FILE.png]
-//!                    [--keys "..."]
+//!                    [--keys "..."] [--disk FILE]
 //! vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
 //!                 [--emit=asm|ir|ast] [--target=cpu|spark]
+//! vrun disk pack <dir> -o <disk.img>
 //! vrun test
 //! ```
 //!
@@ -16,8 +17,11 @@
 //! error (unknown command/flag, missing argument, or a frozen flag this session does not implement
 //! yet). Diagnostics go to stderr; `--transcript` captures every UART TX byte, which is also
 //! echoed to stdout. `--keys` preloads the keyboard queue; see [`keys`] for the escape syntax.
+//! `--disk` backs the disk controller with a host image (VBFS for the OS); without it the machine
+//! boots with an empty 0-sector disk, which the kernel treats as a missing disk.
 
 mod corpus;
+mod diskpack;
 mod gpu_mem;
 mod keys;
 mod lang;
@@ -42,9 +46,10 @@ usage:
   vrun disasm <in.vbin>
   vrun run <in.vbin> [--headless] [--max-instr N] [--tick-instrs N]
                      [--trace FILE] [--transcript FILE] [--frame-out FILE.png]
-                     [--keys \"...\"]
+                     [--keys \"...\"] [--disk FILE]
   vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
                   [--emit=asm|ir|ast] [--target=cpu|spark]
+  vrun disk pack <dir> -o <disk.img>
   vrun test";
 
 struct CliError {
@@ -90,7 +95,7 @@ fn dispatch(arguments: &[String]) -> Result<(), CliError> {
         "run" => command_run(rest),
         "test" => command_test(rest),
         "lang" => lang::command_lang(rest),
-        "disk" => Err(CliError::usage("`disk` is not implemented yet (S7a)")),
+        "disk" => command_disk(rest),
         "-h" | "--help" | "help" => {
             println!("{USAGE}");
             Ok(())
@@ -241,6 +246,7 @@ fn command_run(arguments: &[String]) -> Result<(), CliError> {
     let mut transcript: Option<PathBuf> = None;
     let mut frame_out: Option<PathBuf> = None;
     let mut keys: Vec<u8> = Vec::new();
+    let mut disk: Option<PathBuf> = None;
     let mut index = 0;
     while index < arguments.len() {
         let argument = arguments[index].clone();
@@ -295,9 +301,8 @@ fn command_run(arguments: &[String]) -> Result<(), CliError> {
             continue;
         }
         if argument == "--disk" || argument.starts_with("--disk=") {
-            return Err(CliError::usage(
-                "`--disk` is not implemented yet (the disk model lands in S7a)",
-            ));
+            disk = Some(PathBuf::from(take_value(arguments, &mut index, "--disk")?));
+            continue;
         }
         if argument.starts_with('-') {
             return Err(CliError::usage(format!("unknown flag `{argument}` for `run`")));
@@ -313,7 +318,14 @@ fn command_run(arguments: &[String]) -> Result<(), CliError> {
         .map_err(|error| CliError::runtime(format!("cannot read `{path}`: {error}")))?;
     let image = Image::from_bytes(&bytes)
         .map_err(|error| CliError::runtime(format!("`{path}`: {error}")))?;
-    let mut machine = loader::boot(&image, tick_instrs, &keys).map_err(CliError::runtime)?;
+    let disk_bytes = match &disk {
+        Some(disk_path) => fs::read(disk_path).map_err(|error| {
+            CliError::runtime(format!("cannot read `{}`: {error}", disk_path.display()))
+        })?,
+        None => Vec::new(),
+    };
+    let mut machine =
+        loader::boot(&image, tick_instrs, &keys, &disk_bytes).map_err(CliError::runtime)?;
     let config = runner::RunConfig {
         max_steps,
         trace,
@@ -349,6 +361,52 @@ fn command_run(arguments: &[String]) -> Result<(), CliError> {
                 .unwrap_or_else(|| String::from("run failed")),
         ));
     }
+    Ok(())
+}
+
+/// `vrun disk pack <dir> -o <disk.img>` — builds a deterministic VBFS image (OS §6).
+fn command_disk(arguments: &[String]) -> Result<(), CliError> {
+    let Some(subcommand) = arguments.first() else {
+        return Err(CliError::usage("`disk` needs a subcommand (`pack`)\n"));
+    };
+    if subcommand != "pack" {
+        return Err(CliError::usage(format!(
+            "unknown `disk` subcommand `{subcommand}` (expected `pack`)\n"
+        )));
+    }
+    let mut directory: Option<String> = None;
+    let mut output: Option<String> = None;
+    let mut index = 1;
+    while index < arguments.len() {
+        let argument = arguments[index].clone();
+        if argument == "-o" || argument == "--output" || argument.starts_with("-o=") || argument.starts_with("--output=") {
+            let flag = if argument.starts_with("--output") {
+                "--output"
+            } else {
+                "-o"
+            };
+            output = Some(take_value(arguments, &mut index, flag)?);
+            continue;
+        }
+        if argument.starts_with('-') {
+            return Err(CliError::usage(format!("unknown flag `{argument}` for `disk pack`")));
+        }
+        if directory.is_some() {
+            return Err(CliError::usage("`disk pack` takes exactly one directory"));
+        }
+        directory = Some(argument);
+        index += 1;
+    }
+    let directory = directory.ok_or_else(|| CliError::usage("`disk pack` needs a directory"))?;
+    let output = output.ok_or_else(|| CliError::usage("`disk pack` needs `-o <disk.img>`"))?;
+    let report = diskpack::pack(std::path::Path::new(&directory), std::path::Path::new(&output))
+        .map_err(CliError::runtime)?;
+    eprintln!(
+        "vrun: wrote {output} ({} files, {} sectors, {} bytes)",
+        report.files,
+        report.sectors,
+        u64::from(report.sectors) * 512
+    );
     Ok(())
 }
 

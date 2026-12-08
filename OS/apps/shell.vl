@@ -1,13 +1,15 @@
 // OS/apps/shell.vl — the V-OS shell, pid 1, slot 0 (OS.md §8).
 //
 // Line-oriented: prompt `v-os> `, read a line with blocking read_key, split on spaces (max 4
-// args), dispatch. Built-ins: help, ps, clear, time, echo, mem, run <app>, ls, exit. A bare
-// command that is not a built-in is an alias for `run <cmd>` (OS.md §8). `exit` prints goodbye
-// and HALTs with status 0 (the gate's clean-exit evidence); every other effect is a syscall.
+// args), dispatch. Built-ins: help, ps, clear, time, echo, mem, ls, cat, hexdump, run <app>, exit.
+// A bare command that is not a built-in is an alias for `run <cmd>` (OS.md §8). `exit` prints
+// goodbye and HALTs with status 0 (the gate's clean-exit evidence); every other effect is a
+// syscall.
 //
-// `run` on an app that is still alive joins it instead of failing the spawn's -EBUSY: the boot
-// demo is pre-spawned (see OS/kernel/syscall.vl), so `run demo` during the canonical smoke may
-// find it running. This is shell policy, not a kernel exception — spawn still returns -EBUSY.
+// S7a: `ls` walks VBFS through readdir and sizes each file by reading it to EOF (there is no stat
+// syscall in ABI §3); `cat` and `hexdump` open an absolute `/name` and stream it. `run` spawns the
+// app from the disk and waits; it joins an already-live instance instead of failing on -EBUSY and
+// reaps a stale zombie of the app before spawning (the app is one instance per slot, OS §3).
 import "libv.vl";
 
 const MAX_LINE: u32 = 96;
@@ -15,6 +17,7 @@ const MAX_ARGS: u32 = 4;
 const PS_MAX: u32 = 8;
 const PS_RECORD: u32 = 32;
 const NAME_MAX: u32 = 15;
+const IO_CHUNK: u32 = 512;
 const STATE_FREE: u32 = 0;
 const STATE_ZOMBIE: u32 = 4;
 
@@ -101,9 +104,9 @@ fn state_name(state: u32) -> *u8 {
 // and a full screen scrolls (see OS/kernel/console.vl), so the canonical smoke stays well
 // inside its instruction budget while still listing every command (OS §8).
 fn help() {
-    puts("v-os commands: help ps clear time echo mem ls run <app> exit\n");
+    puts("v-os commands: help ps clear time echo mem ls cat hexdump run <app> exit\n");
     puts("  <app> is an alias for run <app>; run prints the app's exit status\n");
-    puts("  ls lists VBFS files (empty until S7a); ps shows pid state slot exit name\n");
+    puts("  ls lists VBFS files; cat/hexdump take an absolute /name (try /README)\n");
 }
 
 // 0xEE marks buffer bytes the kernel did not write: the record must cover all 32 bytes
@@ -229,18 +232,137 @@ fn show_mem(info: *u32) {
     }
 }
 
-fn show_ls(path: *u8) {
-    let len: i32 = sys_readdir(0, path, 32);
-    if len < 0 {
-        puts("ls: error\n");
-        return;
+// `ls` (OS §8): readdir enumerates the flat namespace; sizes come from open + read-to-EOF because
+// ABI §3 has no stat syscall. Files are listed in on-disk (byte) order.
+fn show_ls(name_buf: *u8, path: *u8, scratch: *u8) {
+    var index: u32 = 0;
+    var any: bool = false;
+    while true {
+        let name_len: i32 = sys_readdir(index, name_buf, 16);
+        if name_len < 0 {
+            puts("ls: error\n");
+            return;
+        }
+        if name_len == 0 {
+            break;
+        }
+        any = true;
+        let length: u32 = name_len as u32;
+        name_buf[length] = 0;
+        // Build the absolute path `/name` for the size probe.
+        path[0] = 47;
+        var i: u32 = 0;
+        while i < length {
+            path[i + 1] = name_buf[i];
+            i += 1;
+        }
+        path[length + 1] = 0;
+        var size: u32 = 0;
+        let fd: i32 = sys_open(path);
+        if fd >= 0 {
+            while true {
+                let got: i32 = sys_read(fd, scratch, IO_CHUNK);
+                if got <= 0 {
+                    break;
+                }
+                size += got as u32;
+            }
+            sys_close(fd);
+        }
+        puts(name_buf);
+        var pad: u32 = length;
+        while pad < 16 {
+            putc(32);
+            pad += 1;
+        }
+        put_u32(size);
+        putc(10);
+        index += 1;
     }
-    if len == 0 {
+    if !any {
         puts("(no files)\n");
+    }
+}
+
+// `cat <file>` (OS §8): stream the file to fd 1 (mirrored UART + fbcon).
+fn show_cat(path: *u8, scratch: *u8) {
+    if path[0] != 47 {
+        puts("cat: use an absolute /name\n");
         return;
     }
-    puts(path);
-    putc(10);
+    let fd: i32 = sys_open(path);
+    if fd < 0 {
+        puts("cat: error ");
+        put_i32(fd);
+        putc(10);
+        return;
+    }
+    while true {
+        let got: i32 = sys_read(fd, scratch, IO_CHUNK);
+        if got < 0 {
+            puts("cat: read error\n");
+            break;
+        }
+        if got == 0 {
+            break;
+        }
+        sys_write(FD_OUT, scratch, got as u32);
+    }
+    sys_close(fd);
+}
+
+// `hexdump <file>` (OS §8): 16 bytes per line, hex pairs then printable ASCII.
+fn show_hexdump(path: *u8, scratch: *u8) {
+    if path[0] != 47 {
+        puts("hexdump: use an absolute /name\n");
+        return;
+    }
+    let fd: i32 = sys_open(path);
+    if fd < 0 {
+        puts("hexdump: error ");
+        put_i32(fd);
+        putc(10);
+        return;
+    }
+    var offset: u32 = 0;
+    while true {
+        let got: i32 = sys_read(fd, scratch, 16);
+        if got < 0 {
+            puts("hexdump: read error\n");
+            break;
+        }
+        if got == 0 {
+            break;
+        }
+        let count: u32 = got as u32;
+        puts("0x");
+        put_hex_4(offset);
+        puts(": ");
+        var i: u32 = 0;
+        while i < 16 {
+            if i < count {
+                put_hex_byte(scratch[i] as u32);
+            } else {
+                puts("  ");
+            }
+            putc(32);
+            i += 1;
+        }
+        puts(" |");
+        i = 0;
+        while i < count {
+            let c: u32 = scratch[i] as u32;
+            if c >= 32 && c < 127 {
+                putc(c as u8);
+            } else {
+                putc(46); // '.'
+            }
+            i += 1;
+        }
+        puts("|\n");
+        offset += count;
+    }
+    sys_close(fd);
 }
 
 fn echo_args(line: *u8, count: u32) {
@@ -276,9 +398,8 @@ fn find_live(name: *u8, ps_buf: *u8) -> i32 {
     return -1;
 }
 
-// Reaps a ZOMBIE instance of `name` left by an earlier run (the boot demo is pre-spawned and
-// parented to the shell exactly so this works), keeping the process table clean. A zombie whose
-// parent is not the shell simply returns -ECHILD and is left alone.
+// Reaps a ZOMBIE instance of `name` left by an earlier run, keeping the process table clean. A
+// zombie whose parent is not the shell simply returns -ECHILD and is left alone.
 fn reap_stale(name: *u8, ps_buf: *u8) {
     let count: i32 = sys_ps(ps_buf, PS_MAX);
     if count < 0 {
@@ -337,7 +458,7 @@ fn run_app(name: *u8, path: *u8, ps_buf: *u8) {
     putc(10);
 }
 
-fn dispatch(line: *u8, len: u32, ps_buf: *u8, info: *u32, path: *u8) {
+fn dispatch(line: *u8, len: u32, ps_buf: *u8, info: *u32, path: *u8, name_buf: *u8, scratch: *u8) {
     if len == 0 {
         return;
     }
@@ -366,7 +487,23 @@ fn dispatch(line: *u8, len: u32, ps_buf: *u8, info: *u32, path: *u8) {
         return;
     }
     if streq(cmd, "ls") {
-        show_ls(path);
+        show_ls(name_buf, path, scratch);
+        return;
+    }
+    if streq(cmd, "cat") {
+        if count < 2 {
+            puts("cat: file?\n");
+            return;
+        }
+        show_cat(nth_arg(line, 1), scratch);
+        return;
+    }
+    if streq(cmd, "hexdump") {
+        if count < 2 {
+            puts("hexdump: file?\n");
+            return;
+        }
+        show_hexdump(nth_arg(line, 1), scratch);
         return;
     }
     if streq(cmd, "echo") {
@@ -395,7 +532,10 @@ fn main() -> void {
     let ps_buf: *u8 = sys_alloc(PS_MAX * PS_RECORD);
     let info: *u32 = sys_alloc(8) as u32 as *u32;
     let path: *u8 = sys_alloc(32);
-    if line == null || ps_buf == null || info == null || path == null {
+    let name_buf: *u8 = sys_alloc(16);
+    let scratch: *u8 = sys_alloc(IO_CHUNK);
+    if line == null || ps_buf == null || info == null || path == null || name_buf == null ||
+        scratch == null {
         panic("shell: out of memory");
     }
     puts("v-os shell pid ");
@@ -404,6 +544,6 @@ fn main() -> void {
     while true {
         puts("v-os> ");
         let len: u32 = read_line(line, MAX_LINE);
-        dispatch(line, len, ps_buf, info, path);
+        dispatch(line, len, ps_buf, info, path, name_buf, scratch);
     }
 }

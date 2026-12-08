@@ -1,25 +1,26 @@
-# OS/kernel — V-OS S6b kernel
+# OS/kernel — V-OS S7a kernel
 
 The kernel is V-lang; the only assembly is `Language/runtime/rt0-kernel.s` (entry) and
 `OS/boot/trap.s` (trap entry/exit + machine-register helpers), both composed automatically by
 `vrun lang build --rt0=kernel` (ABI §4, OS.md §1–§2). Build with `bash OS/build.sh`; run with
-`vrun run build/kernel.vbin --keys "…"`.
+`vrun run build/kernel.vbin --disk build/disk.img --keys "…"`.
 
-## Boot (OS.md §2 S6b row)
+## Boot (OS.md §2 S7a row)
 
 `_start` → `#[entry] fn kmain()` (`main.vl`), never returns:
 
 ```
-uart_init → fb_init → console_init → trap_init → mem_init → timer_init
-          → kbd_init → syscall_init → sched_init → spawn_boot_apps → scheduler_run
+uart_init → fb_init → console_init → trap_init → mem_init → timer_init → kbd_init
+          → gpu_init → disk_init → fs_init → syscall_init → sched_init → shell_spawn
+          → scheduler_run
 ```
 
-`spawn_boot_apps` (owned by `syscall.vl`, which owns the spawn table) spawns `/shell` as pid 1 —
-a failure panics, because the machine is useless without it — then `/demo` (pid 2), both parented
-on the shell's behalf (`spawn_path_from`, parent 0 for the shell itself, parent 1 for the demo) so
-the shell is the only process that can `wait` for the demo. The demo runs at boot exactly as
-S6a's did, now through syscalls; `run demo` joins a live instance, and it reaps a stale ZOMBIE
-instance before spawning a fresh one.
+`gpu_init` allocates the 128-entry ring; `disk_init` reports the image size; `fs_init` mounts
+VBFS and **panics** on a missing/empty disk (`PANIC: disk: missing or empty`) or a bad superblock
+(`PANIC: fs: bad magic` / `bad version` / `bad entry`) — OS §11. `shell_spawn` (owned by
+`syscall.vl`) loads `/shell` from the disk as pid 1; a failure panics, because the machine is
+useless without it. There is no embedded app table any more: every app is a file in the disk
+image, and `spawn` re-validates its header at run time (OS §3).
 
 ## Modules
 
@@ -33,8 +34,50 @@ instance before spawning a fresh one.
 | `timer.vl` | MTIME/MTIMECMP/CTRL; 10-tick slice arming and ack; `timer_now` for `time`/`sleep` |
 | `trap.vl` | `trap_init` (mtvec + `mscratch = 0x0010_0000`) and the cause dispatch `trap_handler` |
 | `kbd.vl` | keyboard driver: `kbd_init` installs the final `mie` mask (timer bit 0 + keyboard bit 1), `kbd_ack` writes IRQ_ACK, `kbd_pop` reads COUNT before DATA |
-| `syscall.vl` | syscall 0–19 dispatch, `-EINVAL` for unknown numbers, `ps`'s ABI §3 32-byte records (pid@0, state@4, name@8, slot@24, exit@28), the embedded spawn table + header validation, boot spawns |
+| `disk.vl` | PIO disk driver (MEMORY-MAP §8): LBA + CMD + STATUS + SECTOR_COUNT, `disk_load(lba)`, `disk_word`/`disk_byte` inside the loaded sector |
+| `fs.vl` | VBFS v1 (OS §6): `fs_init` (superblock + table copy + entry validation), `fs_lookup`, `fs_entry_len`, `fs_copy`, `fs_open`/`fs_read`/`fs_close`/`fs_close_all`, `fs_readdir` |
+| `gpu.vl` | GPU driver (OS §7): 128-entry heap ring, `gpu_submit` (records + optional PRESENT, CMD_HEAD/SUBMIT), `gpu_upload_shader` (PROG_SEL/LEN/ADDR/DATA) |
+| `syscall.vl` | syscall 0–19 dispatch, `-EINVAL` for unknown numbers, `ps`'s ABI §3 32-byte records, spawn-from-disk validation, the boot shell spawn |
 | `sched.vl` | heap-resident PCBs, wait kinds/deadlines, round-robin switch, `sched_block`/`sched_exit`/`sched_reap`, first entry, idle |
+| `bytes.vl` | `load_u32`/`store_u32`: byte-wise little-endian access, safe on unaligned caller buffers |
+| `errors.vl` | the ABI §3 error values shared by syscall/fs/gpu |
+
+## Disk and filesystem (`disk.vl`, `fs.vl`)
+
+- **Device contract** (MEMORY-MAP §8): synchronous PIO, 512-byte sectors; `CMD` 1 loads the
+  addressed sector into the DATA window; an out-of-range LBA sets STATUS error and leaves the
+  window unchanged; no IRQ. The runner always maps the device; `--disk FILE` supplies the bytes and
+  no flag means 0 sectors (the missing-disk panic).
+- **Mount**: the superblock must be `"VBFS" | version 1 | count ≤ 64`; the table is copied into
+  kernel memory with `mem_alloc(64 * 32)`; every entry is checked (non-empty NUL-terminated name,
+  `base_lba ≥ 5`, `byte_len` inside `(sectors - base) * 512`). A failure panics before the shell
+  exists, so a corrupt disk can never run.
+- **I/O**: `open` takes an absolute `/name` and read-only flags 0, returns fd 3..18 from a
+  16-entry kernel descriptor table (owner pid recorded). `read` copies a byte range through the
+  DATA window (one sector load per 512-byte span) and advances the descriptor; `0` is EOF.
+  `close` frees it; `exit` frees the caller's fds first, so a killed app leaks nothing. `readdir`
+  returns the index-th name (length; bytes copied up to the caller's buffer length).
+- **Spawn** (`syscall.vl`): looks the file up, reads the 24-byte header into a heap scratch,
+  validates magic/version, `load_addr == slot base`, the 48 KiB − 24 payload cap, `entry` aligned
+  and inside the image, `stack_top == base + 64 KiB`, and that the file really holds
+  `24 + size` bytes; checks the slot, creates the PCB (**before** copying, so a full table is
+  `-ENOSPC` with no slot written), then copies the payload straight into the slot. Interrupts are
+  disabled inside the trap handler, so the new process cannot run half-copied.
+
+## GPU driver (`gpu.vl`)
+
+- `gpu_init` allocates `128 × 32 B` from the kernel heap, writes RING_BASE/RING_SIZE and resets
+  CMD_HEAD. `HEAD` is a monotonic counter; the ring index is `HEAD & 127`, so wrap-around stays
+  correct and `HEAD − TAIL ≤ 128` is structural (a submit larger than the ring is `-EINVAL`).
+- `gpu_submit(records, count, flags)` copies each 8-word record with byte-safe loads (an app buffer
+  need not be word-aligned), appends `{op = 6 (PRESENT), 0…}` when `flags` bit0 is set, writes
+  CMD_HEAD and SUBMIT. The runner drains the ring right after the storing instruction retires
+  (MEMORY-MAP §3), so the frame is complete when the syscall returns; the device's CMD_TAIL equals
+  HEAD between submits.
+- `gpu_upload_shader(slot, program, len)` selects the spark slot, writes LEN, then ADDR/DATA per
+  byte (the frozen window; ADDR never auto-increments). Lengths >4096 or slots >3 are `-EINVAL`.
+  `gputest` uploads a 3-instruction constant-colour program and shades a rect with it — the
+  end-to-end proof that program memory reaches the VM; S7b's plasma compiles real shaders.
 
 ## Trap path (`OS/boot/trap.s` + `trap.vl`)
 
@@ -54,8 +97,7 @@ instance before spawning a fresh one.
 
 - The handler always returns a **process** frame (the interrupted process's own frame is copied
   into its PCB first); returning null enters the assembly idle loop (`wfi` on the kernel stack,
-  interrupts enabled). The idle loop is now reachable: it is entered whenever every process is
-  WAITING/ZOMBIE.
+  interrupts enabled). The idle loop is reachable whenever every process is WAITING/ZOMBIE.
 - `ECALL`'s `mepc` is the `ecall` itself (ISA §6). Blocking syscalls (`read_key`, `wait`) keep
   `mepc` on it so the process re-executes the syscall when it wakes; `sleep` completes eagerly
   (`a0 = 0`, `mepc += 4`) and stores a deadline, because re-executing it would restart the sleep.
@@ -76,13 +118,10 @@ instance before spawning a fresh one.
 - States: FREE 0, READY 1, RUNNING 2, WAITING 3, ZOMBIE 4. `exit` frees the slot (a zombie no
   longer occupies it) but the PCB stays ZOMBIE until `wait` reaps it; `wait` requires
   `parent == caller` and returns `-ECHILD` otherwise. The shell reaps a stale ZOMBIE of an app
-  before `run` spawns it, so the canonical smoke's second demo reuses pid 2 instead of leaving an
-  orphan row.
+  before `run` spawns it.
 - Round-robin: a switch saves the running PCB, marks it READY, and picks the next READY pid after
   `CURRENT` (wrapping 1..=8); with nothing READY, `CURRENT = 0` and the stub idles. `yield` is the
-  same switch with the caller's frame already completed. The S6a first-10-switches log was removed
-  in S6b: the shell transcript is the visible evidence now, and the log cost ~180 k instructions
-  per line inside the IRQ.
+  same switch with the caller's frame already completed.
 
 ## Heap
 
@@ -94,13 +133,10 @@ instance before spawning a fresh one.
 - `mem_init` runs a deterministic self-test (three fragments freed to force both coalescing
   directions, then the largest possible payload must be allocatable again) and prints
   `heap: 393216 bytes` / `heap ok: first-fit, split, coalesce`.
-- The shell allocates its line/ps/meminfo/path buffers through syscall 11 and never frees them
-  (it lives until the machine halts); the `mem` command additionally proves one alloc/free
-  round-trip returns the accounting to the same numbers.
-- `ps` self-checks its ABI §3 record: the shell fills its buffer with `0xEE` first, so an
-  unwritten byte or a field at the wrong offset is detected (`ps: layout ok` / `ps: layout BAD`).
-  Mutation-verified: moving `slot` back to offset 16 makes the shell print `ps: layout BAD` and
-  show `4008636142` (`0xEEEEEEEE`) as the slot.
+- S7a adds two permanent allocations: the FS table (2 KiB) and the GPU ring (4 KiB). The shell
+  allocates its line/ps/meminfo/path/name/IO buffers through syscall 11 and never frees them (it
+  lives until the machine halts); `mem` still proves one alloc/free round-trip restores the
+  accounting.
 
 ## Console
 
@@ -109,11 +145,10 @@ instance before spawning a fresh one.
   rows and clears the bottom band, and redrawing a cell means painting its 128 pixels from the
   font table.
 - Both blits use address accumulators and the scroll copies two words per iteration: a scroll is
-  a 1.19 MB blit (~4–5 M instructions) and a full fill ~6 M, which is why the canonical smoke
-  (~87 M steps, 5–6 scrolls) fits a 200 M budget and the panic run (~24 M) fits 50 M. A GPU fill
-  (S7a) or a bulk-copy device is still the real fix for the S9 hardening list.
-- fd 1 writes go to UART + fbcon; fd 2 writes are fbcon only (the demo prints one fd-2 line that
-  appears in the screenshot but not in `--transcript`). Kernel logging uses fd 1. Byte 8
+  a 1.19 MB blit (~4–6 M instructions) and a full fill ~6 M. The S7a gate run is ~120 M of its
+  400 M budget; `hexdump /README` alone is ~310 M because it scrolls ~20 times — the parked S9
+  fast path.
+- fd 1 writes go to UART + fbcon; fd 2 writes are fbcon only. Kernel logging uses fd 1. Byte 8
   (backspace) is handled by the console itself — step left and repaint the cell blank — so the
   shell's `\b space \b` sequence erases a glyph instead of drawing `?`.
 - Cursor erase repaints the cell's last pixel row with the background, which also hides the bottom
@@ -123,41 +158,20 @@ instance before spawning a fresh one.
 
 `panic(msg)` / `panic_trap(cause, mtval, pc)` disable interrupts, fill the whole framebuffer dark
 red (wiping the console), print `PANIC: …` on both consoles, then `HALT(1)` — the runner reports
-exit code 1 (ABI §5). The S6b `crash` app reaches it through a real `EBREAK` (cause 3), so the
-screenshot shows only the panic diagnosis: everything before the fill is deliberately gone.
+exit code 1 (ABI §5). S7a exercises it through a missing disk (`PANIC: disk: missing or empty`) and
+a foreign image (`PANIC: fs: bad magic`); the S6b `crash` app is gone (apps are disk files now,
+and a real app fault still reaches `panic_trap`).
 
-## Embedded apps (S6b)
+## Known S7a limits
 
-`OS/build.sh` builds `OS/apps/{shell,demo,crash}.vl` at their fixed slot bases and generates
-`OS/build/gen/embedded.vl` (gitignored): each app's **complete `.vbin`** (24-byte header +
-payload) as one V-lang string literal plus entry/size consts. `spawn_path` validates that header
-at run time exactly like the future FS loader (OS.md §3) — magic/version, `load_addr` equals a
-slot base, entry 4-byte aligned and inside the image, payload within 48 KiB − 24 — then copies
-the payload into the slot and creates the PCB. The header must also agree with OS §3's fixed
-`stack_top = base + 64 KiB`; a disagreement is `-EINVAL` (a bad `sp` would corrupt the kernel on
-the first push). Embedded images live inside a string literal, so the header is read with byte
-loads (`load_u32`) and app buffers are written with `store_u32` — a misaligned caller buffer is
-honoured instead of trapping the kernel.
-
-| App | Slot | Base | Behaviour |
-|---|---|---|---|
-| `shell` | 0 | `0x0010_0000` | pid 1, prompt loop, built-ins (`OS/README.md`) |
-| `demo` | 5 | `0x0015_0000` | fd-2 banner, `demo <pid> <n> t=<ticks>` ×3 with `yield` + `sleep(1)` between lines, `exit(0)` |
-| `crash` | 6 | `0x0016_0000` | prints a line, then `EBREAK` → the kernel panic |
-
-Slot 7 is free (the S6a ticker was removed). `ticker.vl` and the S6a `lib.vl` (direct UART MMIO)
-are deleted; `apps/libv.vl` is the app runtime now.
-
-## Known S6b limits
-
-- The console is pixel-painted: every scroll costs ~4–5 M instructions. Output-heavy apps (S7b)
-  will want the GPU fill/blit path or a text-grid fast path (S9).
+- The console is pixel-painted: every scroll costs ~4–6 M instructions; output-heavy apps (S7b) want
+  the GPU fill/blit path or a text-grid fast path (S9).
+- The filesystem is read-only and flat: no writes, no directories, no stat.
+- `readdir` returns the full name length even when the caller's buffer is shorter.
 - `read_key` blocking is only exercised by a run whose queue empties *and* refills; a single
   scripted preload drains once. The no-keys case idles (WAITING shell + idle WFI + armed timer)
   until the budget ends the run with exit 1.
-- The boot demo is parented to the shell, so its ZOMBIE is reaped by `run demo` (join or the
-  pre-spawn reap) rather than by the kernel. If the shell never runs it, the zombie keeps one of the
-  eight PCB entries (not heap) until then; S7a's FS loader makes boot spawns transient.
+- `wait` authorises by parent pid only (no generation counter); no S7a app spawns children.
 - No preemption while the kernel itself runs (interrupts stay disabled inside the handler); kernel
   code is expected to be bounded/panicking, not long-running.
 - No nested-trap guard (see the trap path); a fault inside the handler cannot resume a process.

@@ -123,7 +123,7 @@ fn run_case(case: &Case) -> Result<(u64, u64), String> {
         detail
     })?;
     let keys = case_keys(case)?;
-    let mut machine = loader::boot(&image, vdev::TICK_INSTRS_DEFAULT, &keys)
+    let mut machine = loader::boot(&image, vdev::TICK_INSTRS_DEFAULT, &keys, &[])
         .map_err(|error| format!("cannot boot: {error}"))?;
     let outcome = runner::run(&mut machine, &RunConfig::default())
         .map_err(|error| format!("run failed: {error}"))?;

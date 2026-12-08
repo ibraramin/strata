@@ -9,8 +9,10 @@ vrun asm <src.s> -o <out.vbin> [--base ADDR]
 vrun disasm <in.vbin>
 vrun run <in.vbin> [--headless] [--max-instr N] [--tick-instrs N]
                    [--trace FILE] [--transcript FILE] [--frame-out FILE.png]
+                   [--keys "..."] [--disk FILE]
 vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
                 [--emit=asm|ir|ast] [--target=cpu|spark]
+vrun disk pack <dir> -o <disk.img>
 vrun test
 ```
 
@@ -21,13 +23,23 @@ vrun test
   diagnostics are printed as `file:line:col: message`.
 - **`disasm`** — decodes a `.vbin` and prints `0xADDR: 0xWORD  instruction` per word, using the
   header's `load_addr`. Reserved encodings print as `.word`; trailing payload bytes as `.byte`.
-- **`run`** — validates the image, boots a machine with the timer, UART, GPU and framebuffer
-  mapped, runs until HALT/trap/deadlock/budget, writes `--transcript` (every UART TX byte) and
-  echoes those bytes to stdout. `--frame-out` writes the final VRAM as a PNG (ABI §5: at run end,
-  including HALT, budget and error ends) and prints `fnv=0x…` — a 64-bit FNV-1a of the 1,228,800
-  framebuffer bytes, the deterministic frame hash used by the golden tests. `--trace` writes one
-  line per machine step:
+- **`run`** — validates the image, boots a machine with the timer, UART, keyboard, disk, GPU and
+  framebuffer mapped, runs until HALT/trap/deadlock/budget, writes `--transcript` (every UART TX
+  byte) and echoes those bytes to stdout. `--disk FILE` backs the disk controller with the file's
+  bytes (512-byte sectors, zero-padded to a whole sector); without it the machine boots with a
+  0-sector disk, which V-OS's `fs_init` rejects with a panic (the missing-disk path). `--frame-out`
+  writes the final VRAM as a PNG (ABI §5: at run end, including HALT, budget and error ends) and
+  prints `fnv=0x…` — a 64-bit FNV-1a of the 1,228,800 framebuffer bytes, the deterministic frame
+  hash used by the golden tests. `--trace` writes one line per machine step:
   `STEP PC WORD -> NEXT TAG` (`exec`, `trap`, `irq`, `halt`, `unhandled`, `wfi`, `stopped`).
+- **`disk pack <dir> -o <disk.img>`** (S7a) — builds a VBFS image (OS §6): a 16-byte superblock
+  (`"VBFS" | version 1 | file_count | reserved`), a 64-entry table at sectors 1–4 (32-byte entries:
+  `name[16]` NUL-padded, `flags` bit0 = executable, `base_lba`, `byte_len`, `reserved`), and data
+  from sector 5 with each file starting on a sector boundary. Files are packed in **byte order of
+  their names**, so the image is a pure function of the directory's contents; the last sector is
+  zero-padded. A file whose first four bytes are the `.vbin` magic is marked executable (the kernel
+  still validates the image header at spawn time). Rejected: >64 files, names longer than 15 bytes,
+  names containing `/` or NUL, and non-regular files (`VBFS is a flat file store`).
 - **`test`** — runs the `.s` conformance corpus from `tests/conformance` (located by walking up
   from the current directory). A case is `<name>.s` + `<name>.out` (exact transcript, missing =
   empty) + `<name>.exit` (expected exit code, missing = 0) + `<name>.keys` (optional `--keys`
@@ -57,9 +69,9 @@ vrun test
 `--keys "..."` (S6b) preloads the keyboard queue at boot (MEMORY-MAP §7): the text is a byte
 string with `\n`, `\t`, `\r`, `\0`, `\\` and `\xNN` escapes; anything else is a usage error
 (exit 2). Scripted runs must carry their input here — a machine with an empty queue idles at the
-prompt until the step budget ends the run. `disk` reports a usage error until S7a; the frozen
-flags `--window` and `--disk` are accepted by the parser and **rejected** with "not implemented
-yet" rather than silently ignored.
+prompt until the step budget ends the run. `--disk` (S7a) is implemented; the frozen `--window`
+flag is still accepted by the parser and **rejected** with "not implemented yet" rather than
+silently ignored (S8 owns it).
 
 ## Exit codes (frozen, ABI §5)
 

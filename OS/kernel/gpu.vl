@@ -1,0 +1,112 @@
+// OS/kernel/gpu.vl — the V-OS GPU driver (OS.md §7, MEMORY-MAP §3–4).
+//
+// The kernel owns one 128-entry command ring in its heap. `gpu_submit` (syscall 13) copies the
+// caller's 8-word records into the ring, appends a PRESENT record when `flags` bit0 is set,
+// publishes CMD_HEAD and writes SUBMIT; the runner drains the ring synchronously right after the
+// store retires (MEMORY-MAP §3), so an app observes a completed frame on return.
+//
+// `gpu_upload_shader` (syscall 19) writes a spark program into a device slot through the frozen
+// window: PROG_SEL, LEN, then ADDR/DATA per byte. Apps never touch MMIO — the driver boundary of
+// OS §7 is structural, not advisory.
+//
+// The driver keeps HEAD as a monotonic counter (the ring index is `HEAD & 127`), so a wrapped ring
+// stays correct; the device's CMD_TAIL is read-only and equal to HEAD between submits.
+import "bytes.vl";
+import "console.vl";
+import "errors.vl";
+import "mem.vl";
+import "panic.vl";
+
+const GPU_STATUS: u32 = 0x00600000;
+const GPU_CMD_HEAD: u32 = 0x00600008;
+const GPU_CMD_TAIL: u32 = 0x0060000C;
+const GPU_RING_BASE: u32 = 0x00600010;
+const GPU_RING_SIZE: u32 = 0x00600014;
+const GPU_SUBMIT: u32 = 0x00600024;
+
+const GPU_PROG_SEL: u32 = 0x00601000;
+const GPU_SPARK_ADDR: u32 = 0x00601004;
+const GPU_SPARK_DATA: u32 = 0x00601008;
+const GPU_SPARK_LEN: u32 = 0x0060100C;
+
+const GPU_RING_ENTRIES: u32 = 128; // one power-of-two ring (MEMORY-MAP §3 max 256).
+const GPU_RECORD_BYTES: u32 = 32;
+const GPU_RECORD_WORDS: u32 = 8;
+const GPU_OP_PRESENT: u32 = 6;
+const GPU_SPARK_SLOTS: u32 = 4;
+const GPU_SPARK_MAX: u32 = 4096;
+
+static mut GPU_RING: u32 = 0;
+static mut GPU_HEAD: u32 = 0;
+
+fn gpu_init() {
+    let ring: *u8 = mem_alloc(GPU_RING_ENTRIES * GPU_RECORD_BYTES);
+    if ring == null {
+        panic("gpu: no memory for the ring");
+    }
+    GPU_RING = ring as u32;
+    GPU_HEAD = 0;
+    mmio_write32(GPU_RING_BASE, GPU_RING);
+    mmio_write32(GPU_RING_SIZE, GPU_RING_ENTRIES);
+    mmio_write32(GPU_CMD_HEAD, 0);
+    let status: u32 = mmio_read32(GPU_STATUS);
+    console_write("gpu: ring 128 entries, status ");
+    console_write_hex(status);
+    console_write("\n");
+}
+
+// syscall 13 — submit `count` records and optionally one PRESENT (ABI §3).
+fn gpu_submit(records: *u8, count: u32, flags: u32) -> i32 {
+    if records == null || count == 0 || count > GPU_RING_ENTRIES {
+        return ERR_EINVAL;
+    }
+    let present: u32 = flags & 1;
+    if count + present > GPU_RING_ENTRIES {
+        return ERR_EINVAL;
+    }
+    let ring: *u32 = GPU_RING as *u32;
+    var record: u32 = 0;
+    while record < count {
+        var word: u32 = 0;
+        while word < GPU_RECORD_WORDS {
+            let source: u32 = records as u32 + record * GPU_RECORD_BYTES + word * 4;
+            let index: u32 = (GPU_HEAD + record) & (GPU_RING_ENTRIES - 1);
+            ring[index * GPU_RECORD_WORDS + word] = load_u32(source);
+            word += 1;
+        }
+        record += 1;
+    }
+    GPU_HEAD = GPU_HEAD + count;
+    if present != 0 {
+        var word: u32 = 0;
+        while word < GPU_RECORD_WORDS {
+            let index: u32 = GPU_HEAD & (GPU_RING_ENTRIES - 1);
+            var value: u32 = 0;
+            if word == 0 {
+                value = GPU_OP_PRESENT;
+            }
+            ring[index * GPU_RECORD_WORDS + word] = value;
+            word += 1;
+        }
+        GPU_HEAD = GPU_HEAD + 1;
+    }
+    mmio_write32(GPU_CMD_HEAD, GPU_HEAD);
+    mmio_write32(GPU_SUBMIT, 1);
+    return 0;
+}
+
+// syscall 19 — upload a spark program (slot 0–3, 1..4096 bytes) into the device window.
+fn gpu_upload_shader(slot: u32, program: *u8, len: u32) -> i32 {
+    if slot >= GPU_SPARK_SLOTS || program == null || len == 0 || len > GPU_SPARK_MAX {
+        return ERR_EINVAL;
+    }
+    mmio_write32(GPU_PROG_SEL, slot);
+    mmio_write32(GPU_SPARK_LEN, len);
+    var i: u32 = 0;
+    while i < len {
+        mmio_write32(GPU_SPARK_ADDR, i);
+        mmio_write8(GPU_SPARK_DATA, program[i]);
+        i += 1;
+    }
+    return 0;
+}
