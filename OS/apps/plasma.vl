@@ -1,0 +1,85 @@
+// OS/apps/plasma.vl — the S7b spark shader demo (slot 3; OS.md §3, §9).
+//
+// The shader is not hand-encoded: `OS/build.sh` compiles OS/apps/shader.vl with
+// `vrun lang build --target=spark`, then writes the compiled words into
+// build/gen/plasma_bytes.vl, which this file imports. Build the app through OS/build.sh — a bare
+// `vrun lang build OS/apps/plasma.vl` has no generated file to import.
+//
+// Per the contract: upload the program with syscall 19, then submit a full-screen 640x480 SHADE
+// with `u0 = tick << 8` (the tick scaled into 16.16) and PRESENT once per frame. The app renders
+// three frames, sleeping between them so MTIME advances and the uniform actually changes, then
+// waits for `q` and exits 0. Spark work never advances MTIME (MEMORY-MAP §3), which is exactly
+// why the frames are paced by `sleep`.
+//
+// The console is homed first (syscall 17) for the same reason as gputest: the framebuffer has no
+// text buffer, so a newline past row 29 would scroll the whole artwork up 16 pixels (OS §7).
+import "libv.vl";
+import "../../build/gen/plasma_bytes.vl";
+
+const FRAMES: u32 = 3; // PRESENT per frame; three phases of the same shader.
+const FRAME_TICKS: u32 = 8; // 8 MTIME ticks between frames (fast-forwarded by WFI) = ~0.5 rad.
+const SPARK_SLOT: u32 = 0;
+
+fn fail(message: *u8) {
+    puts("plasma: ");
+    puts(message);
+    putc(10);
+    sys_exit(1);
+}
+
+#[entry]
+fn main() -> void {
+    let records: *u8 = sys_alloc(32); // one SHADE record (MEMORY-MAP §3.1 is 32 bytes).
+    if records == null {
+        fail("out of memory");
+        return;
+    }
+
+    let uploaded: i32 = sys_gpu_upload(SPARK_SLOT, plasma_shader(), PLASMA_SHADER_LEN);
+    if uploaded != 0 {
+        puts("plasma: upload ");
+        put_i32(uploaded);
+        putc(10);
+        sys_exit(1);
+        return;
+    }
+    // The driver's slot guard (syscall 19 rejects slot 4): the driver, not the app, owns the check.
+    if sys_gpu_upload(4, plasma_shader(), PLASMA_SHADER_LEN) != ERR_EINVAL {
+        fail("slot guard failed");
+        return;
+    }
+
+    sys_console_clear();
+    var frame: u32 = 0;
+    while frame < FRAMES {
+        gpu_rec(records, 0, 5, SPARK_SLOT, gpu_xy(0, 0), gpu_wh(640, 480));
+        gpu_uniforms(records, 0, (sys_time() as u32) << 8, 0, 0, 0);
+        let submitted: i32 = sys_gpu_submit(records, 1, 1); // bit0 appends PRESENT.
+        if submitted != 0 {
+            puts("plasma: submit ");
+            put_i32(submitted);
+            putc(10);
+            sys_exit(1);
+            return;
+        }
+        // Printed after the SHADE, so the line stays on top of the field (each new frame repaints
+        // the screen and clears it again). Three lines stay well above the scroll row.
+        puts("plasma: frame ");
+        put_u32(frame + 1);
+        puts(" shaded\n");
+        frame += 1;
+        if frame < FRAMES {
+            sys_sleep(FRAME_TICKS);
+        }
+    }
+
+    while true {
+        let key: i32 = sys_read_key();
+        if key == 113 { // 'q'
+            break;
+        }
+    }
+    puts("plasma: 3 frames, shader ok\n");
+    sys_free(records);
+    sys_exit(0);
+}

@@ -5,6 +5,36 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — S7b demo apps + spark pipeline (2026-12-09)
+
+- **paint** (`OS/apps/paint.vl`, slot 1): four deterministic GPU scenes — eight colour bars with
+  six nested rectangles, a 64-line centre fan, a four-way sunburst of 96 flat triangles, and a
+  procedural 64×64 sprite gallery — one `gpu_submit` + PRESENT per scene, keys `1`–`4`, `q` exits 0.
+- **snake** (`OS/apps/snake.vl`, slot 2): a 20×15 board of 32 px cells repainted through the GPU
+  ring, timer-paced turns (`sleep`), `w/a/s/d`, a deterministic LCG apple, wall/self hit exits with
+  status = score, `q` exits 0.
+- **plasma** (`OS/apps/shader.vl` → `build/plasma.spark` → `build/gen/plasma_bytes.vl` →
+  `OS/apps/plasma.vl`, slot 3): the fragment shader is compiled at build time with the spark target
+  (69 instructions / 276 B) and uploaded through syscall 19; three full-screen 640×480 `SHADE`
+  frames with `u0 = tick << 8` and PRESENT per frame, `q` exits 0.
+- **vtext** (`OS/apps/vtext.vl`, slot 4): reads `/README` into a heap buffer and paginates 26 text
+  rows per page on the framebuffer console (space next page, `q` exits 0).
+- **Seven-file disk**: `OS/build.sh` builds the shader + six apps and packs `/shell`, `/paint`,
+  `/snake`, `/plasma`, `/vtext`, `/gputest` and `/README` (213 sectors).
+- **Shell**: the help text names the app set; bare app names and `run <app>` cover all five apps.
+- **Smoke**: OS §10's S7b script (`help\nls\ncat /README\nrun vtext\nq\nexit\n`) with the
+  updated help line and the seven-file listing fragments.
+
+### Changed — S7b
+
+- The kernel boot banner says `v-os S7b: boot`; no kernel behaviour changed.
+- `OS/fs/README` lists the app set and wraps at 78 columns so `vtext` shows it unwrapped.
+
+### Fixed — S7b
+
+- paint's sprite scene repaints the whole frame before drawing (scenes no longer bleed into each
+  other) and lays its sprites out below the terminal header instead of under the text.
+
 ### Added — S7a disk, VBFS, GPU driver (2026-12-09)
 
 - **Disk model** (`Drivers/src/disk.rs`): the frozen PIO controller at `0x0070_3000` — LBA/CMD/

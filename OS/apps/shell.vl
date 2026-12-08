@@ -105,7 +105,7 @@ fn state_name(state: u32) -> *u8 {
 // inside its instruction budget while still listing every command (OS §8).
 fn help() {
     puts("v-os commands: help ps clear time echo mem ls cat hexdump run <app> exit\n");
-    puts("  <app> is an alias for run <app>; run prints the app's exit status\n");
+    puts("  apps: paint snake plasma vtext gputest; <app> is an alias for run <app>\n");
     puts("  ls lists VBFS files; cat/hexdump take an absolute /name (try /README)\n");
 }
 

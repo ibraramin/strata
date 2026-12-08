@@ -1,0 +1,44 @@
+// OS/apps/shader.vl — the plasma fragment shader source of truth (LANGUAGE.md §9, OS §9).
+//
+// This is a spark-target program, not a V-OS app: `vrun lang build OS/apps/shader.vl
+// --target=spark -o build/plasma.spark` compiles the one `shade` function to 16.16 fixed-point
+// spark bytecode, and `OS/build.sh` then generates `build/gen/plasma_bytes.vl` (the compiled words
+// as a v1 byte array — a `*u8` string, the only byte-array form LANGUAGE §5 allows) which
+// `OS/apps/plasma.vl` uploads through syscall 19. Nothing here runs on the CPU.
+//
+// Spark v1 is straight-line arithmetic only: no comparisons, if/else, loops, bitwise ops or
+// shifts, and an integer literal `n` means `n.0` with the MOVI range [-16, 16) in 1/64 steps.
+// Fractions are therefore written as divisions (`x / 8 / 8`); constants above 15 are composed
+// (`u0 * 8 * 2`). The uniforms come from the SHADE record: u0 = tick << 8 from plasma.vl, and the
+// `* 8 * 2` factor turns one tick (256 units of 16.16) into 4096/65536 = 1/16 rad, i.e. ~0.5 rad
+// per 8-tick frame — enough motion to see the three PRESENTed frames advance.
+//
+// Field shape: two orthogonal sine waves plus a radial wave around (5.0, 4.0) (a 64 px grid unit in
+// a 640x480 frame), summed to [-3, 3], normalised to [0, 1], then three colour waves modulate R,
+// G and B. All arithmetic is 16.16 with 64-bit intermediates (LANGUAGE §9.2); the end of the
+// program is `pack(red, green, blue)` into r31 as 0xAABBGGRR.
+#[shader]
+fn shade(x: i32, y: i32, u0: i32, u1: i32, u2: i32, u3: i32) -> u32 {
+    // Frame coordinates in 64 px units: x in [0, 10), y in [0, 7.5).
+    let px: i32 = x / 8 / 8;
+    let py: i32 = y / 8 / 8;
+    // Phase: u0 = tick << 8 from the command record, amplified to ~1/16 rad per tick.
+    let t: i32 = u0 * 8 * 2;
+    // Radial wave around the frame centre (5.0, 4.0).
+    let dx: i32 = px - 5;
+    let dy: i32 = py - 4;
+    let dist: i32 = sqrt(dx * dx + dy * dy);
+    // Three interfering waves.
+    let a: i32 = sin(px + t);
+    let b: i32 = sin(py * 3 / 2 + t / 2);
+    let r: i32 = sin(dist * 3 + t * 2);
+    // Sum in [-3, 3], normalised to [0, 1] (v / 6 is [-0.5, 0.5], +0.5 shifts it).
+    let v: i32 = a + b + r;
+    let q: i32 = v / 6 + 1 / 2;
+    // Colour wheel: one more sine splits the channels around the intensity q.
+    let c: i32 = sin(v * 3 / 2 + t);
+    let red: i32 = clamp01(q + c / 4);
+    let green: i32 = clamp01(q - c / 4);
+    let blue: i32 = clamp01(1 - q + c / 2);
+    return pack(red, green, blue);
+}

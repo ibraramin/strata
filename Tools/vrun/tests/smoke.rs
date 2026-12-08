@@ -1,7 +1,8 @@
 //! The committed canonical boot smoke (`docs/specs/OS.md` §10) plus the S7a spawn-validation
 //! negative test.
 //!
-//! `tests/boot_smoke.keys` is the S7a script (`help\nls\ncat /README\nrun gputest\nexit\n`) and
+//! `tests/boot_smoke.keys` is the S7b script (`help\nls\ncat /README\nrun vtext\nq\nexit\n`: the
+//! S7b stage script plus one app run, vtext, the cheapest app) and
 //! `tests/boot_smoke.expect` lists the transcript fragments the run must contain. The test builds
 //! the kernel and the VBFS disk through `OS/build.sh` (the same pipeline as the session gate) and
 //! drives the machine with `--keys` + `--disk`, so the smoke is a repeatable in-tree regression,
@@ -14,8 +15,8 @@
 //! runner must exit 1 (OS §3/§11), never start a process from an unvalidated image.
 //!
 //! The fragments are deliberately loose where the transcript is timing-shaped and exact where the
-//! contract is (prompt, help list, the disk listing, README text, gputest's completion line, the
-//! clean exit).
+//! contract is (prompt, help list, the seven-file disk listing, README text, vtext's page/exit
+//! lines, the clean exit).
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -1,11 +1,11 @@
-// OS/kernel/main.vl — the V-OS S7a kernel entry (OS.md §2 staged init order).
+// OS/kernel/main.vl — the V-OS S7b kernel entry (OS.md §2 staged init order).
 //
 // `_start` (Language/runtime/rt0-kernel.s) calls kmain with sp = 0x000F_0000. kmain never
-// returns; if it does, the runtime HALTs with status 1. S7a's stage adds the GPU driver and the
-// VBFS disk: the kernel brings up the GPU ring and the disk, panics clearly when the disk is
-// missing or invalid, mounts the filesystem, and loads the pid-1 shell from `/shell` on the disk.
+// returns; if it does, the runtime HALTs with status 1. S7a's stage added the GPU driver and the
+// VBFS disk; S7b adds no kernel code — the app set and plasma's build-time shader pipeline land
+// entirely in OS/apps + OS/build.sh, and the kernel spawns every app from the disk unchanged.
 //
-// Not in S7a: the external app set (S7b), the shader pipeline used by plasma (S7b), wasm (S8).
+// Not in S7b: the wasm exhibit (S8).
 import "console.vl";
 import "disk.vl";
 import "fs.vl";
@@ -23,7 +23,7 @@ fn kmain() -> void {
     uart_init();
     fb_init();
     console_init();
-    console_write("v-os S7a: boot\n");
+    console_write("v-os S7b: boot\n");
     console_write("uart ok | fb 640x480 | console 80x30\n");
 
     trap_init();

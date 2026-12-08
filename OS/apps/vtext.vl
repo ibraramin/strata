@@ -1,0 +1,108 @@
+// OS/apps/vtext.vl — the S7b file viewer (slot 4; OS.md §3, §9).
+//
+// Opens /README through the VBFS descriptor calls and paginates it on the framebuffer console:
+// a page is 26 text rows, `space` repaints from the top with the next page, `q` quits with status
+// 0. v1 has no argv (ABI §3), so the file name is fixed — the OS §9 contract for this app.
+//
+// Every page starts with syscall 17 (console_clear), so page 2 never has to scroll: the console
+// has no text buffer, and a newline past row 29 shifts the whole framebuffer up 16 pixels (OS §7).
+// The whole file is read into one heap buffer first, because read-to-EOF is the only way to know a
+// size (ABI §3 has no stat) and a page boundary must not depend on read chunking. PAGE_ROWS counts
+// newline-terminated lines: a line wider than the 80-column console would wrap and consume extra
+// visual rows (the shipped /README wraps at 78 columns), and a file longer than FILE_MAX is shown
+// up to the cap — both are documented v1 limits, not silent truncation of the normal case.
+import "libv.vl";
+
+const FILE_MAX: u32 = 8192; // /README is ~0.5 KiB; the cap keeps a malformed FS entry bounded.
+const PAGE_ROWS: u32 = 26;
+const KEY_Q: i32 = 113;
+const KEY_SPACE: i32 = 32;
+
+fn fail(message: *u8) {
+    puts("vtext: ");
+    puts(message);
+    putc(10);
+    sys_exit(1);
+}
+
+// Prints up to PAGE_ROWS newline-terminated lines from `data[offset..len]`; returns the offset it
+// stopped at. `last` reports whether the stop was end-of-file (no further page exists).
+fn print_page(data: *u8, len: u32, offset: u32) -> u32 {
+    var at: u32 = offset;
+    var rows: u32 = 0;
+    while at < len && rows < PAGE_ROWS {
+        let c: u8 = data[at];
+        putc(c);
+        at += 1;
+        if c == 10 {
+            rows += 1;
+        }
+    }
+    return at;
+}
+
+#[entry]
+fn main() -> void {
+    let data: *u8 = sys_alloc(FILE_MAX);
+    if data == null {
+        fail("out of memory");
+        return;
+    }
+    let fd: i32 = sys_open("/README");
+    if fd < 0 {
+        puts("vtext: open ");
+        put_i32(fd);
+        putc(10);
+        sys_exit(1);
+        return;
+    }
+    var len: u32 = 0;
+    while len < FILE_MAX {
+        let got: i32 = sys_read(fd, (data as u32 + len) as *u8, FILE_MAX - len);
+        if got < 0 {
+            sys_close(fd);
+            fail("read error");
+            return;
+        }
+        if got == 0 {
+            break;
+        }
+        len += got as u32;
+    }
+    sys_close(fd);
+
+    sys_console_clear();
+    var offset: u32 = 0;
+    while true {
+        offset = print_page(data, len, offset);
+        if offset < len {
+            // More text: one full page is on screen. Space repaints with the next page; q quits.
+            puts("vtext: space next, q quit\n");
+            var waiting: bool = true;
+            while waiting {
+                let key: i32 = sys_read_key();
+                if key == KEY_Q {
+                    puts("vtext: /README, exit 0\n");
+                    sys_free(data);
+                    sys_exit(0);
+                    return;
+                }
+                if key == KEY_SPACE {
+                    sys_console_clear();
+                    waiting = false;
+                }
+            }
+            continue;
+        }
+        puts("vtext: end of /README, q quits\n");
+        while true {
+            let key: i32 = sys_read_key();
+            if key == KEY_Q {
+                puts("vtext: /README, exit 0\n");
+                sys_free(data);
+                sys_exit(0);
+                return;
+            }
+        }
+    }
+}

@@ -2,27 +2,24 @@
 
 ## Current
 
-- **S7a complete: disk, VBFS, GPU driver.** V-OS boots from `build/disk.img`: the kernel mounts
-  VBFS (`fs_init` panics on a missing/foreign disk), the shell (`/shell`, pid 1) loads from the
-  disk, `ls`/`cat`/`hexdump` read real files, and apps spawn from the filesystem with full header
-  validation. The embedded app table, `demo` and `crash` are gone.
-- **Disk**: `vdev::Disk` (PIO at `0x0070_3000`, 512-byte DATA window, no IRQ, error bit on a bad
-  LBA) backed by `vrun run --disk FILE`; `vrun disk pack <dir> -o <img>` builds the OS §6 VBFS
-  image (superblock, 64-entry table, sector-aligned data, sorted names, validation).
-- **FS**: one 16-entry descriptor table (fds 3–18, owner-checked, closed on exit), `/name` lookup,
-  byte-range `read` with EOF, `readdir` enumeration; read-only and flat by contract.
-- **GPU driver**: a 128-entry heap ring with a monotonic HEAD; `gpu_submit` (records + optional
-  PRESENT) and `gpu_upload_shader` (PROG_SEL/LEN/ADDR/DATA). `apps/libv.vl` has GPU record
-  builders; apps never touch MMIO.
-- **`gputest`** (slot 5): homes the console, uploads a 3-instruction spark program, submits a
-  deterministic FILL/LINE/TRI/SHADE scene with PRESENT, exits 0. Gate frame sha256 `bbd668b2…`,
-  boot console sha256 `4dc61d9f…`, @vision PASS on both.
-- Gate 9/9 on the final tree (boot `steps=119944975 exit=0`; missing-disk `steps=20960149 exit=1`
-  with `PANIC: disk: missing or empty`); workspace 525 passed + 1 ignored; vdev+vgpu 86; clippy
-  clean; corpus 11/11; 3/3 byte-identical determinism. Panel: round 1 fixed a smoke-test build race
-  and two evidence gaps; rounds 2–3 APPROVED across all four lanes.
-- **Next:** S7b — the four demo apps (`paint`, `snake`, `plasma`, `vtext`) from the disk. Fresh
-  session, paste the kickoff from `docs/sessions/S7b-apps.md`.
+- **S7b complete: the four demo apps run inside the machine.** `paint` (slot 1: fills / line fan /
+  96-triangle sunburst / 64×64 sprite gallery), `snake` (slot 2: 20×15 timer-paced turns, LCG
+  apple, exit = score), `plasma` (slot 3: the shader is compiled at build time to spark and
+  uploaded through the driver, full-screen 640×480 SHADE with `u0 = tick << 8`) and `vtext` (slot
+  4: `/README` paginated on the fbcon) all load from `build/disk.img` as pid-1 children.
+- **Spark pipeline**: `OS/build.sh` runs `vrun lang build OS/apps/shader.vl --target=spark` (69
+  instructions / 276 B) and generates `build/gen/plasma_bytes.vl` (a `\xNN` byte string +
+  `PLASMA_SHADER_LEN`), which `plasma.vl` imports; the app uploads it with syscall 19. The
+  generator fails closed on empty/short spark output.
+- **Disk**: seven files (`/shell`, `/paint`, `/snake`, `/plasma`, `/vtext`, `/gputest`, `/README`),
+  213 sectors. Shell help names the app set; bare names and `run <app>` both work.
+- **Smoke**: OS §10's S7b script + one app run (`help\nls\ncat /README\nrun vtext\nq\nexit\n`),
+  committed with its transcript fragments; `cargo test -p vrun --test smoke` = 2 passed.
+- Gate 9/9 on the final tree (paint 29.3 M, snake 27.5 M, plasma 27.0 M, vtext 35.1 M steps, all
+  exit 0); workspace 525 passed + 1 ignored; 3/3 byte-identical determinism for all four apps;
+  @vision PASS on all four required PNGs (plus the two extra paint scenes). Panel: R1/R2/Q1
+  APPROVED, Q2 evidence findings closed and re-gated.
+- **Next:** S8 — the wasm32 exhibit (`docs/sessions/S8-showcase.md`). Fresh session.
 
 ## Recent decisions
 
@@ -69,17 +66,28 @@
   image generator and the demo/crash apps are removed (OS §3 S7a).
 - (S7a) The committed smoke is the S7a stage script; a second smoke test boots four bad disks to pin
   the spawn/FS panic paths, and both tests hold the build mutex for their whole body.
+- (S7b) plasma's shader is compiled at build time (`--target=spark`, 69 instructions) into
+  `build/gen/plasma_bytes.vl` (a `\xNN` byte string, since v1 has no array literals) and uploaded
+  via syscall 19; `u0 = tick << 8`, three sleep-paced full-screen SHADEs with PRESENT, `q` exits.
+- (S7b) paint's four scenes are one submit each (≤97 records of the 128-entry ring); scene 4
+  repaints the full frame first and keeps its sprites below a header strip so text never overprints.
+- (S7b) snake is turn-based at a timer pace because v1 has no non-blocking key poll; a tail-vacate
+  move is legal, walls/body exit with the score, allocations are freed on every exit path.
+- (S7b) vtext paginates 26 newline rows per page with a `console_clear` before each page; the
+  shipped `/README` wraps at 78 columns so nothing wraps on the 80-column console.
+- (S7b) every app homes the console before drawing (no self-scroll) and prints only a few lines;
+  the four app runs are 27–35 M steps in release.
 
 ## In progress
 
-- Nothing. S7a is closed; S7b has not started.
+- Nothing. S7b is closed; S8 has not started.
 
 ## Next up (in order)
 
-1. S7b apps (`docs/sessions/S7b-apps.md`): `paint`, `snake`, `plasma` (build-time spark compile →
-   upload), `vtext`; seven-file disk; four inspected PNGs.
-2. S8 wasm exhibit → S9 buffer/hardening (console scroll cost, register allocator, `__memcpy`
-   word path, `wait` pid generation, FS hardening).
+1. S8 wasm exhibit (`docs/sessions/S8-showcase.md`): wasm32 raw-C-ABI build + static exhibit
+   (screen, terminal, trace, docs), node smoke, browser PNG inspected.
+2. S9 buffer/hardening (console scroll cost, register allocator, `__memcpy` word path, `wait` pid
+   generation, FS hardening, a non-blocking key poll if needed).
 
 ## Blockers
 

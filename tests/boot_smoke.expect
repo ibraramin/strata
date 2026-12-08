@@ -1,13 +1,24 @@
-# tests/boot_smoke.expect — transcript fragments the S7a canonical smoke must contain (OS §10).
+# tests/boot_smoke.expect — transcript fragments the S7b canonical smoke must contain (OS §10).
 #
 # One fragment per line; `#` starts a comment; blank lines are ignored. The run must also exit 0
 # (the shell's `exit` HALTs with status 0). The script is tests/boot_smoke.keys, parsed with the
 # `--keys` escape rules; the run loads build/disk.img via `--disk`.
+#
+# S7b's committed smoke is OS §10's disk-app script (`help\nls\ncat /README\nexit\n`) plus one app
+# run (`run vtext`, the cheapest app: it prints /README and exits on `q`). The full app runs
+# (paint/snake/plasma/vtext) are the session gate's separate release-mode runs.
 v-os> 
 v-os commands: help ps clear time echo mem ls cat hexdump run <app> exit
+apps: paint snake plasma vtext gputest; <app> is an alias for run <app>
 README
 gputest
+paint
+plasma
+shell
+snake
+vtext
 V-OS README
-gputest: 7 records + present, scene ok
+vtext: end of /README, q quits
+vtext: /README, exit 0
 exit 0
 goodbye

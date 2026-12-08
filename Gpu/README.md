@@ -75,8 +75,27 @@ Apps never touch this window; `OS/kernel/gpu.vl` is the only writer (OS §7's dr
 - `gpu_upload_shader` (syscall 19) is the frozen upload path: select `PROG_SEL`, write `LEN`, then
   `ADDR`/`DATA` per byte (ADDR never auto-increments). `gputest` uploads three hand-encoded
   instructions (`MOVI r28, 64` → 1.0 red, `PACK r31`, `HALT`) and submits a `SHADE` of a 96×96
-  rect, which proves program memory reaches the VM end to end; S7b's `plasma` will compile its
-  shader with `vrun lang build --target=spark` and shade the full screen.
+  rect, which proves program memory reaches the VM end to end.
+
+## plasma: compiled shaders through the driver (S7b)
+
+S7b replaces the hand-encoded words with the real pipeline:
+
+1. `OS/build.sh` runs `vrun lang build OS/apps/shader.vl --target=spark -o build/plasma.spark`
+   (69 instructions / 276 B for the current field), using the spark checker + emitter of
+   `Language/vlang/src/spark/` (LANGUAGE §9.1: straight-line 16.16 arithmetic only).
+2. It generates `build/gen/plasma_bytes.vl` — the compiled words as a `\xNN` byte string plus
+   `PLASMA_SHADER_LEN` — because v1 has no array literals (LANGUAGE §5); `OS/apps/plasma.vl`
+   imports that file.
+3. The app uploads the byte array with syscall 19 (slot 0), then submits one `SHADE` record per
+   frame covering the whole 640×480 framebuffer with `u0 = tick << 8` and PRESENT (`flags` bit0).
+   Three frames are paced by `sleep` so MTIME actually advances between them (spark work never
+   moves MTIME); `q` exits 0.
+
+The shader itself sums three interfering sines — `sin(px + t)`, `sin(py·1.5 + t/2)` and a radial
+`sin(dist·3 + t·2)` around the frame centre — normalises the sum to [0, 1] and uses a fourth sine
+to split it into R/G/B before `pack`. Nothing in the shader branches; every value is a `let`, so
+each pixel executes the same straight-line program.
 
 ## Pinned choices
 

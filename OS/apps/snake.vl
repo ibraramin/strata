@@ -1,0 +1,323 @@
+// OS/apps/snake.vl — the S7b timer+keyboard game (slot 2; OS.md §3, §9).
+//
+// Board: 20x15 cells of 32x32 pixels = 640x480, drawn through the GPU ring (one submit with
+// PRESENT per turn; the console is homed first so the shell's trailing lines cannot scroll the
+// board). The apple is placed by a deterministic LCG (SEED is fixed), so the same key script always
+// draws the same frame — the gate's PNG is reproducible.
+//
+// Pacing: v1 has no non-blocking key poll — ABI §3 `read_key` blocks until IRQ 1 — so the game is
+// turn-based at a timer-paced minimum interval: every turn sleeps GAME_TICKS and then reads a
+// direction key, and the snake advances one cell per key. `q` exits 0; hitting a wall or the body
+// ends the game with exit status = score (OS §9), and eating an apple adds one point.
+//
+// The score line is repainted in place with backspaces (the console has no cursor-addressing call),
+// so the HUD never pushes a newline past row 29 and never scrolls the framebuffer.
+import "libv.vl";
+
+const GRID_W: u32 = 20;
+const GRID_H: u32 = 15;
+const GRID_CELLS: u32 = GRID_W * GRID_H;
+const CELL: u32 = 32;
+const GAME_TICKS: u32 = 2;
+
+const EMPTY: u8 = 0;
+const BODY: u8 = 1;
+const FOOD: u8 = 2;
+
+// The framebuffer console's own background (OS/kernel/console.vl COLOR_BG = 0xFF181010), so the
+// HUD cells and the board share one dark field instead of leaving visible rectangles.
+const COLOR_BG: u32 = 0xFF181010;
+const COLOR_GRID: u32 = 0xFF302824;
+const COLOR_BODY: u32 = 0xFF30C040;
+const COLOR_HEAD: u32 = 0xFF90FFA0;
+const COLOR_FOOD: u32 = 0xFF3030E0; // AABBGGRR: red channel high -- an apple.
+const COLOR_WALL: u32 = 0xFF806040;
+
+const DIR_UP: u32 = 0;
+const DIR_RIGHT: u32 = 1;
+const DIR_DOWN: u32 = 2;
+const DIR_LEFT: u32 = 3;
+
+const KEY_A: i32 = 97;
+const KEY_D: i32 = 100;
+const KEY_Q: i32 = 113;
+const KEY_S: i32 = 115;
+const KEY_W: i32 = 119;
+
+static mut SEED: u32 = 0x12345678;
+static mut SCORE: u32 = 0;
+static mut DIGITS: u32 = 1;
+
+fn fail(message: *u8) {
+    puts("snake: ");
+    puts(message);
+    putc(10);
+    sys_exit(1);
+}
+
+fn cell_index(x: u32, y: u32) -> u32 {
+    return y * GRID_W + x;
+}
+
+// One cell fill inset by 1 px, so the 1 px grid lines stay visible around it.
+fn fill_cell(records: *u8, index: u32, cell: u32, color: u32) -> u32 {
+    let x: u32 = (cell % GRID_W) * CELL + 1;
+    let y: u32 = (cell / GRID_W) * CELL + 1;
+    gpu_rec(records, index, 1, gpu_xy(x, y), gpu_wh(CELL - 1, CELL - 1), color);
+    return index + 1;
+}
+
+fn submit(records: *u8, count: u32) -> bool {
+    return sys_gpu_submit(records, count, 1) == 0; // bit0 appends PRESENT.
+}
+
+// Background + 20 vertical + 15 horizontal 1 px grid lines (36 records).
+fn draw_board(records: *u8) -> u32 {
+    var count: u32 = 0;
+    gpu_rec(records, count, 1, gpu_xy(0, 0), gpu_wh(640, 480), COLOR_BG);
+    count += 1;
+    var i: u32 = 0;
+    while i < GRID_W {
+        gpu_rec(records, count, 1, gpu_xy(i * CELL, 0), gpu_wh(1, 480), COLOR_GRID);
+        count += 1;
+        i += 1;
+    }
+    i = 0;
+    while i < GRID_H {
+        gpu_rec(records, count, 1, gpu_xy(0, i * CELL), gpu_wh(640, 1), COLOR_GRID);
+        count += 1;
+        i += 1;
+    }
+    // A brighter frame: the board edge doubles as the wall.
+    gpu_rec(records, count, 1, gpu_xy(0, 0), gpu_wh(640, 1), COLOR_WALL);
+    count += 1;
+    gpu_rec(records, count, 1, gpu_xy(0, 479), gpu_wh(640, 1), COLOR_WALL);
+    count += 1;
+    gpu_rec(records, count, 1, gpu_xy(0, 0), gpu_wh(1, 480), COLOR_WALL);
+    count += 1;
+    gpu_rec(records, count, 1, gpu_xy(639, 0), gpu_wh(1, 480), COLOR_WALL);
+    count += 1;
+    return count;
+}
+
+fn next_random() -> u32 {
+    SEED = SEED * 1103515245 + 12345;
+    return SEED >> 16;
+}
+
+// Deterministic food placement: an LCG index, first empty cell after at most 64 tries.
+fn place_food(grid: *u8) -> u32 {
+    var attempt: u32 = 0;
+    while attempt < 64 {
+        let index: u32 = next_random() % GRID_CELLS;
+        if grid[index] == EMPTY {
+            grid[index] = FOOD;
+            return index;
+        }
+        attempt += 1;
+    }
+    var i: u32 = 0;
+    while i < GRID_CELLS {
+        if grid[i] == EMPTY {
+            grid[i] = FOOD;
+            return i;
+        }
+        i += 1;
+    }
+    return GRID_CELLS; // the board is full (a win); the caller draws no apple
+}
+
+fn digits_of(n: u32) -> u32 {
+    var digits: u32 = 1;
+    var value: u32 = n;
+    while value >= 10 {
+        value /= 10;
+        digits += 1;
+    }
+    return digits;
+}
+
+// Rewrites the score digits in place: backspaces blank the old number, then the new one is printed.
+fn show_score() {
+    var i: u32 = 0;
+    while i < DIGITS {
+        putc(8);
+        i += 1;
+    }
+    put_u32(SCORE);
+    DIGITS = digits_of(SCORE);
+}
+
+// Releases the three app allocations before every exit (OS §5: the kernel never reclaims an
+// app's heap, so a second `run snake` in one boot would otherwise leak ~4.6 KiB per game).
+fn release(grid: *u8, body: *u32, records: *u8) {
+    sys_free(grid);
+    sys_free(body as u32 as *u8);
+    sys_free(records);
+}
+
+fn game_over(reason: *u8, grid: *u8, body: *u32, records: *u8) {
+    puts("\nsnake: ");
+    puts(reason);
+    puts(", score ");
+    put_u32(SCORE);
+    putc(10);
+    release(grid, body, records);
+    sys_exit(SCORE as i32); // OS §9: game over exits with the score.
+}
+
+#[entry]
+fn main() -> void {
+    let grid: *u8 = sys_alloc(GRID_CELLS);
+    let body: *u32 = sys_alloc(GRID_CELLS * 4) as u32 as *u32;
+    let records: *u8 = sys_alloc(96 * 32);
+    if grid == null || body == null || records == null {
+        fail("out of memory");
+        return;
+    }
+    var i: u32 = 0;
+    while i < GRID_CELLS {
+        grid[i] = EMPTY;
+        i += 1;
+    }
+
+    // The snake starts three cells long at y = 7, heading right.
+    var body_len: u32 = 3;
+    i = 0;
+    while i < 3 {
+        let cell: u32 = cell_index(4 + i, 7);
+        body[i] = cell;
+        grid[cell] = BODY;
+        i += 1;
+    }
+    var food: u32 = place_food(grid);
+
+    sys_console_clear(); // home the console before drawing (see the header comment).
+    puts("snake: 20x15, w/a/s/d move, q quits\n");
+
+    var count: u32 = draw_board(records);
+    i = 0;
+    while i < body_len {
+        var color: u32 = COLOR_BODY;
+        if i == body_len - 1 {
+            color = COLOR_HEAD;
+        }
+        count = fill_cell(records, count, body[i], color);
+        i += 1;
+    }
+    if food < GRID_CELLS {
+        count = fill_cell(records, count, food, COLOR_FOOD);
+    }
+    if !submit(records, count) {
+        fail("submit failed");
+        return;
+    }
+    puts("score: 0");
+
+    var dir: u32 = DIR_RIGHT;
+    let max_x: i32 = GRID_W as i32;
+    let max_y: i32 = GRID_H as i32;
+    while true {
+        sys_sleep(GAME_TICKS); // v1 pace: the turn cannot come faster than two ticks.
+        let key: i32 = sys_read_key();
+        if key == KEY_Q {
+            puts("\nsnake: quit, score ");
+            put_u32(SCORE);
+            putc(10);
+            release(grid, body, records);
+            sys_exit(0);
+            return;
+        }
+        var next_dir: u32 = dir;
+        var is_direction: bool = true;
+        if key == KEY_W {
+            next_dir = DIR_UP;
+        } else if key == KEY_S {
+            next_dir = DIR_DOWN;
+        } else if key == KEY_A {
+            next_dir = DIR_LEFT;
+        } else if key == KEY_D {
+            next_dir = DIR_RIGHT;
+        } else {
+            is_direction = false;
+        }
+        if !is_direction {
+            continue; // newlines and other keys do not move the snake
+        }
+        if (next_dir + 2) % 4 == dir {
+            continue; // a direct reversal would step into the neck; ignore it
+        }
+        dir = next_dir;
+
+        let head: u32 = body[body_len - 1];
+        var nx: i32 = (head % GRID_W) as i32;
+        var ny: i32 = (head / GRID_W) as i32;
+        if dir == DIR_UP {
+            ny -= 1;
+        }
+        if dir == DIR_DOWN {
+            ny += 1;
+        }
+        if dir == DIR_LEFT {
+            nx -= 1;
+        }
+        if dir == DIR_RIGHT {
+            nx += 1;
+        }
+        if nx < 0 || ny < 0 || nx >= max_x || ny >= max_y {
+            game_over("hit the wall", grid, body, records);
+            return;
+        }
+        let target: u32 = cell_index(nx as u32, ny as u32);
+        var growing: bool = false;
+        if grid[target] == FOOD {
+            growing = true;
+        }
+        // A BODY hit ends the game, except the cell the tail is about to vacate: the conventional
+        // rule lets the snake follow its own tail when it is not growing.
+        if grid[target] == BODY {
+            if growing || target != body[0] {
+                game_over("hit the body", grid, body, records);
+                return;
+            }
+        }
+
+        // Advance: pop the tail unless the snake grew, then push the new head.
+        var erased: u32 = GRID_CELLS;
+        if !growing {
+            erased = body[0];
+            grid[erased] = EMPTY;
+            var k: u32 = 0;
+            while k + 1 < body_len {
+                body[k] = body[k + 1];
+                k += 1;
+            }
+            body_len -= 1;
+        }
+        let old_head: u32 = body[body_len - 1];
+        body[body_len] = target;
+        body_len += 1;
+        grid[target] = BODY;
+
+        count = 0;
+        if erased < GRID_CELLS {
+            count = fill_cell(records, count, erased, COLOR_BG);
+        }
+        count = fill_cell(records, count, old_head, COLOR_BODY);
+        count = fill_cell(records, count, target, COLOR_HEAD);
+        if growing {
+            SCORE += 1;
+            food = place_food(grid);
+            if food < GRID_CELLS {
+                count = fill_cell(records, count, food, COLOR_FOOD);
+            }
+        }
+        if !submit(records, count) {
+            fail("submit failed");
+            return;
+        }
+        if growing {
+            show_score();
+        }
+    }
+}
