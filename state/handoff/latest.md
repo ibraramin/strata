@@ -272,5 +272,11 @@ None at close — the closing commit contains the whole S6b change set (`git sho
   rebuilding the conformance case), `Drivers/src/keyboard.rs` (MEMORY-MAP §7) and
   `tests/conformance/keyboard.s`.
 - `--keys` is live: any scripted run must pass its input there; a no-input run idles to its budget.
+- **The committed boot smoke still runs `run demo`** (`tests/boot_smoke.keys`); S7a removes the embedded
+  spawn table (demo/crash are S6b-only per OS §3), so S7a must update the smoke to its own stage script
+  (OS §10's S7b line is `help\nls\ncat /README\nexit\n`) and keep `Tools/vrun/tests/smoke.rs` green.
+- The S7a brief's gate step 8 has the same `$?` quoting trap as S6b's step 6 (`test $? -eq 1` inside a
+  double-quoted argument); use `\$?` and record the literal-form failure, as this session did
+  (`/var/tmp/opencode/s6b-gate-literal-fails.log`).
 - Do not: change `docs/specs/*` without an ADR, move host I/O into the V-lang kernel, or claim FS/GPU
   syscalls work before S7a.

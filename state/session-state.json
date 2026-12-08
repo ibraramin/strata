@@ -221,7 +221,8 @@
     "SESSION-START ALIGNMENT AUDIT IS DUE: sessions_since_alignment_audit reached 10 — compare S7a/S7b/S8 plans against docs/NORTH-STAR.md, propose retire/re-prioritise, then reset the counter",
     "S7a: VBFS disk + fs_init, real open/read/close/readdir, the GPU driver (gpu_submit/gpu_upload_shader), shell ls/cat/hexdump, and the FS-based spawn that replaces the embedded table (removing the boot demo/crash and /shell's embedded image)",
     "Parked follow-ups: console scroll cost (GPU fill or text-grid fast path), wait pid generation, word-wise __memcpy, register allocator (S9), sema reserved rule for runtime symbols, constant-aggregate materialisation, CLI success-path tests for --emit/-o",
-    "Founder action: docs/NORTH-STAR.md 'Current stage' still says S1 (founder-owned; do not edit)"
+    "Founder action: docs/NORTH-STAR.md 'Current stage' still says S1 (founder-owned; do not edit)",
+    "S7a must update tests/boot_smoke.{keys,expect} to its stage script (the S6b one runs `run demo`, and the embedded spawn table is removed at S7a) and keep cargo test -p vrun --test smoke green; the S7a brief's gate step 8 needs the same \\$? quoting fix as S6b's step 6"
   ],
   "artifacts": [
     "docs/NORTH-STAR.md",
