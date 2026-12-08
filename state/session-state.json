@@ -2,7 +2,7 @@
   "project": "vl-stack",
   "goal": "Self-built computing stack — custom 32-bit RISC CPU, custom GPU with shader VM, own systems language, OS + drivers + apps in that language — packaged as a browser-viewable showcase proving low-level depth.",
   "north_star_ref": "docs/NORTH-STAR.md",
-  "current_phase": "S6b complete (gate 10/10 on the final tree; workspace 505 passed + 1 ignored; fresh six-crate clippy; corpus 11/11; boot run 87,454,984 steps exit 0; crash run 23,891,399 steps exit 1 with PANIC: trap cause=3; both frames byte-identical over 3 runs; @vision PASS on both PNGs; panel round 1 found a blocking ps-offset defect + a boot-demo parent defect, both fixed and mutation-verified) — V-OS interactive: syscalls 0-19, ECALL trap path, keyboard + --keys, embedded shell (pid 1) + demo/crash spawn, fd1/fd2 console, real panic path; next: S7a disk/FS/GPU driver.",
+  "current_phase": "S6b complete (gate 10/10 on the final tree; workspace 506 passed + 1 ignored; fresh six-crate clippy; corpus 11/11; boot run 87,473,418 steps exit 0; crash run 23,905,035 steps exit 1 with PANIC: trap cause=3; both frames byte-identical over 3 runs; @vision PASS on both PNGs; panel round 1 found a blocking ps-offset defect + a boot-demo parent defect, both fixed and mutation-verified; round 2 R1/R2 APPROVED, Q2's recording items fixed, and the fresh lane's OS §10 boot-smoke artifact implemented) — V-OS interactive: syscalls 0-19, ECALL trap path, keyboard + --keys, embedded shell (pid 1) + demo/crash spawn, fd1/fd2 console, backspace editing, real panic path; next: S7a disk/FS/GPU driver.",
   "active_session": "S6b closed; start S7a in a fresh session",
   "decisions": [
     "S0: host toolchain Rust stable 1.92 / edition 2024, cargo workspace",
@@ -131,7 +131,9 @@
     "S6b correction to the console-perf decision: the final canonical smoke is 87,454,984 steps (not the ~76M measured before the ps-layout guard and the join/reap path landed) and the panic run is 23,891,399 of 50M — both still comfortably inside the frozen gate budgets",
     "S6b panel round 1 (R1+R2 independent): ps wrote slot/exit_code at bytes 16/20 instead of ABI §3's 24/28, clobbering name[8..16] and leaving 24..31 unwritten — invisible because the shell read the same wrong offsets; fixed with store_u32 at 24/28 plus a sentinel-fill layout guard in the shell (mutation-verified: slot at 16 prints 'ps: layout BAD' and 0xEEEEEEEE)",
     "S6b panel round 1 (R1): the boot demo was parented to the kernel (parent 0), so run demo's documented join returned -ECHILD and the zombie was unreapable; fixed by parenting the demo to the shell (pid 1) at boot and having the shell reap a stale zombie of the app before spawning (the canonical smoke's second demo reuses pid 2)",
-    "S6b panel round 1 hardening: spawn validates stack_top == base + 64 KiB (OS §3); ps/meminfo write through byte-wise store_u32 so an unaligned app buffer is honoured instead of trapping cause 6; PROC_COUNT/sched_proc_count removed as dead bookkeeping that drifted on unreaped zombies; the shell yields instead of spinning on a future negative read_key"
+    "S6b panel round 1 hardening: spawn validates stack_top == base + 64 KiB (OS §3); ps/meminfo write through byte-wise store_u32 so an unaligned app buffer is honoured instead of trapping cause 6; PROC_COUNT/sched_proc_count removed as dead bookkeeping that drifted on unreaped zombies; the shell yields instead of spinning on a future negative read_key",
+    "S6b panel round 2: R1 APPROVED and R2 APPROVED (the ps-offset and demo-parent findings closed, guard non-vacuous, determinism artifacts produced), Q2 CHANGES_REQUESTED on recording and then fixed (README/state zombie wording, a real no-keys run, regenerated vision text, panic transcript sha, cited all-syscall transcript), plus one fresh whole-tree lane whose single blocking item — OS §10's committed tests/boot_smoke.keys + fragment expectations — is now implemented as tests/boot_smoke.{keys,expect} with Tools/vrun/tests/smoke.rs (builds through OS/build.sh, asserts the fragments and exit 0)",
+    "S6b: the console treats byte 8 as backspace (step left + blank the cell), so the shell's backspace editing is visible on the framebuffer; verified differentially — a backspace-edited line and a directly typed line produce pixel-identical 16-row bands in one frame"
   ],
   "open_risks": [
     "S4b (aggregates) and S6b/S7a (syscalls/FS/driver) remain the critical path; cuts ordered in ROADMAP.md",
@@ -434,7 +436,12 @@
     "/var/tmp/opencode/s6b-evidence/join.txt",
     "/var/tmp/opencode/s6b-evidence/ps-ok.txt",
     "/var/tmp/opencode/s6b-evidence/mutation-ps.txt",
-    "/var/tmp/opencode/s6b-evidence/nokeys.txt"
+    "/var/tmp/opencode/s6b-evidence/nokeys.txt",
+    "tests/boot_smoke.keys",
+    "tests/boot_smoke.expect",
+    "Tools/vrun/tests/smoke.rs",
+    "/var/tmp/opencode/s6b-evidence/backspace.txt",
+    "/var/tmp/opencode/s6b-evidence/backspace.png"
   ],
   "last_updated": "2026-12-09",
   "sessions_since_alignment_audit": 10

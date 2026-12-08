@@ -10,9 +10,11 @@
 //! | 0x0C | COUNT | RO | queued bytes |
 //!
 //! IRQ line 1 is asserted when the queue becomes non-empty (a host keypress or a scripted
-//! preload). The kernel's handler reads DATA until empty and writes IRQ_ACK to drop the line.
-//! Capacity is 256 bytes; overflow drops the newest byte. The device is deterministic: bytes
-//! only arrive from [`Keyboard::push`] or [`Keyboard::with_keys`], never from a host terminal.
+//! preload). The kernel's IRQ handler acknowledges (writes IRQ_ACK) and wakes its `read_key`
+//! waiters; the syscall then pops one DATA byte per call, checking COUNT first so an empty read
+//! never clears the line by accident. Capacity is 256 bytes; overflow drops the newest byte. The
+//! device is deterministic: bytes only arrive from [`Keyboard::push`] or [`Keyboard::with_keys`],
+//! never from a host terminal.
 
 use alloc::collections::VecDeque;
 use core::any::Any;

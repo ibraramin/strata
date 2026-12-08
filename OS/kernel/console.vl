@@ -169,6 +169,14 @@ fn console_putc_inner(c: u8, mirror: bool) {
             console_scroll();
             CURSOR_ROW = ROWS - 1;
         }
+    } else if c == 8 {
+        // Backspace (OS §7 "backspace + enter"): step left and blank the cell. The shell emits
+        // `\b space \b`, which erases one glyph and leaves the cursor on the emptied cell; a raw
+        // control byte is never rendered as a glyph.
+        if CURSOR_COL > 0 {
+            CURSOR_COL -= 1;
+            console_draw_cell(32, CURSOR_ROW, CURSOR_COL);
+        }
     } else {
         console_draw_cell(c, CURSOR_ROW, CURSOR_COL);
         CURSOR_COL += 1;

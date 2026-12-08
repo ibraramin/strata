@@ -113,7 +113,9 @@ instance before spawning a fresh one.
   (~87 M steps, 5–6 scrolls) fits a 200 M budget and the panic run (~24 M) fits 50 M. A GPU fill
   (S7a) or a bulk-copy device is still the real fix for the S9 hardening list.
 - fd 1 writes go to UART + fbcon; fd 2 writes are fbcon only (the demo prints one fd-2 line that
-  appears in the screenshot but not in `--transcript`). Kernel logging uses fd 1.
+  appears in the screenshot but not in `--transcript`). Kernel logging uses fd 1. Byte 8
+  (backspace) is handled by the console itself — step left and repaint the cell blank — so the
+  shell's `\b space \b` sequence erases a glyph instead of drawing `?`.
 - Cursor erase repaints the cell's last pixel row with the background, which also hides the bottom
   row of the glyph under the cursor (only `_` is affected); documented in `console.vl`.
 

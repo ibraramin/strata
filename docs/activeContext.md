@@ -21,8 +21,8 @@
   (slot 5, pre-spawned at boot, fd-2 banner + `sleep`/`yield` lines, `exit(0)`), `crash` (slot 6,
   `EBREAK` → real `PANIC: trap`, runner exit 1). `ticker` and the S6a `lib.vl` are removed.
 - Gate 10/10 on the final tree (boot `steps=75811242 exit=0`; panic `steps=23870477 exit=1`);
-  workspace 505 passed + 1 ignored; clippy clean; corpus 11/11; both runs byte-identical over three
-  repetitions; `s6b-boot.png` sha256 `a00cce86…8d941f`, `s6b-panic.png` sha256 `b90c87fa…4da3a0`,
+  workspace 506 passed + 1 ignored; clippy clean; corpus 11/11; both runs byte-identical over three
+  repetitions; `s6b-boot.png` sha256 `dbb0902f…e995efa`, `s6b-panic.png` sha256 `b90c87fa…4da3a0`,
   @vision PASS on both.
 - **Next:** S7a — disk/FS/VBFS + the GPU driver. Fresh session, paste the kickoff from
   `docs/sessions/S7a-disk-fs-gpu-driver.md`.

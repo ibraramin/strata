@@ -17,7 +17,8 @@ V-lang string literal plus its entry/size consts), then builds the kernel with
 `vrun lang build OS/kernel/main.vl --rt0=kernel --base 0`. Outputs land only under `build/`
 (artifacts) and `OS/build/gen/` (generated source); both are gitignored.
 
-Run the canonical smoke (scripted keyboard input, ABI §5 `--keys`):
+The canonical smoke is committed (`tests/boot_smoke.keys` + `tests/boot_smoke.expect`, OS §10)
+and re-run by `cargo test -p vrun --test smoke`; the same script by hand (ABI §5 `--keys`):
 
 ```
 cargo run -p vrun -- run build/kernel.vbin --headless --max-instr 200000000 \
@@ -53,7 +54,8 @@ executes `EBREAK`, the kernel prints `PANIC: trap` and `HALT(1)`, so `vrun` exit
 ## Shell (OS.md §8, S6b subset)
 
 `v-os> ` prompt, line input through blocking `read_key` (backspace + enter, echo to fd 1, no
-history), space-split into at most 4 arguments.
+history; the console treats byte 8 as backspace — step left and blank the cell — so editing is
+visible on screen, OS §7), space-split into at most 4 arguments.
 
 | Command | Behaviour |
 |---|---|

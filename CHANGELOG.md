@@ -39,9 +39,13 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
   `yield` lines), `crash` (slot 6, `EBREAK` → the real panic path). Each complete `.vbin` (header
   included) is embedded as a string literal and re-validated at spawn time; the kernel pre-spawns
   shell (pid 1) and demo (pid 2) so `ps` shows both.
-- Console: `console_putc_fb` (fd 2) and `console_clear` (syscall 17); `fb_fill`/`fb_shift_up`
+- Console: `console_putc_fb` (fd 2) and `console_clear` (syscall 17); byte 8 is backspace (step
+  left, blank the cell) so the shell's line editing is visible on screen; `fb_fill`/`fb_shift_up`
   rewritten around address accumulators with a two-word scroll, which took the canonical smoke from
   ~190 M to ~87 M steps and the panic run to ~24 M of its 50 M budget.
+- The canonical S6b smoke is committed as `tests/boot_smoke.keys` + `tests/boot_smoke.expect`
+  (OS §10) and re-run by `Tools/vrun/tests/smoke.rs`, which builds the kernel through `OS/build.sh`
+  and asserts the transcript fragments along with a clean exit.
 
 ### Fixed — S6a review round (2026-12-09)
 

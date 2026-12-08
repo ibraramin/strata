@@ -1,0 +1,13 @@
+# tests/boot_smoke.expect — transcript fragments the S6b canonical smoke must contain (OS §10).
+#
+# One fragment per line; `#` starts a comment; blank lines are ignored. The run must also exit 0
+# (the shell's `exit` HALTs with status 0). The script is tests/boot_smoke.keys, parsed with the
+# `--keys` escape rules.
+v-os> 
+v-os commands: help ps clear time echo mem ls run <app> exit
+pid state slot exit name
+1 running 0 0 shell
+ps: layout ok
+demo 2 0 t=
+exit 0
+goodbye
