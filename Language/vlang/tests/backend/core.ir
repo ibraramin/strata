@@ -85,34 +85,35 @@ fn main() -> i32 {
   v36 = trunc.bool v30
   v26 = copy v36
   v37 = copy v26
-  branch_zero v37, L8
-  v39 = load ACCUMULATOR: i32
-  v40 = imm 20
-  v41 = sub v39, v40
-  v42 = call classify(v41) -> i32
-  v43 = imm 0
-  v44 = eq v42, v43
-  branch_zero v44, L8
-  v45 = imm 1
-  v38 = copy v45
+  v38 = trunc.bool v37
+  branch_zero v38, L8
+  v40 = load ACCUMULATOR: i32
+  v41 = imm 20
+  v42 = sub v40, v41
+  v43 = call classify(v42) -> i32
+  v44 = imm 0
+  v45 = eq v43, v44
+  branch_zero v45, L8
+  v46 = imm 1
+  v39 = copy v46
   jump L9
   L8:
-  v46 = imm 0
-  v38 = copy v46
+  v47 = imm 0
+  v39 = copy v47
   L9:
-  branch_zero v38, L10
-  v47 = imm 1
-  v48 = imm 2
-  v49 = imm 3
-  v50 = imm 4
-  v51 = imm 5
-  v52 = call mix(v47, v48, v49, v50, v51) -> i32
-  v53 = load ACCUMULATOR: i32
-  v54 = add v52, v53
-  ret v54
-  L10:
-  v55 = imm 0
+  branch_zero v39, L10
+  v48 = imm 1
+  v49 = imm 2
+  v50 = imm 3
+  v51 = imm 4
+  v52 = imm 5
+  v53 = call mix(v48, v49, v50, v51, v52) -> i32
+  v54 = load ACCUMULATOR: i32
+  v55 = add v53, v54
   ret v55
+  L10:
+  v56 = imm 0
+  ret v56
   ret
 }
 fn mix(a: i32, b: i32, c: i32, d: i32, e: i32) -> i32 {

@@ -1,9 +1,10 @@
-//! S4a backend integration tests: golden IR/asm, determinism, ABI, execution and clean S4b
-//! diagnostics.
+//! S4a/S4b backend integration tests: golden IR/asm, determinism, ABI, execution and aggregate
+//! lowering.
 //!
-//! Every execution test assembles the compiled program together with `Language/runtime/rt0-halt.s`
-//! on `vcpu` + `vdev` (mirroring `Tools/vrun/src/loader.rs::boot` and the `runner.rs` step loop) and
-//! asserts the HALT status and the UART transcript. No host I/O, clocks or threads are involved.
+//! Every execution test assembles the compiled program together with the runtime preludes
+//! (`Language/runtime/rt0-halt.s` + `Language/runtime/mem.s`) on `vcpu` + `vdev` (mirroring
+//! `Tools/vrun/src/loader.rs::boot` and the `runner.rs` step loop) and asserts the HALT status and
+//! the UART transcript. No host I/O, clocks or threads are involved.
 //!
 //! Goldens live in `tests/backend/` and are generated from the current compiler output; the
 //! ignored `golden_updater` test prints the current asm/IR so they can be refreshed deliberately.
@@ -13,8 +14,9 @@ use vdev::{TIMER_BASE, TIMER_SIZE, UART_BASE, UART_SIZE, Timer, Uart};
 use vlang::backend::{compile, Compiled};
 use vlang::{analyze, sema, Diagnostic, SourceProvider, SourceText};
 
-/// Halt runtime prelude prepended by `vrun lang build` (ABI §4).
+/// Halt runtime prelude plus the S4b memory primitives, prepended by `vrun lang build` (ABI §4).
 const RUNTIME: &str = include_str!("../../../Language/runtime/rt0-halt.s");
+const RUNTIME_MEM: &str = include_str!("../../../Language/runtime/mem.s");
 /// Step budget for one test program; every fixture is far below this.
 const STEP_BUDGET: u64 = 200_000;
 
@@ -46,10 +48,10 @@ fn compile_source(source: &str) -> Result<Compiled, Vec<Diagnostic>> {
     compile(&out.unit, &out.checked)
 }
 
-/// Assembles `runtime + program` at base 0 and boots the same machine `vrun run` builds.
-fn boot(compiled: &Compiled) -> Machine {
-    let source = format!("{RUNTIME}\n{}", compiled.asm);
-    let image = match vasm::assemble(&source, 0) {
+/// Assembles `runtime + mem + program` at `base` and boots the same machine `vrun run` builds.
+fn boot_at(compiled: &Compiled, base: u32) -> Machine {
+    let source = format!("{RUNTIME}\n{RUNTIME_MEM}\n{}", compiled.asm);
+    let image = match vasm::assemble(&source, base) {
         Ok(image) => image,
         Err(diagnostics) => {
             let rendered = diagnostics
@@ -118,9 +120,14 @@ fn run_until_halt(machine: &mut Machine) -> (u32, Vec<u8>) {
 
 /// Compiles and runs one source, returning `(status, transcript)`.
 fn run(source: &str) -> (u32, Vec<u8>) {
+    run_at(source, 0)
+}
+
+/// Compiles and runs one source at an explicit image base, returning `(status, transcript)`.
+fn run_at(source: &str, base: u32) -> (u32, Vec<u8>) {
     let compiled = compile_source(source)
         .unwrap_or_else(|diagnostics| panic!("backend diagnostics:\n{diagnostics:?}"));
-    let mut machine = boot(&compiled);
+    let mut machine = boot_at(&compiled, base);
     run_until_halt(&mut machine)
 }
 
@@ -568,68 +575,92 @@ fn main() -> i32 {
 }
 
 #[test]
-fn s4b_constructs_are_clean_diagnostics() {
-    let cases = [
-        (
-            "struct literal",
-            r#"
+fn aggregates_and_pointers_execute() {
+    let source = r#"
 struct Pair {
     left: i32,
     right: i32,
 }
 
+fn sum(pair: Pair) -> i32 {
+    return pair.left + pair.right;
+}
+
 #[entry]
 fn main() -> i32 {
     let pair: Pair = Pair { left: 1, right: 2 };
-    return pair.left;
-}
-"#,
-        ),
-        (
-            "pointer indexing",
-            r#"
-#[entry]
-fn main() -> i32 {
-    let base: *u8 = "x";
-    return base[0] as i32;
-}
-"#,
-        ),
-        (
-            "address-of",
-            r#"
-#[entry]
-fn main() -> i32 {
-    let value: i32 = 1;
-    let pointer: *i32 = &value;
+    var copy: Pair = pair;
+    copy.left = 10;
+    let p: *Pair = &copy;
+    p[0].right = 20;
+    let base: *i32 = (&copy) as u32 as *i32;
+    if base[0] != 10 {
+        return 1;
+    }
+    if base[1] != 20 {
+        return 2;
+    }
+    if pair.right != 2 {
+        return 3;
+    }
+    if sum(copy) != 30 {
+        return 4;
+    }
     return 0;
 }
-"#,
-        ),
-        (
-            "dereference",
-            r#"
+"#;
+    let compiled = compile_source(source).expect("aggregates and pointers compile");
+    assert!(
+        compiled.asm.contains("call __memcpy"),
+        "the copy must go through the runtime primitive"
+    );
+    let (status, transcript) = run(source);
+    assert_eq!(status, 0);
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn compound_assignment_evaluates_the_target_once() {
+    // A compound target must be resolved once: `*(f()) += v` / `arr[g()] += v` evaluate the base
+    // exactly once (LANGUAGE §5 evaluation order), so a side-effecting base must not run twice.
+    let source = r#"
+static mut CALLS: i32 = 0;
+static mut VALUE: i32 = 0;
+
+fn next_value() -> *i32 {
+    CALLS += 1;
+    return &VALUE;
+}
+
+fn next_index() -> i32 {
+    CALLS += 1;
+    return 1;
+}
+
 #[entry]
 fn main() -> i32 {
-    let pointer: *i32 = 0 as *i32;
-    return *pointer;
-}
-"#,
-        ),
-    ];
-
-    for (name, source) in cases {
-        let errors = match compile_source(source) {
-            Ok(_) => panic!("{name}: expected an S4b backend diagnostic, but compilation succeeded"),
-            Err(errors) => errors,
-        };
-        assert!(
-            errors
-                .iter()
-                .any(|error| error.message.contains("implemented in S4b")),
-            "{name}: expected an `implemented in S4b` diagnostic, got {errors:?}"
-        );
+    *(next_value()) += 5;
+    if CALLS != 1 {
+        return 1;
     }
+    if VALUE != 5 {
+        return 2;
+    }
+    let zero: *[i32;3] = 0x002F0000 as *[i32;3];
+    var arr: [i32;3] = *zero;
+    arr[next_index()] += 3;
+    if CALLS != 2 {
+        return 3;
+    }
+    if arr[1] != 3 {
+        return 4;
+    }
+    return 0;
+}
+"#;
+    let (status, transcript) = run(source);
+    assert_eq!(status, 0, "a compound target base must be evaluated exactly once");
+    assert!(transcript.is_empty());
 }
 
 #[test]

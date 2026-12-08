@@ -1,10 +1,11 @@
-# `vlang` — V-lang frontend + backend core (S3/S4a)
+# `vlang` — V-lang compiler (S3/S4a/S4b)
 
 A strict, fully-diagnostic frontend for **V-lang v1** (`docs/specs/LANGUAGE.md` §2–8): lexer,
 parser, import resolution, name resolution, constant evaluation, type checking, struct layout and
 entry validation. **S4a adds the backend core**: a linear IR and deterministic vasm codegen for
 functions, frames, arguments, locals, globals/constants, strings, scalar expressions, control flow,
-casts and builtins. Aggregates, pointers and aggregate copies are S4b.
+casts and builtins. **S4b completes the language surface**: arrays, structs, pointers, address
+computation, copy-on-assign, aggregate parameters by pointer and the `__memcpy` runtime primitive.
 
 The crate is host-I/O-free: the library never touches the filesystem. Roots are passed in as
 [`SourceText`] and `import` declarations go through the injected [`SourceProvider`]; only the
@@ -57,12 +58,14 @@ the entry name.
    error does not cascade.
 4. **Check** — symbols → types → layout → const/static folding → bodies → entry validation, all
    order-independent with cycle detection. Poison types stop cascades.
-5. **Lower + emit** (S4a) — a checked unit is lowered to one linear IR function per V-lang function
-   (expressions become virtual-register ops, statements become labels/jumps), then emitted as vasm
-   text. `vlang::backend::compile` returns `Compiled { ir, asm }`; `asm` excludes the runtime
-   prelude, which `vrun lang build` prepends (`Language/runtime/rt0-halt.s`).
+5. **Lower + emit** (S4a/S4b) — a checked unit is lowered to one linear IR function per V-lang
+   function (expressions become virtual-register ops, statements become labels/jumps), then emitted
+   as vasm text. Aggregate values live in frame allocations or in the memory a pointer designates;
+   copies call `__memcpy`. `vlang::backend::compile` returns `Compiled { ir, asm }`; `asm` excludes
+   the runtime prelude, which `vrun lang build` prepends (`Language/runtime/rt0-halt.s` +
+   `Language/runtime/mem.s`).
 
-## Backend core (S4a)
+## Backend core (S4a) + aggregates (S4b)
 
 `vlang::backend::compile(unit, checked)` consumes only the parsed unit plus the frontend's `Checked`
 tables (`expr_type`, `type_syntax`, layouts, folded constants/statics, entry) — it never re-infers
@@ -72,18 +75,24 @@ not guessed.
 | Topic | Rule |
 |---|---|
 | IR | One linear op list per function over virtual registers; expressions left-to-right; labels + `branch-if-zero` for flow; a stable one-line-per-op dump (`--emit=ir`). |
-| Allocation | **Spill-all**: every virtual register owns one 4-byte frame slot; `t0`/`t1` compute, `t2` is the address scratch. No register allocator (a later hardening session may add one). |
-| Frame | `ra` at `fp-4`, saved `fp` at `fp-8`, 8 argument scratch slots at `fp-12…fp-40`, vreg *i* at `fp-44-4i`; `frame = 40 + 4·nregs`, multiple of 4; `fp` = caller's `sp`, so stack args 4–7 are at `0(fp)…12(fp)`. Offsets outside the signed 12-bit range (−2048…2047) are materialized (`li t2` + `add`). |
+| Allocation | **Spill-all**: every virtual register owns one 4-byte frame slot; `t0`/`t1` compute, `t2` is the address scratch. Aggregate locals/temporaries get aligned allocations **below** the register slots (`addr.local`); with no aggregates the frame is exactly the S4a layout. No register allocator (a later hardening session may add one). |
+| Frame | `ra` at `fp-4`, saved `fp` at `fp-8`, 8 argument scratch slots at `fp-12…fp-40`, vreg *i* at `fp-44-4i`, then aggregate allocations aligned downward; `frame = 40 + 4·nregs + aggregate bytes`, multiple of 4; `fp` = caller's `sp`, so stack args 4–7 are at `0(fp)…12(fp)`. Offsets outside the signed 12-bit range (−2048…2047) are materialized (`li t2` + `add`). |
 | Calls | ABI §2: evaluate args left-to-right, copy into the scratch slots, load `a0`–`a3`, push args 7→4 (`arg7` first), `call`, caller cleans `4·(n-4)`. `ra` is always saved; `a0` is the result. `extern fn` bodies are never emitted (the symbol comes from assembly). |
 | Sub-word values | Canonical 32-bit form in registers/slots: sign-extended for `i8`/`i16`, zero-extended for `u8`/`u16`/`char`, `bool` normalized to 0/1. Arithmetic/shift/bitwise results truncate back to the operand width; stores use `sb`/`sh`; loads use `lb/lbu/lh/lhu`. |
 | Logic | Comparisons produce 0/1 (`slt`/`sltu`, `xor` + `slti(u)`); `&&`/`||` short-circuit with labels; `!` is `xori 1`. Equality is sign-agnostic so `null == p` works on either side. |
 | Numerics | `div/divu/rem/remu/sll/srl/sra` map directly; division by zero and `i32::MIN / -1` follow ISA §4 / LANGUAGE §5. Shift counts use ISA low-5-bit masking, then the result truncates to the operand width. |
 | Casts | Widening integer→integer is the identity (values are already canonical); narrowing re-canonicalizes; `u32`↔`*T` is an identity. |
 | Globals | `static`/`static mut` emit as data sorted by name (`.align` + `.byte/.half/.word`), `&global` as `.word symbol`, bool as `.byte 0/1`, struct initializers flattened with `StructLayout` offsets/padding. Loads/stores go through `la` + the width-correct access. |
+| Aggregates | Structs/arrays live in memory, never in a register. Struct literals are written field by field in source order (aggregate fields copied with `__memcpy`); locals are initialised directly in their allocation or by copy; assignment/initialisation use `Op::MemCopy` → `call __memcpy` (LANGUAGE §5 memcpy semantics). |
+| Pointers | `&x` exposes the binding's storage (a scalar's typed slot or an aggregate allocation); `*p`, `p[i]` and field chains compute addresses (`+ i·sizeof(T)`, `+ field offset`) with typed loads/stores. `*p = v`, `p[i] = v`, `p[i].field = v` lower to stores; `u32 ↔ *T` casts are identities. |
+| Aggregate ABI | Parameters/arguments are pointers to caller-owned storage (ABI §2); `Op::Arg` stores the incoming pointer verbatim. Returning an aggregate by value is a frontend error and a clean backend diagnostic. |
+| Assignment order | `=` resolves the right-hand side before the target address (aggregate copies then run `__memcpy` after both addresses are resolved); compound assignments resolve the target storage once, read it, then evaluate the right-hand side and write. (LANGUAGE §5 fixes operand order but not target-vs-value order; pinned by `compound_assignment_evaluates_the_target_once`.) |
+| Memory accesses | Every load is typed (`lb/lbu/lh/lhu/lw`) and canonicalised; every store is typed (`sb/sh/sw`). Local scalar reads re-canonicalise their slot, so a narrow pointer write cannot leave a non-canonical value (this is the only S4a golden delta: one `sltu` on the golden's bool read). |
+| Runtime symbols | Codegen emits `__memcpy` calls for aggregate copies; `Language/runtime/mem.s` also provides `__memset`, `__strlen`, `__streq` (ABI documented in `Language/runtime/README.md`; callable from V-lang via `extern fn`). |
 | Strings | Deduplicated by bytes; labels are assigned on first use (`__vl.str.N`) and the data is emitted sorted by bytes. Identical literals share one address (so pointer equality of identical literals is true). |
 | Symbols/labels | Program symbols keep their V-lang names (ABI §2, no mangling). Internal labels contain a dot (`__vl.L<fn>.<n>`, `__vl.L<fn>.ret`, `__vl.str.N`) and therefore cannot collide with V-lang identifiers. |
 | Entry | The runtime `_start` calls `main`; `main`'s value returns in `a0` (`void main` → `a0 = 0`). The backend does not emit the runtime and does not require an `#[entry]`; `vrun lang build` requires one for image/IR/asm builds (the `--emit=ast` dump is frontend-only and needs none). `--rt0=kernel` is rejected until S6a. |
-| S4b gaps | Indexing, field access, struct literals, `&`/`*`, aggregate params/returns and aggregate copies produce `backend: … is implemented in S4b` diagnostics with the real span — never a panic. |
+| v1 gaps | Aggregate return-by-value and aggregate casts are clean span-cited backend diagnostics (the frontend already rejects both). Constant aggregates (`const P: Point = Point { … }` used at run time) are not materialised by codegen yet — copy through a `static` instead. There are no user-reachable panics: unsupported constructs are span-cited diagnostics, and internal codegen invariants fail fast rather than writing to a wrong address. |
 | Determinism | Functions and statics sorted by name, strings by bytes, `BTreeMap`/`Vec` only. Two compiles of the same unit are byte-identical (`tests/backend_core.rs` pins golden asm + IR and hashes repeated runs). |
 
 `li`/`la` are emitted as vasm pseudos; the assembler expands `li` to `LUI`+`ORI` (the `ORI` is
@@ -108,7 +117,8 @@ rules.
 | `*void` | Rejected; use `*u8`. |
 | Empty structs | Rejected (a zero-sized aggregate breaks address semantics). |
 | Field access | No auto-deref: `p.x` on `*S` is an error; read `(*p).x` (a field write through a pointer is `p[0].field`). |
-| Aggregates | Allowed as parameters/arguments by the frontend (ABI §2 passes them by pointer); returning one by value is an error. The S4a backend reports aggregate params/returns/locals as S4b. |
+| Aggregates | Structs/arrays are values with `memcpy` assignment and identity for parameter passing; they travel **by pointer** per ABI §2 (caller-owned storage) and returning one by value is an error. Codegen keeps them in memory: locals are frame allocations, parameters are pointers, and every copy calls `__memcpy`. |
+| Array seeds | Because the grammar has no array literal, a local array is initialised by copying an array value or dereferencing a `*[T; N]` (the exec tests seed from zeroed RAM); the exec fixtures pin this documented v1 idiom. |
 | Pointer comparisons | `==`/`!=` only (same pointer type or `null`); relational operators are rejected. |
 | Shifts | Both operands must have the same integer type. |
 | Indexing | Index must be `i32` or `u32`; array or pointer base only; no bounds checks. |
@@ -143,29 +153,42 @@ cargo test -p vlang
     determinism is also hash-checked.
   - Layout/const assertions and CLI behaviour (`check`, `emit-ast`, exit codes 0/1/2).
 
-Session DoD gate (S4a brief, from the repo root):
+Session DoD gate (S4b brief, from the repo root):
 
 ```
 scripts/gates/task-gate.sh \
-  "rm -rf /var/tmp/opencode/s4a && mkdir -p /var/tmp/opencode/s4a" \
-  "cargo test -p vlang --test backend_core" \
-  "cargo build --workspace" \
-  "cargo run -p vrun -- lang build examples/hello.vl -o /var/tmp/opencode/s4a/hello.vbin" \
-  "cargo run -p vrun -- run /var/tmp/opencode/s4a/hello.vbin --transcript /var/tmp/opencode/s4a/hello.txt --max-instr 200000" \
-  "grep -q 'hello from v-lang' /var/tmp/opencode/s4a/hello.txt"
+  "rm -rf /var/tmp/opencode/s4b && mkdir -p /var/tmp/opencode/s4b" \
+  "cargo test -p vlang --test exec" \
+  "cargo run -p vrun -- lang build examples/fib.vl -o /var/tmp/opencode/s4b/fib.vbin" \
+  "cargo run -p vrun -- run /var/tmp/opencode/s4b/fib.vbin --transcript /var/tmp/opencode/s4b/fib.txt --max-instr 2000000" \
+  "grep -q 'fib(10) = 55' /var/tmp/opencode/s4b/fib.txt" \
+  "cargo run -p vrun -- lang build tests/exec/base_slot.vl --base 0x00150000 -o /var/tmp/opencode/s4b/slot.vbin" \
+  "cargo run -p vrun -- run /var/tmp/opencode/s4b/slot.vbin --transcript /var/tmp/opencode/s4b/slot.txt --max-instr 200000" \
+  "grep -q 'slot base ok' /var/tmp/opencode/s4b/slot.txt" \
+  "cargo build --workspace"
 ```
 
 Crate regression commands: `cargo test -p vlang`,
 `cargo run -p vlang -- check tests/frontend/ok/minimal.vl`,
 `cargo run -p vlang -- emit-ast tests/frontend/ok/minimal.vl`.
 
-## Backend tests (S4a)
+## Backend tests (S4a/S4b)
 
 `tests/backend_core.rs` compiles programs with the real `analyze` + `backend::compile` pipeline,
-assembles them with `vasm` (prepending the halt runtime), boots `vcpu` + `vdev` directly (mirroring
-`vrun`'s loader/runner) and asserts the transcript/`HALT` status. It also pins a golden
+assembles them with `vasm` (prepending `rt0-halt.s` + `mem.s`), boots `vcpu` + `vdev` directly
+(mirroring `vrun`'s loader/runner) and asserts the transcript/`HALT` status. It pins a golden
 program-only asm + IR pair (`tests/backend/{core.vl,core.asm,core.ir}`; regenerate via the
 `#[ignore]`d updater only when the change is intended) and checks determinism across two independent
-runs. `examples/hello.vl` is part of the suite: it must print `hello from v-lang` and exit 0; the
-shipped `vrun lang build` → `vrun run` path for the same example is the Session DoD gate in the
-Tests section above.
+runs. `examples/hello.vl` is part of the suite: it must print `hello from v-lang` and exit 0.
+
+`tests/exec.rs` is the S4b execution suite. It discovers the data programs in `tests/exec/` (repo
+root, `<name>.vl` + exact `<name>.out` transcript + `<name>.exit` status — the S2 corpus
+convention), compiles each through the real pipeline, assembles `rt0-halt.s` + `mem.s` + program,
+boots `vcpu` + `vdev` directly (the `vrun` timer sync is not exercised: no fixture reads time or enables interrupts), and asserts transcript and status. `tests/exec/base_slot.vl`
+is built at the app slot base `0x0015_0000` to pin `--base` biasing for aggregate addresses;
+`examples/fib.vl` must print `fib(10) = 55\nrec(10) = 55\n`; a determinism test recompiles
+`struct_copy.vl` and compares IR, asm and an FNV-1a hash. 22 fixtures cover arithmetic edges,
+control flow, recursion, >4 arguments, globals, strings, arrays, array/struct parameters, struct
+literals and copies, pointers/`p[i]`, pointer casts, sub-word accesses, bools, `sizeof`/`alignof`,
+nested arrays, large copies, linked nodes, static structs, runtime `__memset`/`__memcpy` ABIs, aggregate stack arguments
+forwarded between aggregate parameters, and array-typed struct fields (index/copy/address).

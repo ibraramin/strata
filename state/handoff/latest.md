@@ -1,102 +1,106 @@
-# Handoff — S4a — V-lang backend core
+# Handoff — S4b — V-lang aggregates + execution suite
 
-> Regenerated at the END of the S4a session from `state/handoff/TEMPLATE.md`. This file supersedes
-> the S3 handoff; the next session starts at `docs/sessions/S4b-aggregates-exec.md`.
+> Regenerated at the END of the S4b session from `state/handoff/TEMPLATE.md`. This file supersedes
+> the S4a handoff; the next session starts at `docs/sessions/S5-gpu-spark.md`.
 
 ## Objective (what this session was asked to deliver)
 
-Compile the core of V-lang to vasm and run it: functions, arguments, stack frames, globals,
-constants, strings, all scalar expressions/control flow, casts, and builtins. End state:
-`examples/hello.vl` compiles, prints `hello from v-lang` over the emulated UART, and exits 0.
-**Out of scope:** arrays, structs, pointers (`&`/`*`/`p[i]`), aggregate copies (S4b); no optimizer,
-no spark (S5).
+Complete the V-lang language surface for OS/app work — arrays, structs, pointers (`&`, `*`, `*p = v`,
+`p[i]`), copy-on-assign, aggregate parameters by pointer, and the runtime memory primitives — and
+prove it on the machine with a 20+ program execution suite, a `--base 0x0015_0000` slot test, and
+`examples/fib.vl` printing `fib(10) = 55`, keeping `examples/hello.vl` green.
 
 ## Phase / status
 
-- Phase: S4a — **GREEN**. DoD gate 6/6 on the final tree; `backend_core` 19 passed / 1 ignored;
-  workspace 408 non-doctest tests + 3 doctests.
-- Commit: `S4a: V-lang backend core` (hash assigned at commit; the commit contains this handoff).
-- Contracts touched: **none** — `git diff -- docs/specs` is empty; no ADR was needed. `Cpu/`,
-  `Language/vasm/`, `Drivers/`, `tests/frontend/` are untouched; `Language/vlang/src/sema` only
-  gained two additive span-table lookups.
-- Panel: round 1 (R1 and Q2 CHANGES_REQUESTED; R2 and Q1 APPROVED) → all blocking findings fixed →
-  round 2 (R1/Q2 APPROVED) + a fresh confirmation lane **APPROVED**. Zero unresolved blocking
-  findings.
+- Phase: S4b — **GREEN**. DoD gate 9/9 on the final tree; `cargo test -p vlang --test exec` = 3
+  tests (22 fixtures + fib + determinism); workspace 415 passed + 1 ignored. Panel: R1/R2/Q1
+  APPROVED, Q2 CHANGES_REQUESTED → APPROVED, fresh confirmation APPROVED; zero blocking findings.
+- Commit: `S4b: V-lang aggregates + exec suite` (hash assigned at commit; contains this handoff).
+- Contracts touched: **none** — `git diff -- docs/specs` is empty; no ADR needed. `Cpu/`,
+  `Language/vasm/`, `Drivers/`, `tests/frontend/`, `tests/conformance/` and the frontend goldens are
+  untouched. `Language/vlang/src/sema` was not modified at all this session.
 
 ## What this session actually did
 
-1. Read `AGENTS.md`, `state/`, `docs/activeContext.md`, the S4a brief, LANGUAGE §5–8, ABI §2–5 and
-   ISA §2–4/§9; ran the north-star alignment check (S4a serves the "own systems language" pillar; no
-   drift; the founder-owned NORTH-STAR "Current stage" line is still stale — see next actions).
-2. Exported the frontend's already-computed type tables additively: `Checked::expr_type(span)` and
-   `Checked::type_syntax(span)` (private maps filled in `check::finish`), so codegen never re-infers
-   types. No parser/AST/diagnostic change; all frontend goldens byte-identical.
-3. Delegated the backend to a writer (`backend::{ir,emit}`, ~1,950 lines) and the CLI/runtime wiring
-   to a second writer (`Tools/vrun/src/lang.rs`, `Language/runtime/rt0-halt.s`), then integrated and
-   reviewed both: linear IR over vregs, spill-all slot emission, ABI §2 calls, sub-word
-   canonicalisation, globals/strings data, builtins, clean S4b diagnostics, `vrun lang build` with
-   `--base/--rt0/--emit`.
-4. Delegated the golden/execution suite (`tests/backend_core.rs`, `tests/backend/*`) and
-   `examples/hello.vl`; generated the program-only asm/IR goldens from the compiler's own output.
-5. Ran the DoD gate; then the 4-lane panel. R1 found a real defect (`Op::MmioWrite` loaded the
-   device address into `t2` before the value, and a large-frame value load clobbered `t2`, silently
-   targeting the stack); fixed value-first and added a mutation-verified regression. Q2 found three
-   evidence gaps (8-arg stack positions 6–7, `unreachable`, bitwise/`!`); closed with five tests.
-6. Re-ran the affected lanes plus a fresh confirmation lane (all APPROVED), re-ran the gate on the
-   final tree, and updated `CHANGELOG.md`, `docs/activeContext.md`, `state/session-state.json` and
-   this handoff.
+1. Read `AGENTS.md`, `state/`, `docs/activeContext.md`, the S4b brief, LANGUAGE §5/§6, ABI §2/§4,
+   ISA §2–4/§9 and the S4a backend; ran the north-star alignment check (S4b serves the "own systems
+   language" pillar; no drift; the founder-owned NORTH-STAR "Current stage" is still stale).
+2. Extended the IR and emitter with the aggregate model: memory-only aggregate values, `AddrSlot`,
+   `AddrLocal`, typed `Load`/`Store`, `MemCopy`, and aligned `LocalSlot` frame allocations; added
+   address computation for `&`, `*`, `p[i]` and field chains; lowered struct literals, aggregate
+   local init/assign, aggregate arguments (ABI §2 pointers) and typed sub-word accesses; local
+   scalar reads re-canonicalise their slot so narrow pointer writes stay canonical.
+3. Delegated the runtime/wiring slice (`Language/runtime/mem.s`, runtime README, `vrun lang build`
+   prepends `rt0-halt.s` + `mem.s`) to a writer and verified it (hello still builds and runs).
+4. Wrote `Language/vlang/tests/exec.rs` and 22 data programs under `tests/exec/` with exact
+   `.out`/`.exit` companions (the S2 corpus convention), the repo-root location the brief's gate
+   command uses; added the slot-base fixture (`--base 0x0015_0000`), the fib example test and an
+   aggregate determinism/hash test; updated `backend_core.rs` (runtime mem prelude, aggregate
+   execution test replacing the obsolete S4b-diagnostics test) and the `backend/mod.rs` unit test.
+5. Deliberately regenerated `tests/backend/core.{asm,ir}` (the only golden delta: the bool local read
+   now re-canonicalises, one `sltu`, frame +4 bytes). Verified the diff contains nothing else.
+6. Wrote `examples/fib.vl`, updated `Language/vlang/README.md`, `Language/README.md`,
+   `Language/runtime/README.md`, `Tools/vrun/README.md`, `CHANGELOG.md`, `docs/activeContext.md`,
+   `state/session-state.json` and this handoff; then the 4-lane panel and the closing commit.
 
 ## Decisions made (append-only; mirrored into state/session-state.json)
 
-- **Backend placement.** `vlang::backend::{ir,emit}` behind
-  `compile(&TranslationUnit, &Checked) -> Result<Compiled { ir, asm }, Vec<Diagnostic>>`. The
-  library stays host-I/O-free and zero-regular-dependency; `vcpu`/`vasm`/`vdev` are dev-deps only
-  (execution tests). `Compiled.asm` excludes the runtime prelude.
-- **IR/allocation.** One linear op list per function over virtual registers, stable textual dump;
-  spill-all emission (every vreg owns a 4-byte fp-relative slot, `frame = 40 + 4·nregs`,
-  ra@fp-4, fp@fp-8, 8 arg-scratch slots fp-12..fp-40, vreg *i* @ fp-44-4i). No register allocator.
-- **Calls (ABI §2).** Evaluate args left-to-right into scratch slots, load `a0`–`a3`, push args 7→4
-  (arg4 at `0(sp)`), caller cleans; `ra` always saved; `extern fn` bodies are never emitted;
-  result in `a0`, narrowed/zero-extended to the declared return type.
-- **Sub-word values.** Canonical 32-bit in registers/slots (sign/zero-extended; bool 0/1),
-  truncated after arithmetic/shift/bitwise ops; loads `lb/lbu/lh/lhu`, stores `sb/sh`; shift
-  counts mask per ISA low 5 bits and then the result truncates to the operand width.
-- **Logic/numerics.** Comparisons yield 0/1 (`slt/sltu`, `xor`+`slti(u)`); `&&`/`||` short-circuit;
-  `!` = `xori 1`; `div/divu/rem/remu` map directly (ISA semantics match LANGUAGE §5); equality is
-  sign-agnostic so `null == p` works on either side.
-- **Data/symbols.** Functions and statics sorted by name; strings deduped by bytes (labels on first
-  use, emitted sorted by bytes); internal labels contain `.` (`__vl.L<fn>.<n>`, `__vl.L<fn>.ret`,
-  `__vl.str.N`) so they cannot collide with V-lang identifiers; struct statics flatten with layout
-  offsets/padding (data-only; aggregate runtime values are S4b).
-- **Runtime/wiring.** `Language/runtime/rt0-halt.s` = `_start: call main; halt`; `vrun lang build`
-  embeds it via `include_str!`, composes runtime + program in one vasm unit, and delegates
-  `--base`/stack-top to vasm. `--emit=ast|ir|asm` prints to stdout and writes no image (`-o`
-  optional); `--rt0=kernel` (S6a) and `--target` (S5) are rejected with exit 2 rather than faked.
-- **S4b gaps.** Indexing, field access, struct literals, `&`/`*`, aggregate params/returns/locals
-  and aggregate copies return `backend: … is implemented in S4b` diagnostics with the real span —
-  never a panic. A missing `expr_type`/`type_syntax` entry after a clean check is an internal error.
-- **Panel round 1 fixes.** R1: `Op::MmioWrite` value-before-address (regression
-  `large_frame_mmio_write_targets_the_device`, mutation-verified). Q2: `stack_arguments_six_and_seven`
-  (8 args, `0(fp)`/`12(fp)`, 4 pushes, status 204), `unreachable_emits_ebreak`,
-  `bitwise_and_logical_operators`, `void_main_returns_zero`, `static_data_for_bool_and_struct`.
-  Doc corrections: README hello-test path, entry rule for `--emit=ast`, string-label wording,
-  aggregate layer split, 12-bit offset range, `li` ORI omission, exact six-command DoD block.
+- **Aggregates are memory-only.** Structs/arrays never occupy a vreg: an aggregate local is an
+  aligned frame allocation (`LocalSlot`) below the vreg slots, an aggregate parameter is the ABI §2
+  pointer, and aggregate values in expressions are always addresses. `&x` for a scalar exposes the
+  binding's typed 4-byte slot; for an aggregate it exposes the allocation.
+- **Frame.** `frame = 40 + 4·nregs` plus aggregate allocations laid out downward with natural
+  alignment and the total rounded to 4; functions without aggregates keep the S4a frame byte-for-byte.
+- **Copy semantics.** Assignment/initialisation of aggregates, struct-literal aggregate fields and
+  element copies lower to `Op::MemCopy` → `call __memcpy` (LANGUAGE §5 memcpy semantics). Struct
+  literals are written field by field in source order (evaluation order preserved); a literal used
+  as a local initialiser fills the destination directly, otherwise it fills a temporary.
+- **Typed accesses.** Every memory read is `lb/lbu/lh/lhu/lw` + canonicalisation, every write is
+  `sb/sh/sw`; `u32 ↔ *T` casts are identities. Local scalar reads re-canonicalise from their slot, so
+  a narrow pointer write (`*p = -1` through `*i8`) is observed correctly — the deliberate golden
+  delta.
+- **Runtime.** `Language/runtime/mem.s` implements `__memcpy(dst,src,len)->dst`,
+  `__memset(dst,byte,len)->dst`, `__strlen(s)->len`, `__streq(a,b)->0/1` byte-by-byte with
+  caller-saved registers only; `vrun lang build` prepends `rt0-halt.s` then `mem.s` (CLI unchanged).
+  `__strlen`/`__streq` are callable from V-lang via `extern fn`; `tests/exec/runtime_mem.vl` pins
+  `__memset`/`__memcpy` (fill byte, `len = 0`, `a0 = dst`) and `tests/exec/strings.vl` pins
+  `__strlen`/`__streq` (equal, mismatch, prefix, empty cases).
+- **Execution suite.** `tests/exec.rs` (crate) discovers `tests/exec/*.vl` (repo root), one sorted
+  loop, exact `<name>.out`/`<name>.exit`, `base_slot.vl` at `0x0015_0000`; 22 fixtures + the fib
+  example + a determinism test (byte equality plus a hard-coded FNV-1a of `struct_copy.vl` asm, so
+  aggregate codegen is pinned across processes). The harness owns the filesystem reads; the `vlang`
+  library remains host-I/O-free.
+- **Assignment order.** `=` stores evaluate the right-hand side before the target address; compound
+  assignments resolve the target storage once (read, compute, write). LANGUAGE §5 fixes operand order
+  but not target-vs-value order; the choice is documented in the README and pinned by
+  `compound_assignment_evaluates_the_target_once` (a side-effecting `*(f())`/`arr[g()]` base runs once).
+- **Deliberate non-goals kept.** Aggregate return-by-value and aggregate casts remain errors;
+  constant aggregates (`const P: Point = …` used at run time) are a clean diagnostic rather than
+  materialised storage. `&array` follows the contract and decays to `*T` (`pointer_to` applies the
+  element decay; `&arr` is the element pointer, `&[[i32;3];2]` is `*[i32;3]`).
+- **Array seeds.** v1 has no array literal; fixtures seed a local array by copying `*(ptr to [T;N])`
+  from zeroed RAM (`0x002F_0000`), the documented "arrays are populated through pointers" idiom.
 
 ## Open risks / known debt
 
-- Spill-all codegen is deliberately unoptimized (one frame slot per vreg); a register allocator is
-  an S9 hardening candidate and would regenerate the asm golden.
-- `--base != 0` through `vrun lang build` is not pinned by a test (only vasm's base/stack-top rule
-  is). Follow-up: a header assertion at a slot base.
-- `--emit=ir|asm` and image builds require an `#[entry]`; `--emit=ast` does not. CLI success paths
-  for `--emit`/`-o` are exercised by the DoD gate, not by `cargo test -p vrun`.
-- `syscall` execution cannot be tested in halt mode (`ECALL` traps with `mtvec == 0`); it is
-  asm-asserted only until S6a's trap stub.
-- Dead jumps after `return`/if-else joins are emitted (size-only, deterministic, golden-pinned); no
-  peephole pass in S4a.
-- The `u32` for-range wrap concern raised by R1 was checked and retracted: the body only runs for
-  `var < hi`, the increment reaches `hi`, then `hi < hi` exits — every exclusive bound terminates.
-- Reviewer lanes have no shell (as in S1–S3), so their verdicts are static/log-based; the
+- Spill-all codegen remains unoptimized (a register allocator is an S9 hardening candidate; it would
+  regenerate the asm golden).
+- `__memcpy` is byte-granular (correct, deterministic, slower than a word fast path); aggregate copies
+  are not inlined.
+- Constant aggregate values are not materialised at run time (documented v1 codegen gap; copy through
+  a `static`).
+- `&array` decays to `*T` per LANGUAGE §5 (one level for nested arrays: `&[[i32;3];2]` is
+  `*[i32;3]`), matching the frontend's `address_of_an_array_decays` test; there is no divergence.
+- Alias writes to a scalar local are canonicalised on read, but the bytes outside the declared width
+  in its 4-byte slot are padding that only raw alias accesses can observe (unchecked by contract).
+- The exec suite pins one non-zero base (`0x0015_0000`); other slot bases are covered only by the
+  loader/vasm tests.
+- The runtime symbols `__memcpy/__memset/__strlen/__streq` are not in the sema reserved list: a
+  V-lang *definition* named `__memcpy` reaches assembly as a duplicate symbol rather than a sema
+  error (extern declarations must stay legal). Follow-up: a definition-only reserved rule.
+- Aggregate assignment to an existing value materialises a temporary before `__memcpy` (declaration
+  paths fill in place); deliberate — no optimizer in S4b.
+- Reviewer lanes have no shell (as in S1–S4a), so their verdicts are static/log-based; the
   orchestrator's gate log is the execution evidence.
 
 ## Blockers
@@ -105,95 +109,109 @@ no spark (S5).
 
 ## Next actions (ordered)
 
-1. Start a **fresh** session with the S4b kickoff prompt from
-   `docs/sessions/S4b-aggregates-exec.md`; read this handoff first (the backend's rules and the
-   golden/exec harness are S4b's inputs).
-2. S4b: arrays/structs/pointers (`&`/`*`/`p[i]`), aggregate copies and aggregate params/returns
-   per ABI §2, plus the exec suite; keep `cargo test -p vlang` as the regression net.
-3. Keep `vlang` host-I/O-free; any new file handling stays in the bin/`vrun`.
+1. Start a **fresh** session with the S5 kickoff prompt from `docs/sessions/S5-gpu-spark.md`; read
+   this handoff first (the language now covers everything the kernel/apps need).
+2. S5: vgpu + spark target (the language's shader dialect) — no S5 work was pulled into S4b.
+3. Optional follow-ups: a definition-only reserved rule for runtime symbols (sema),
+   constant-aggregate materialisation (with an exec fixture), a word-wise `__memcpy` fast path, and
+   CLI success-path tests for `--emit`/`-o`.
 4. **Founder action:** `docs/NORTH-STAR.md` §"Current stage" still says "Next phase: S1"; it is
    founder-owned and must not be edited by agents — update at the next planning pass.
-5. Follow-ups: `vrun lang build --base <slot>` header assertion; optional CLI success-path tests.
 
 ## Uncommitted files
 
-None at close — the closing commit contains `Cargo.lock`, `Language/README.md`,
-`Language/vlang/Cargo.toml`, `Language/vlang/README.md`, `Language/vlang/src/{lib.rs,backend/**,
-sema/mod.rs,sema/check.rs}`, `Language/vlang/tests/{backend_core.rs,backend/**}`,
-`Language/runtime/**`, `Tools/vrun/{Cargo.toml,README.md,src/main.rs,src/lang.rs,tests/cli.rs}`,
-`examples/hello.vl`, `CHANGELOG.md`, `docs/activeContext.md`, `state/session-state.json`,
-`state/handoff/latest.md`.
+None at close — the closing commit contains `Language/vlang/src/backend/{ir,emit,mod}.rs`,
+`Language/vlang/tests/{backend_core.rs,exec.rs,backend/core.asm,backend/core.ir}`,
+`Language/vlang/README.md`, `Language/runtime/{mem.s,README.md}`, `Language/README.md`,
+`Tools/vrun/{README.md,src/lang.rs}`, `tests/exec/**`, `examples/fib.vl`, `CHANGELOG.md`,
+`docs/activeContext.md`, `state/session-state.json`, `state/handoff/latest.md`.
 
 ## Verification table (claim → command → observed)
 
 | Claim | Command | Observed |
 |---|---|---|
-| DoD gate, 6/6 | `scripts/gates/task-gate.sh "rm -rf /var/tmp/opencode/s4a && mkdir -p /var/tmp/opencode/s4a" "cargo test -p vlang --test backend_core" "cargo build --workspace" "cargo run -p vrun -- lang build examples/hello.vl -o /var/tmp/opencode/s4a/hello.vbin" "cargo run -p vrun -- run /var/tmp/opencode/s4a/hello.vbin --transcript /var/tmp/opencode/s4a/hello.txt --max-instr 200000" "grep -q 'hello from v-lang' /var/tmp/opencode/s4a/hello.txt"` | `GATE PASSED (6 command(s))`, every step `PASS`, final tree |
-| Backend suite green | `cargo test -p vlang --test backend_core` | 19 passed; 0 failed; 1 ignored (`golden_updater`); 20 `#[test]` fns |
-| Crate suite green | `cargo test -p vlang` | 136 lib + 13 frontend + 19 backend_core + 1 doctest = 169 executed (+1 ignored) |
-| Workspace regression green | `cargo test --workspace` | 408 non-doctest: vcpu 168 + vasm 36 + vdev 19 + vrun 17 + vlang 169 (136 lib + 13 frontend + 19 backend + doctest); +3 doctests (vcpu/vasm/vlang) |
+| DoD gate, 9/9 | the brief's exact `scripts/gates/task-gate.sh …` block (fib + slot + workspace) | `GATE PASSED (9 command(s))`, every step `PASS` on the final tree (`/var/tmp/opencode/s4b-gate.log`) |
+| Exec suite green | `cargo test -p vlang --test exec` | 3 passed, 0 failed; `PASS <name>` for all 22 fixtures (visible with `--nocapture`), incl. `base_slot (base 0x00150000, 0)` |
+| Crate suite green | `cargo test -p vlang` | 173 executed: 136 lib + 20 backend_core + 3 exec + 13 frontend + 1 doctest (+1 ignored golden updater) |
+| Workspace green | `cargo test --workspace` | 415 passed, 0 failed, 1 ignored (412 non-doctest + 3 doctests) |
 | Clippy clean | `cargo clippy --workspace --all-targets -- -D warnings` | `Finished`, no warnings |
-| Golden asm + IR exact | `cargo test -p vlang --test backend_core golden_asm_and_ir` | 1 passed; byte-equal program-only `tests/backend/core.{asm,ir}` |
-| Determinism | `codegen_is_deterministic` | 1 passed; two independent analyze+compile runs byte-identical IR+asm, equal FNV-1a hash |
-| Hello (DoD path) | `vrun lang build examples/hello.vl -o … && vrun run … --transcript … --max-instr 200000` | `size=652 entry=0x0 load=0x0 stack_top=0xf0000`; `steps=501 fetched=501 exit=0`; transcript 18 bytes, sha256 `4a2d6fb135794f41591de904c35e6b7466e453eabef6f1c5a371068d274020a5`; vbin sha256 `dc5811935226d3c7526acb519931cea1f63e43a44186db3e3e61df356b715447` |
-| Hello in the suite | `examples_hello_prints_and_exits_zero` | 1 passed; transcript `b"hello from v-lang\n"`, status 0 |
-| ABI args ≤4 / >4 / 8 | `calling_convention_at_four_and_above`; `stack_arguments_six_and_seven` | 4- and 6-arg calls (2 pushes, status 0); 8-arg call (4 pushes, `lw t0, 0(fp)` and `lw t0, 12(fp)`, status 204 = 1+4+9+16+25+36+49+64) |
-| Control flow | `control_flow_executes` | 1 passed; if/else-if/else + while + for + break/continue → status 75 (re-derived 60+6+5+4) |
-| Short-circuit | `short_circuit_skips_right_hand_side` | 1 passed; `false && bump()`, `true || bump()` leave COUNT 0 |
-| Globals/consts/recursion | `globals_consts_and_recursion` | 1 passed; `static mut` accumulator → 15, const string bytes in data, factorial(6) = 720 |
-| Strings deduped + NUL | `strings_are_deduped_and_zero_terminated` | 1 passed; one `__vl.str.` label, one `.byte …, 0` run, pointer equality true |
-| Casts/sub-word wrap | `casts_and_subword_wrap` | 1 passed; i8/u8/i16/u16 add + shift wrap, signed vs unsigned `>>`, narrowing/widening |
-| Division semantics | `division_semantics` | 1 passed; `-7/2=-3`, `-7%2=-1`, `INT_MIN/-1=INT_MIN`, `/0=0xFFFF_FFFF`, `%0=dividend` (signed and unsigned) |
-| Bitwise/unary ops | `bitwise_and_logical_operators` | 1 passed; `& | ^ ~ !`, u8 truncation, `~0=-1`, `-16>>2=-4` |
-| Builtins mmio + HALT | `builtins_mmio_read_write_and_halt` | 1 passed; transcript `b"AB"`, `mmio_read32(STATUS)=1`, `HALT(7)` → status 7 |
-| `unreachable` | `unreachable_emits_ebreak` | 1 passed; asm contains `ebreak`; never-taken branch executes 0 |
-| `sizeof`/`alignof` | `sizeof_alignof` | 1 passed; `sizeof(i32)=4`, `alignof(i16)=2`, struct 12/4 |
-| void `main` | `void_main_returns_zero` | 1 passed; status 0, transcript `Z` |
-| Static bool/struct data | `static_data_for_bool_and_struct` | 1 passed; `FLAG: .byte 1`; `PAIR: .byte 7 / .space 3 / .word 9` |
-| S4b diagnostics, no panic | `s4b_constructs_are_clean_diagnostics` | 1 passed; struct literal, `p[i]`, `&x`, `*p` → `Err` containing `implemented in S4b` |
-| Large-frame MMIO (R1) | `large_frame_mmio_write_targets_the_device` | 1 passed; 520 locals → `li t2,` + transcript `b"A"`; mutation check: old order fails `left: [] right: [65]` |
+| fib transcript | `vrun lang build examples/fib.vl -o …/fib.vbin` + `run --transcript …/fib.txt --max-instr 2000000` | `size=1779`, `steps=9869 fetched=9869 exit=0`; transcript `fib(10) = 55\nrec(10) = 55\n`, sha256 `f05d3f344d6e36b83496dbc5da271d25a4a7654ccee3d1321a42b788a9ec2f00` |
+| Slot-base biasing | `vrun lang build tests/exec/base_slot.vl --base 0x00150000 -o …/slot.vbin` + run | header `entry=0x00150000 load=0x00150000 stack_top=0x00160000 size=1742`; transcript `slot base ok\n`, sha256 `e61f10d4fd04a7c3c3dca4d5fa99ca4ff61c947bf444f5f164091351f576ef7a` |
+| hello stays green | `vrun lang build examples/hello.vl` + run | `size=812`, `steps=555 exit=0`, transcript `hello from v-lang\n`, sha256 `4a2d6fb135794f41591de904c35e6b7466e453eabef6f1c5a371068d274020a5` (unchanged from S4a) |
+| Aggregate goldens unchanged except the deliberate delta | `cargo test -p vlang --test backend_core golden_asm_and_ir` + regenerated diff review | 1 passed; diff contains only the bool-read `sltu`, the +1 vreg slot shift and frame 264→268; no new function or data change |
+| Determinism | `codegen_is_deterministic`; `aggregate_codegen_is_deterministic` | 1 passed each; byte-identical IR+asm across independent runs; FNV-1a asm hash `0x3ebc009a413faddd` (core) and a hard-coded `0x43b617129daf1125` pin for `struct_copy.vl` (cross-process) |
+| Aggregate copies use the runtime | `cargo test -p vlang --lib backend::tests::compiles_aggregates_and_pointer_code`; exec asm | 1 passed; `call __memcpy` in the asm, `memcpy` in the IR |
+| Runtime primitives | `tests/exec/{runtime_mem,strings}.vl` (`extern fn __memset/__memcpy/__strlen/__streq`) | PASS, exit 0 (`__memset` fill + `len 0`; `__memcpy` 4 bytes + `len 0`; both return `a0 = dst`; `__strlen("v-lang") == 6`; `__streq` equal/mismatch/prefix/empty) |
+| Aggregate stack argument + forwarding | `tests/exec/struct_copy.vl` (`forward(…, ctr: Counter)` → `sum_counter(ctr)`) | PASS, exit 0 (aggregate arg 4 travels on the stack as a pointer and is forwarded to another aggregate parameter) |
+| Array-typed struct field | `tests/exec/large_copy.vl` (`struct Grid { cells: [i32;4], tag: i32 }`) | PASS, exit 0 (`g.cells[i]` reads/writes, whole-struct copy includes the array, `&g.cells` decays to `*i32`, `sizeof(Grid) = 20`) |
+| `&array` decay | `tests/exec/{pointer_index,matrix,runtime_mem,large_copy}.vl` | PASS, exit 0 (`&halves` → `*i16`, `&grid` → `*[i32;3]`, `&buf` → `*u8`, `&g.cells` → `*i32`) |
+| Compound target evaluated once | `cargo test -p vlang --test backend_core compound_assignment_evaluates_the_target_once` | 1 passed (a side-effecting `*(f())`/`arr[g()]` base runs exactly once) |
+| Copy-on-assign independence | `tests/exec/{struct_copy,arrays,large_copy,matrix}.vl` | PASS, exit 0 (mutating the copy never changes the original) |
+| ABI aggregate params | `tests/exec/{array_param,struct_copy}.vl` | PASS, exit 0 (callee reads caller storage; field writes through `*T` land) |
+| Sub-word alias canonicalisation | `tests/exec/subword_mem.vl` | PASS, exit 0 (`*i8 = -1` through a pointer, then the `i8` local reads `-1`) |
+| S4b unit test rewritten | `cargo test -p vlang --lib backend::tests` | 11 passed incl. `compiles_aggregates_and_pointer_code` |
 | Contracts frozen | `git diff -- docs/specs` | empty |
-| Unrelated crates untouched | `git diff --stat -- Cpu Drivers Language/vasm tests/frontend` | empty |
-| Host-I/O boundary | `grep -rn "std::fs\|std::env\|std::process\|std::thread\|std::time\|HashMap" Language/vlang/src/lib.rs Language/vlang/src/backend Language/vlang/src/sema` | no matches; only `src/main.rs` (bin) touches the filesystem |
+| Unrelated crates untouched | `git diff --stat -- Cpu Drivers Language/vasm tests/frontend tests/conformance Language/runtime/rt0-halt.s` | empty |
+| Host-I/O boundary | `grep -rn "std::fs\|std::env\|std::process\|std::thread\|std::time\|HashMap" Language/vlang/src/lib.rs Language/vlang/src/backend Language/vlang/src/sema` | no matches (tests own the filesystem reads) |
 | Zero regular deps | `cargo tree -p vlang --edges normal` | only `vlang`; dev-deps vcpu/vasm/vdev |
-| Visual evidence | n/a | no GPU/UI/app change in S4a; screenshot gate not triggered |
+| Visual evidence | n/a | no GPU/UI/app change; screenshot gate not triggered |
 
 ## Panel outcome (4 lanes + fresh confirmation, disjoint scopes)
 
-Round 1:
+Round 1 (R1/R2/Q1 entered in parallel; Q2 returned changes first):
 
-- **R1 (reviewer, codegen/ABI): CHANGES_REQUESTED → APPROVED (round 2).** Blocking: `Op::MmioWrite`
-  loaded the device address into `t2` before the value, and an out-of-range value slot's `slot_load`
-  clobbers `t2`, silently writing to the stack for frames > ~2 KiB. Fixed value-first; added
-  `large_frame_mmio_write_targets_the_device` and proved the test fails on the old order. R1's
-  `u32` for-range note was later retracted by R1 itself (exclusive bound terminates).
-- **R2 (reviewer, contracts/determinism/errors): APPROVED.** Confirmed the additive sema export,
-  ABI §5 surface/flags, `--emit` no-image behavior, severity gate, determinism (no hash iteration,
-  `.`-namespaced labels cannot collide), zero regular deps, and docs-vs-code accuracy. Non-blocking:
-  `-o` optional with `--emit` (documented relaxation), `--rt0=kernel` exit 2 (repo precedent),
-  optional CLI success-path tests, minor docs nits — all docs nits applied.
-- **Q1 (requirements-reviewer, verbatim scope): APPROVED.** Tasks 1–7 all present; out-of-scope list
-  respected in behaviour; data-only struct/array emission judged a justified consequence of
-  "const/static globals"; README hello-test wording corrected.
-- **Q2 (requirements-reviewer, acceptance/evidence): CHANGES_REQUESTED → APPROVED (round 2).**
-  Blocking: stack args 6–7, `unreachable`, and bitwise/`!` lacked runnable evidence; closed with
-  `stack_arguments_six_and_seven`, `unreachable_emits_ebreak`, `bitwise_and_logical_operators` plus
-  `void_main_returns_zero` and `static_data_for_bool_and_struct`; the README DoD block now matches
-  the brief verbatim.
-- **Fresh confirmation lane: APPROVED.** Independently re-derived the MMIO fix and the absence of
-  any other `t2` hazard, recounted 20 `#[test]` fns / 1 ignored, verified the 8-arg positions
-  against ABI §2, the golden's independence from the fix (no MMIO in the fixture), and the docs.
-  Its three nits (12-bit range wording, `li` ORI omission, DoD block direction) were applied.
+- **R1 (reviewer, aggregate lowering/ABI): APPROVED.** Verified index scaling by pointee/element size,
+  field offsets from `StructLayout`, frame local alignment (S4a frame byte-identical with no
+  aggregates), memcpy sizes (struct/array padding, arrays of structs), struct-literal source order,
+  aggregate args/params as pointers (arg scratch vs vreg slots, stack args 4–7), typed widths and
+  alias canonicalisation, static aggregates, null/pointer equality, and no panic path. Non-blocking
+  notes actioned: `AddrLocal` no longer silently falls back to `fp + 0` (internal `unreachable!`);
+  aggregate stack argument (index 4) forwarded between aggregate params (`struct_copy.vl::forward`);
+  array-typed struct fields covered (`large_copy.vl::Grid`); assignment target-vs-value order aligned
+  and pinned; struct-literal temporaries accepted (no optimizer in S4b).
+- **R2 (reviewer, runtime/determinism/contract boundaries): APPROVED.** Hand-simulated
+  `__memcpy/__memset/__strlen/__streq` (len 0/1, NUL termination, prefix mismatch, empty strings,
+  caller-saved registers only), confirmed the two `vrun lang build` composition sites are identical,
+  found deterministic ordering only (`BTreeMap`/`Vec`, no `HashMap`), a sorted deterministic exec
+  harness, and the host-I/O/zero-dependency/frozen-crate boundaries intact. Notes actioned:
+  `__memset`/`__memcpy` now executed through `extern fn` (`runtime_mem.vl`: fill byte, `len 0`,
+  `a0 = dst`); `__streq` prefix/empty cases (`strings.vl`); cross-process aggregate pin (hard-coded
+  FNV); README wording about the runner fixed. Follow-up recorded: runtime symbols are not in sema's
+  reserved list (a same-named V-lang *definition* surfaces as an assembler duplicate, not a sema
+  error; extern declarations must remain legal).
+- **Q1 (requirements-reviewer, verbatim scope): APPROVED.** Tasks 1–6 present, out-of-scope list
+  respected, inherited contract intact (program-only asm, vrun entry rule/prepend, spill-all frame
+  constants, 7→4 pushes, dotted labels, MMIO value-before-address, placeholders replaced, frozen
+  `docs/specs`/`Cpu/`/`vasm`/`vdev`, no S5 pull-forward). Notes: `mem.s` is stricter than the brief's
+  "4-byte aligned" (byte-granular, documented); static/global arrays are unconstructible under the
+  frozen grammar (documented; covered via pointer seeding and static structs); extra README touches
+  are EOL-appropriate; panel rows must be filled (this section).
+- **Q2 (requirements-reviewer, acceptance/evidence): CHANGES_REQUESTED → APPROVED (round 2).** Round 1
+  findings: unfilled panel artifact, a false `&array` no-decay claim, `__memset` unexecuted, a stale
+  `backend::tests` count, array-typed struct fields unexercised, and missing `.out`/`.exit` artifact
+  entries. All fixed: decay corrected to `*T` everywhere (LANGUAGE §5, sema's
+  `address_of_an_array_decays`) with fixtures using it directly; `runtime_mem.vl`; counts refreshed
+  (22 fixtures, vlang 173, workspace 415); `Grid` + forwarded aggregate arg; artifact entries added;
+  this panel section filled. Round 2: every finding statically closed; remaining note is that the
+  gate log/transcript hashes are orchestrator execution evidence (lanes have no shell).
+- **Fresh confirmation lane: APPROVED.** Independently re-derived every new fixture expectation,
+  confirmed `CompoundPlace` resolves all target kinds once with result narrowing, the aggregate
+  order-swap keeps both operand vregs live until `__memcpy` (self-copy safe; overlap outside the
+  documented contract), `AddrLocal` is unreachable for valid programs, counts and decay docs match
+  the tree, and the S4a golden cannot be perturbed (`core.vl` has no aggregates). Nits actioned:
+  "never panics" wording corrected to "no user-reachable panics; internal invariants fail fast";
+  duplicated FNV comment removed.
+
+**Zero unresolved blocking findings; at least one APPROVE in each family on the final tree.**
 
 ## Signposts for the next session
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md` →
-  `docs/sessions/S4b-aggregates-exec.md` → `Language/vlang/src/backend/{ir,emit}.rs` (the frame,
-  data, and diagnostic conventions S4b extends) → `tests/backend_core.rs` (the execution harness).
-- `cargo test -p vlang` is the regression net; `tests/backend/{core.asm,core.ir}` and the frontend
-  goldens are pinned — regenerate only deliberately (`golden_updater` is `#[ignore]`d).
-- S4b inherits: spill-all slots, `.`-namespaced internal symbols, value-before-address scratch
-  ordering, clean `implemented in S4b` diagnostics to replace with real lowering, and no entry in
-  `backend::compile` (vrun owns the entry rule).
+  `docs/sessions/S5-gpu-spark.md` → `docs/specs/LANGUAGE.md` §9 (spark) + `docs/specs/MEMORY-MAP.md`.
+- `cargo test -p vlang` and `cargo test -p vlang --test exec` are the language regression nets;
+  `tests/backend/{core.asm,core.ir}` and the frontend goldens are pinned — regenerate only deliberately
+  (`golden_updater` is `#[ignore]`d).
+- S4b inherits: memory-only aggregates, typed accesses, `__memcpy` copies, ABI §2 pointer parameters,
+  `.`-namespaced internal labels, and no entry rule in `backend::compile` (vrun owns it).
 - Do not: change `docs/specs/*` without an ADR, add opcodes/CSRs, pull S5+ work forward, or move
   host I/O into the `vlang` library. `Cpu/` is frozen at S1; `vasm`/`vdev` stay `no_std`.

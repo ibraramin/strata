@@ -2,8 +2,8 @@
   "project": "vl-stack",
   "goal": "Self-built computing stack — custom 32-bit RISC CPU, custom GPU with shader VM, own systems language, OS + drivers + apps in that language — packaged as a browser-viewable showcase proving low-level depth.",
   "north_star_ref": "docs/NORTH-STAR.md",
-  "current_phase": "S4a complete (gate 6/6; 5-lane review R1/R2/Q1/Q2 + fresh confirmation all APPROVED) — V-lang backend core; next: S4b aggregates + exec suite.",
-  "active_session": "S4a closed; start S4b in a fresh session",
+  "current_phase": "S4b complete (gate 9/9; 4-lane panel R1/R2/Q1 APPROVED, Q2 fixed and re-reviewed + fresh confirmation APPROVED) — V-lang aggregates, pointers, runtime mem.s and the 22-program exec suite; next: S5 GPU/spark.",
+  "active_session": "S4b closed; start S5 in a fresh session",
   "decisions": [
     "S0: host toolchain Rust stable 1.92 / edition 2024, cargo workspace",
     "S0: fully custom 32-bit fixed-width RISC ISA, machine-mode only, no FPU/paging/U-mode",
@@ -71,7 +71,17 @@
     "S4a: `vrun lang build --emit=ast|ir|asm` prints to stdout and writes no image (`-o` optional); AST is frontend-only and needs no entry, IR/asm require one; exit codes 0/1/2, diagnostics to stderr, errors gate (warnings would exit 0)",
     "S4a panel: R2/Q1 APPROVED; R1 CHANGES_REQUESTED on a real defect — `Op::MmioWrite` loaded the device address into `t2` before the value, and an out-of-range value slot clobbered `t2`, silently targeting the stack; fixed value-first with the regression `large_frame_mmio_write_targets_the_device` (mutation-verified: old order gives an empty transcript); Q2 CHANGES_REQUESTED on evidence gaps (8-arg stack positions, `unreachable`, bitwise/`!`), closed with five tests; round 2 R1/Q2 APPROVED + fresh confirmation APPROVED",
     "S4a: bool/struct static data emission (the pre-existing general static-data path) is now pinned by a test; aggregate runtime values/params/returns remain clean S4b diagnostics",
-    "S4a: `for` over u32 with an exclusive upper bound terminates (body runs for hi-1; increment reaches hi; `hi < hi` exits) — the reviewer's wrap note was checked and retracted; syscall execution evidence waits for S6a (halt mode has no trap handler)"
+    "S4a: `for` over u32 with an exclusive upper bound terminates (body runs for hi-1; increment reaches hi; `hi < hi` exits) — the reviewer's wrap note was checked and retracted; syscall execution evidence waits for S6a (halt mode has no trap handler)",
+    "S4b: aggregates are memory-only values — aggregate locals get aligned frame allocations (LocalSlot) below the vreg slots, aggregate params/args are ABI §2 pointers, and aggregate expressions are addresses (AddrSlot/AddrLocal + typed Load/Store + MemCopy IR ops); functions without aggregates keep the S4a frame byte-identical",
+    "S4b: copy-on-assign lowers to __memcpy (LANGUAGE §5 memcpy semantics); struct literals are written field by field in source order into a temporary or directly into the destination; array/struct locals are initialised by copy",
+    "S4b: every memory access is typed (lb/lbu/lh/lhu/lw, sb/sh/sw) and local scalar reads re-canonicalise their 4-byte slot, so a narrow pointer write (*p = -1 through *i8) reads back canonically; this is the deliberate core.{asm,ir} golden delta (one sltu, frame +4 bytes)",
+    "S4b: Language/runtime/mem.s implements __memcpy/__memset(dst,src/byte,len)->dst, __strlen(s)->len, __streq(a,b)->0/1 byte-by-byte with caller-saved registers; vrun lang build prepends rt0-halt.s then mem.s (CLI unchanged); __strlen/__streq are callable from V-lang via extern fn",
+    "S4b: the exec suite is Language/vlang/tests/exec.rs driving tests/exec/*.vl (repo root) with exact .out/.exit companions (S2 corpus convention), 22 fixtures including base_slot.vl built at --base 0x0015_0000, plus examples/fib.vl and an aggregate determinism/hash test",
+    "S4b: v1 array seeds have no array literal, so fixtures copy a dereferenced *[T;N] from zeroed RAM (0x002F_0000) — the documented 'arrays are populated through pointers' idiom; &array decays to *T per LANGUAGE §5 (one level for nested arrays), exercised directly by the fixtures",
+    "S4b: constant aggregates (const P: Point = Point { … } used at runtime) remain a clean backend diagnostic rather than materialised storage; aggregate returns/casts stay errors",
+    "S4b brief erratum: the exec fixtures live at repo-root tests/exec/ so the brief's gate command (lang build tests/exec/base_slot.vl) runs verbatim; the harness itself is the crate test Language/vlang/tests/exec.rs required by cargo test -p vlang --test exec",
+    "S4b: `=` assignment evaluates the right-hand side before the target address; compound assignments resolve the target once (read, compute, write), so a side-effecting deref/index base is not evaluated twice (pinned by compound_assignment_evaluates_the_target_once); the contract does not specify target-vs-value order, so this is documented in the README",
+    "S4b: the exec suite also pins the runtime ABI directly — runtime_mem.vl calls __memset/__memcpy via extern fn (low-byte fill, len 0, a0=dst), strings.vl covers __streq prefix/empty cases, and large_copy.vl covers array-typed struct fields (index/copy/&field decay/sizeof) — and a hard-coded FNV-1a of struct_copy.vl asm pins aggregate codegen across processes"
   ],
   "open_risks": [
     "S4b (aggregates) and S6b/S7a (syscalls/FS/driver) remain the critical path; cuts ordered in ROADMAP.md",
@@ -112,14 +122,21 @@
     "S4a: syscall execution cannot be tested in halt mode (ECALL traps with mtvec==0); asm-level assertion only until S6a's trap stub",
     "S4a: dead jumps after `return`/if-else joins are emitted (size-only, deterministic, golden-pinned); no peephole pass in S4a",
     "S4a: reviewer lanes have no shell, so their verdicts are static/log-based; the orchestrator's gate log is the execution evidence",
-    "S4a: S3 WIP risks were closed by the S3 session; the S4a entries above supersede the 'next: S4a' guidance"
+    "S4a: S3 WIP risks were closed by the S3 session; the S4a entries above supersede the 'next: S4a' guidance",
+    "S4b: __memcpy is byte-granular (correct and deterministic, slower than a word fast path); aggregate copies are not inlined — S9 hardening candidate",
+    "S4b: constant aggregate values are not materialised at run time; copy through a static instead (documented v1 codegen gap)",
+    "S4b: &array decays to *T per LANGUAGE §5 (one level for nested arrays), matching sema's address_of_an_array_decays test; no divergence",
+    "S4b: scalar-local slots are 4 bytes; bytes outside the declared width are padding observable only through raw alias accesses (unchecked by contract)",
+    "S4b: the exec suite pins one non-zero base (0x0015_0000); other slot bases rely on the loader/vasm tests",
+    "S4b: reviewer lanes have no shell, so their verdicts are static/log-based; the orchestrator's gate log is the execution evidence",
+    "S4b: the runtime symbols __memcpy/__memset/__strlen/__streq are not in the sema reserved list; a V-lang *definition* with one of those names reaches the assembler as a duplicate symbol instead of a sema error (extern declarations must stay legal) — follow-up outside S4b's frozen frontend",
+    "S4b: aggregate assignment to an existing value materialises a temporary before __memcpy (declaration paths fill in place); deliberate, no optimizer in S4b"
   ],
   "blocked_by": [],
   "next_actions": [
-    "Start a fresh session with the S4b kickoff prompt from docs/sessions/S4b-aggregates-exec.md; read state/handoff/latest.md first",
-    "S4b: arrays/structs/pointers (&/*/p[i]), aggregate copies, aggregate params/returns per ABI §2, and the exec suite; keep cargo test -p vlang as the regression net",
-    "Keep vlang host-I/O-free (file handling stays in the bin/vrun); do not change docs/specs without an ADR; Cpu/ is frozen and vasm/vdev stay no_std",
-    "Follow-ups: pin `vrun lang build --base != 0` (header assertion); optional CLI success-path tests for --emit/-o",
+    "Start a fresh session with the S5 kickoff prompt from docs/sessions/S5-gpu-spark.md; read state/handoff/latest.md first",
+    "S5: vgpu + spark target (LANGUAGE §9) — no S5 work was pulled into S4b",
+    "Follow-ups: reserved-name rule for runtime symbols (sema), constant-aggregate materialisation, word-wise __memcpy fast path, optional CLI success-path tests for --emit/-o",
     "Founder action: docs/NORTH-STAR.md 'Current stage' still says S1 (founder-owned; do not edit)"
   ],
   "artifacts": [
@@ -237,8 +254,34 @@
     "Language/runtime/rt0-halt.s",
     "Language/runtime/README.md",
     "Tools/vrun/src/lang.rs",
-    "examples/hello.vl"
+    "examples/hello.vl",
+    "Language/runtime/mem.s",
+    "Language/vlang/tests/exec.rs",
+    "tests/exec/arith.vl",
+    "tests/exec/control.vl",
+    "tests/exec/recursion.vl",
+    "tests/exec/args8.vl",
+    "tests/exec/globals.vl",
+    "tests/exec/strings.vl",
+    "tests/exec/arrays.vl",
+    "tests/exec/array_param.vl",
+    "tests/exec/struct_lit.vl",
+    "tests/exec/struct_copy.vl",
+    "tests/exec/pointer_basic.vl",
+    "tests/exec/pointer_index.vl",
+    "tests/exec/pointer_casts.vl",
+    "tests/exec/subword_mem.vl",
+    "tests/exec/bool_logic.vl",
+    "tests/exec/sizeof_align.vl",
+    "tests/exec/matrix.vl",
+    "tests/exec/large_copy.vl",
+    "tests/exec/pointer_struct.vl",
+    "tests/exec/static_aggregate.vl",
+    "tests/exec/base_slot.vl",
+    "examples/fib.vl",
+    "tests/exec/runtime_mem.vl",
+    "tests/exec/** (.vl + .out + .exit companions)"
   ],
   "last_updated": "2026-12-08",
-  "sessions_since_alignment_audit": 6
+  "sessions_since_alignment_audit": 7
 }

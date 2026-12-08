@@ -4,13 +4,18 @@
 //! explicit labels for control flow. Lowering never reuses a virtual register; the emitter gives
 //! every register its own 4-byte frame slot ("spill-all"), so lowering and emission stay
 //! independent and the output is a pure function of the checked unit.
+//!
+//! Aggregates (structs and arrays) are never held in a virtual register: their storage is a frame
+//! allocation ([`LocalSlot`]) or the memory a pointer already designates, and aggregate values are
+//! always manipulated through addresses. Copy-on-assign and aggregate initialisation lower to
+//! [`Op::MemCopy`], which calls the `__memcpy` runtime primitive.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::ast::{
-    AssignOp, BinOp as AstBinOp, Block, ElseBranch, Expr, ExprKind, FnDef, Ident, ItemKind, LValue,
-    StaticDef, Stmt, StmtKind, TranslationUnit, TypeSyntax, UnOp as AstUnOp,
+    AssignOp, BinOp as AstBinOp, Block, ElseBranch, Expr, ExprKind, FieldInit, FnDef, Ident,
+    ItemKind, LValue, StaticDef, Stmt, StmtKind, TranslationUnit, TypeSyntax, UnOp as AstUnOp,
 };
 use crate::diag::{Diagnostic, Span};
 use crate::sema::types::Type;
@@ -150,6 +155,47 @@ pub(crate) enum Op {
         /// Target type.
         ty: Type,
     },
+    /// Load the address of a virtual register's frame slot (`fp + slot_offset(reg)`).
+    AddrSlot {
+        /// Destination register.
+        dst: VReg,
+        /// Virtual register whose 4-byte slot is addressed.
+        slot: VReg,
+    },
+    /// Load the address of an aggregate local/temporary frame allocation.
+    AddrLocal {
+        /// Destination register.
+        dst: VReg,
+        /// Index into [`Function::locals`].
+        index: u32,
+    },
+    /// Typed load through a computed address.
+    Load {
+        /// Destination register.
+        dst: VReg,
+        /// Address register.
+        addr: VReg,
+        /// Loaded type (selects the access width).
+        ty: Type,
+    },
+    /// Typed store through a computed address.
+    Store {
+        /// Address register.
+        addr: VReg,
+        /// Value register (already canonical for `ty`).
+        src: VReg,
+        /// Stored type (selects the access width).
+        ty: Type,
+    },
+    /// Copy `size` bytes between two addresses through the `__memcpy` runtime primitive.
+    MemCopy {
+        /// Destination address.
+        dst: VReg,
+        /// Source address.
+        src: VReg,
+        /// Byte count (always > 0; zero-sized aggregates are rejected by the frontend).
+        size: u32,
+    },
     /// Load a static (global) variable.
     LoadGlobal {
         /// Destination register.
@@ -240,17 +286,28 @@ pub(crate) struct Param {
     pub(crate) ty: Type,
 }
 
+/// One aggregate frame allocation (a local, or a temporary for a struct literal).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LocalSlot {
+    /// Byte size (always > 0).
+    pub(crate) size: u32,
+    /// Natural alignment in bytes (1, 2 or 4).
+    pub(crate) align: u32,
+}
+
 /// One lowered function.
 #[derive(Clone, Debug)]
 pub(crate) struct Function {
     /// Symbol name (ABI §2: no mangling).
     pub(crate) name: String,
-    /// Parameters in ABI order.
+    /// Parameters in ABI order. Aggregate parameters hold the ABI §2 pointer.
     pub(crate) params: Vec<Param>,
     /// Declared return type (`void` when absent).
     pub(crate) ret: Type,
     /// Number of virtual registers (the frame reserves one slot each).
     pub(crate) nregs: u32,
+    /// Aggregate frame allocations, in lowering order (the frame lays them out after the slots).
+    pub(crate) locals: Vec<LocalSlot>,
     /// Linear operation list.
     pub(crate) ops: Vec<Op>,
 }
@@ -344,6 +401,11 @@ impl Op {
             Op::Imm { dst, value } => format!("v{dst} = imm {value}"),
             Op::ImmLabel { dst, label } => format!("v{dst} = addr {label}"),
             Op::Copy { dst, src } => format!("v{dst} = copy v{src}"),
+            Op::AddrSlot { dst, slot } => format!("v{dst} = addr.slot v{slot}"),
+            Op::AddrLocal { dst, index } => format!("v{dst} = addr.local {index}"),
+            Op::Load { dst, addr, ty } => format!("v{dst} = load.{} v{addr}", ty.render()),
+            Op::Store { addr, src, ty } => format!("store.{} v{addr}, v{src}", ty.render()),
+            Op::MemCopy { dst, src, size } => format!("memcpy v{dst}, v{src}, {size}"),
             Op::Unary { op, dst, src } => format!("v{dst} = {} v{src}", op.dump()),
             Op::Binary { op, dst, lhs, rhs, signed } => {
                 format!("v{dst} = {} v{lhs}, v{rhs}", op.dump(*signed))
@@ -446,23 +508,39 @@ impl CmpOp {
     }
 }
 
-/// A local binding: its storage register and declared type.
+/// A local binding: its storage and declared type.
+#[derive(Clone, Debug)]
+enum Storage {
+    /// Scalar value: the virtual register's 4-byte frame slot is the binding's memory.
+    Scalar(VReg),
+    /// Aggregate local: index into [`Function::locals`].
+    AggregateLocal(u32),
+    /// Aggregate parameter (ABI §2): the register holds a pointer to caller-owned storage.
+    AggregateParam(VReg),
+}
+
+/// A local binding: its storage and declared type.
 #[derive(Clone, Debug)]
 struct Binding {
-    reg: VReg,
+    storage: Storage,
     ty: Type,
 }
 
-/// An assignment destination resolved by name.
-enum Place {
+/// Where a compound assignment's result is written (the target is resolved once).
+enum CompoundPlace {
+    /// A scalar local's virtual-register slot.
     Local(VReg),
+    /// A static symbol (width-typed store).
     Static(String),
+    /// A precomputed address (deref/index/field target).
+    Memory(VReg),
 }
 
 /// Per-function lowering state.
 struct FnCtx {
     regs: u32,
     labels: u32,
+    locals: Vec<LocalSlot>,
     ops: Vec<Op>,
     scopes: Vec<BTreeMap<String, Binding>>,
     loops: Vec<(Label, Label)>,
@@ -473,6 +551,7 @@ impl FnCtx {
         Self {
             regs: 0,
             labels: 0,
+            locals: Vec::new(),
             ops: Vec::new(),
             scopes: vec![BTreeMap::new()],
             loops: Vec::new(),
@@ -491,13 +570,19 @@ impl FnCtx {
         label
     }
 
+    fn alloc_local(&mut self, size: u32, align: u32) -> u32 {
+        let index = self.locals.len() as u32;
+        self.locals.push(LocalSlot { size, align });
+        index
+    }
+
     fn push(&mut self, op: Op) {
         self.ops.push(op);
     }
 
-    fn declare(&mut self, name: &str, reg: VReg, ty: Type) {
+    fn declare(&mut self, name: &str, storage: Storage, ty: Type) {
         if let Some(scope) = self.scopes.last_mut() {
-            scope.insert(name.to_string(), Binding { reg, ty });
+            scope.insert(name.to_string(), Binding { storage, ty });
         }
     }
 
@@ -568,9 +653,13 @@ impl<'a> Lowerer<'a> {
     }
 
     fn out_of_scope(&mut self, span: Span, what: &str) {
+        self.diags.push(Diagnostic::error(span, format!("backend: {what}")));
+    }
+
+    fn internal_error(&mut self, span: Span, message: &str) {
         self.diags.push(Diagnostic::error(
             span,
-            format!("backend: {what} is implemented in S4b"),
+            format!("backend: internal error: {message}"),
         ));
     }
 
@@ -603,6 +692,7 @@ impl<'a> Lowerer<'a> {
     fn type_size(&self, ty: &Type) -> Option<u32> {
         match ty {
             Type::Struct(name) => self.checked.layouts.get(name).map(|layout| layout.size),
+            Type::Array(elem, len) => self.type_size(elem)?.checked_mul(*len),
             other => other.size(),
         }
     }
@@ -610,6 +700,7 @@ impl<'a> Lowerer<'a> {
     fn type_align(&self, ty: &Type) -> Option<u32> {
         match ty {
             Type::Struct(name) => self.checked.layouts.get(name).map(|layout| layout.align),
+            Type::Array(elem, _) => self.type_align(elem),
             other => other.align(),
         }
     }
@@ -671,7 +762,10 @@ impl<'a> Lowerer<'a> {
             Some(ts) => {
                 let ty = self.type_syntax(ts)?;
                 if ty.is_aggregate() {
-                    self.out_of_scope(ts.span, "aggregate return values");
+                    self.out_of_scope(
+                        ts.span,
+                        "aggregate return by value is not supported in v1 (ABI §2)",
+                    );
                 }
                 ty
             }
@@ -681,9 +775,6 @@ impl<'a> Lowerer<'a> {
         let mut params = Vec::new();
         for param in &def.params {
             let ty = self.type_syntax(&param.ty)?;
-            if ty.is_aggregate() {
-                self.out_of_scope(param.ty.span, "aggregate parameters");
-            }
             params.push(Param { name: param.name.name.clone(), ty });
         }
         if params.len() > 8 {
@@ -698,7 +789,12 @@ impl<'a> Lowerer<'a> {
         for (index, param) in params.iter().enumerate() {
             let reg = f.fresh();
             f.push(Op::Arg { dst: reg, index });
-            f.declare(&param.name, reg, param.ty.clone());
+            let storage = if param.ty.is_aggregate() {
+                Storage::AggregateParam(reg)
+            } else {
+                Storage::Scalar(reg)
+            };
+            f.declare(&param.name, storage, param.ty.clone());
         }
 
         if let Some(body) = &def.body {
@@ -712,6 +808,7 @@ impl<'a> Lowerer<'a> {
             params,
             ret,
             nregs: f.regs,
+            locals: f.locals,
             ops: f.ops,
         })
     }
@@ -768,25 +865,45 @@ impl<'a> Lowerer<'a> {
 
     fn local(&mut self, f: &mut FnCtx, name: &Ident, ts: &TypeSyntax, value: &Expr) {
         let Some(declared) = self.type_syntax(ts) else { return };
-        let reg = f.fresh();
-        let init = self.expr(f, value);
         if declared.is_aggregate() {
-            self.out_of_scope(ts.span, "aggregate locals");
-            let zero = Self::imm(f, 0);
-            f.push(Op::Copy { dst: reg, src: zero });
-        } else {
-            match init {
-                Some(value_reg) => {
-                    let value_reg = Self::canonicalize(f, value_reg, &declared);
-                    f.push(Op::Copy { dst: reg, src: value_reg });
+            let Some(size) = self.type_size(&declared) else {
+                self.internal_error(ts.span, "no size recorded for an aggregate local");
+                return;
+            };
+            let align = self.type_align(&declared).unwrap_or(1);
+            let slot = f.alloc_local(size, align);
+            if let (Type::Struct(struct_name), ExprKind::StructLit { fields, .. }) =
+                (&declared, &value.kind)
+            {
+                // Construct the literal directly into the destination (sema guarantees the
+                // literal names the declared struct type and initialises every field).
+                match self.checked.layouts.get(struct_name).cloned() {
+                    Some(layout) => {
+                        let addr = Self::addr_local(f, slot);
+                        self.fill_struct(f, addr, &layout, fields);
+                    }
+                    None => self.internal_error(ts.span, "no layout recorded for the struct"),
                 }
-                None => {
-                    let zero = Self::imm(f, 0);
-                    f.push(Op::Copy { dst: reg, src: zero });
-                }
+            } else if let Some(src) = self.aggregate_addr(f, value) {
+                let dst = Self::addr_local(f, slot);
+                f.push(Op::MemCopy { dst, src, size });
+            }
+            f.declare(&name.name, Storage::AggregateLocal(slot), declared);
+            return;
+        }
+
+        let reg = f.fresh();
+        match self.expr(f, value) {
+            Some(value_reg) => {
+                let value_reg = Self::canonicalize(f, value_reg, &declared);
+                f.push(Op::Copy { dst: reg, src: value_reg });
+            }
+            None => {
+                let zero = Self::imm(f, 0);
+                f.push(Op::Copy { dst: reg, src: zero });
             }
         }
-        f.declare(&name.name, reg, declared);
+        f.declare(&name.name, Storage::Scalar(reg), declared);
     }
 
     fn if_stmt(
@@ -860,7 +977,7 @@ impl<'a> Lowerer<'a> {
         let end = f.label();
 
         f.scopes.push(BTreeMap::new());
-        f.declare(&var.name, reg, ty.clone());
+        f.declare(&var.name, Storage::Scalar(reg), ty.clone());
         f.push(Op::Label(head));
         let cond = f.fresh();
         f.push(Op::Cmp {
@@ -892,73 +1009,48 @@ impl<'a> Lowerer<'a> {
     }
 
     fn assign(&mut self, f: &mut FnCtx, target: &LValue, op: AssignOp, value: &Expr) {
-        match target {
-            LValue::Name(ident) => self.assign_name(f, ident, op, value),
-            LValue::Deref { span, .. } => {
-                self.out_of_scope(*span, "dereference assignment targets");
-            }
-            LValue::Index { span, .. } => {
-                self.out_of_scope(*span, "index assignment targets");
-            }
-            LValue::Field { span, .. } => {
-                self.out_of_scope(*span, "field assignment targets");
-            }
-        }
-    }
-
-    fn assign_name(&mut self, f: &mut FnCtx, ident: &Ident, op: AssignOp, value: &Expr) {
-        let place = match f.lookup(&ident.name).cloned() {
-            Some(binding) => (binding.ty, Place::Local(binding.reg)),
-            None => match self.static_types.get(&ident.name).cloned() {
-                Some(ty) => (ty, Place::Static(ident.name.clone())),
-                None => {
-                    self.diags.push(Diagnostic::error(
-                        ident.span,
-                        format!("backend: unknown assignment target `{}`", ident.name),
-                    ));
-                    return;
-                }
-            },
+        let Some(target_ty) = self.lvalue_type(f, target) else {
+            let _ = self.expr(f, value);
+            return;
         };
-        let (target_ty, place) = place;
-        if target_ty.is_aggregate() {
-            self.out_of_scope(ident.span, "aggregate assignment");
+        if op == AssignOp::Assign {
+            if target_ty.is_aggregate() {
+                // Copy-on-assign (LANGUAGE §5): whole-object `memcpy` semantics. The right-hand
+                // side is resolved before the destination address (scalar `=` resolves the value
+                // first); `__memcpy` itself runs after both addresses are resolved.
+                let Some(size) = self.type_size(&target_ty) else {
+                    self.internal_error(target.span(), "no size recorded for an aggregate");
+                    return;
+                };
+                let Some(src) = self.aggregate_addr(f, value) else { return };
+                let Some(dst) = self.lvalue_addr(f, target) else { return };
+                f.push(Op::MemCopy { dst, src, size });
+                return;
+            }
+            if let Some(value_reg) = self.expr(f, value) {
+                let value_reg = Self::canonicalize(f, value_reg, &target_ty);
+                self.store_lvalue(f, target, &target_ty, value_reg);
+            }
+            return;
+        }
+
+        // Compound assignment is integer-only (LANGUAGE §5; the frontend enforces this too).
+        if !target_ty.is_integer() {
+            self.out_of_scope(
+                target.span(),
+                "compound assignment requires an integer target",
+            );
             let _ = self.expr(f, value);
             return;
         }
-        let Some(value_reg) = self.assign_value(f, &target_ty, &place, op, value) else {
+        // The target address is computed once: a compound assignment must not re-evaluate a
+        // side-effecting deref/index/field base (operands evaluate once, left-to-right).
+        let Some((current, place)) = self.compound_place(f, target, &target_ty) else {
+            let _ = self.expr(f, value);
             return;
         };
-        let value_reg = Self::canonicalize(f, value_reg, &target_ty);
-        match place {
-            Place::Local(reg) => f.push(Op::Copy { dst: reg, src: value_reg }),
-            Place::Static(name) => {
-                f.push(Op::StoreGlobal { name, src: value_reg, ty: target_ty });
-            }
-        }
-    }
-
-    fn assign_value(
-        &mut self,
-        f: &mut FnCtx,
-        target_ty: &Type,
-        place: &Place,
-        op: AssignOp,
-        value: &Expr,
-    ) -> Option<VReg> {
-        if op == AssignOp::Assign {
-            return self.expr(f, value);
-        }
-        let current = match place {
-            Place::Local(reg) => Self::copy(f, *reg),
-            Place::Static(name) => {
-                let dst = f.fresh();
-                f.push(Op::LoadGlobal { dst, name: name.clone(), ty: target_ty.clone() });
-                dst
-            }
-        };
-        let rhs = self.expr(f, value)?;
-        let bin = assign_bin(op)?;
+        let Some(rhs) = self.expr(f, value) else { return };
+        let Some(bin) = assign_bin(op) else { return };
         let dst = f.fresh();
         f.push(Op::Binary {
             op: bin,
@@ -967,7 +1059,447 @@ impl<'a> Lowerer<'a> {
             rhs,
             signed: target_ty.is_signed(),
         });
+        let result = Self::canonicalize(f, dst, &target_ty);
+        match place {
+            CompoundPlace::Local(reg) => f.push(Op::Copy { dst: reg, src: result }),
+            CompoundPlace::Static(name) => f.push(Op::StoreGlobal {
+                name,
+                src: result,
+                ty: target_ty.clone(),
+            }),
+            CompoundPlace::Memory(addr) => {
+                f.push(Op::Store { addr, src: result, ty: target_ty.clone() });
+            }
+        }
+    }
+
+    /// Resolves a compound-assignment target once: loads the current value and remembers where the
+    /// result goes (a local slot, a static, or a precomputed address).
+    fn compound_place(
+        &mut self,
+        f: &mut FnCtx,
+        target: &LValue,
+        ty: &Type,
+    ) -> Option<(VReg, CompoundPlace)> {
+        if let LValue::Name(ident) = target {
+            if let Some(binding) = f.lookup(&ident.name).cloned() {
+                return match binding.storage {
+                    Storage::Scalar(reg) => {
+                        let value = Self::copy(f, reg);
+                        let value = Self::canonicalize(f, value, &binding.ty);
+                        Some((value, CompoundPlace::Local(reg)))
+                    }
+                    Storage::AggregateLocal(_) | Storage::AggregateParam(_) => {
+                        self.out_of_scope(
+                            ident.span,
+                            "cannot read an aggregate binding as a scalar",
+                        );
+                        None
+                    }
+                };
+            }
+            if self.static_types.contains_key(&ident.name) {
+                let dst = f.fresh();
+                f.push(Op::LoadGlobal {
+                    dst,
+                    name: ident.name.clone(),
+                    ty: ty.clone(),
+                });
+                return Some((dst, CompoundPlace::Static(ident.name.clone())));
+            }
+            self.diags.push(Diagnostic::error(
+                ident.span,
+                format!("backend: unknown assignment target `{}`", ident.name),
+            ));
+            return None;
+        }
+        let addr = self.lvalue_addr(f, target)?;
+        let dst = f.fresh();
+        f.push(Op::Load { dst, addr, ty: ty.clone() });
+        Some((dst, CompoundPlace::Memory(addr)))
+    }
+
+    /// Stores a canonical scalar into an assignment target.
+    fn store_lvalue(&mut self, f: &mut FnCtx, target: &LValue, ty: &Type, src: VReg) {
+        if let LValue::Name(ident) = target {
+            match f.lookup(&ident.name).cloned() {
+                Some(binding) => match binding.storage {
+                    Storage::Scalar(reg) => {
+                        f.push(Op::Copy { dst: reg, src });
+                        return;
+                    }
+                    Storage::AggregateLocal(_) | Storage::AggregateParam(_) => {
+                        self.out_of_scope(
+                            ident.span,
+                            "cannot assign to an aggregate binding directly",
+                        );
+                        return;
+                    }
+                },
+                None => {
+                    if self.static_types.contains_key(&ident.name) {
+                        f.push(Op::StoreGlobal {
+                            name: ident.name.clone(),
+                            src,
+                            ty: ty.clone(),
+                        });
+                    } else {
+                        self.diags.push(Diagnostic::error(
+                            ident.span,
+                            format!("backend: unknown assignment target `{}`", ident.name),
+                        ));
+                    }
+                    return;
+                }
+            }
+        }
+        if let Some(addr) = self.lvalue_addr(f, target) {
+            f.push(Op::Store { addr, src, ty: ty.clone() });
+        }
+    }
+
+    /// Loads a canonical scalar from an assignment target.
+    fn load_lvalue(&mut self, f: &mut FnCtx, target: &LValue, ty: &Type) -> Option<VReg> {
+        if let LValue::Name(ident) = target {
+            if let Some(binding) = f.lookup(&ident.name).cloned() {
+                return match binding.storage {
+                    Storage::Scalar(reg) => {
+                        let value = Self::copy(f, reg);
+                        Some(Self::canonicalize(f, value, &binding.ty))
+                    }
+                    Storage::AggregateLocal(_) | Storage::AggregateParam(_) => {
+                        self.out_of_scope(
+                            ident.span,
+                            "cannot read an aggregate binding as a scalar",
+                        );
+                        None
+                    }
+                };
+            }
+            if let Some(ty) = self.static_types.get(&ident.name).cloned() {
+                if ty.is_aggregate() {
+                    self.out_of_scope(ident.span, "cannot read an aggregate binding as a scalar");
+                    return None;
+                }
+                let dst = f.fresh();
+                f.push(Op::LoadGlobal { dst, name: ident.name.clone(), ty });
+                return Some(dst);
+            }
+            self.diags.push(Diagnostic::error(
+                ident.span,
+                format!("backend: unknown name `{}`", ident.name),
+            ));
+            return None;
+        }
+        let addr = self.lvalue_addr(f, target)?;
+        let dst = f.fresh();
+        f.push(Op::Load { dst, addr, ty: ty.clone() });
         Some(dst)
+    }
+
+    /// Resolves the declared type of an assignment target without evaluating it.
+    fn lvalue_type(&mut self, f: &FnCtx, lv: &LValue) -> Option<Type> {
+        match lv {
+            LValue::Name(ident) => {
+                if let Some(binding) = f.lookup(&ident.name) {
+                    return Some(binding.ty.clone());
+                }
+                if let Some(ty) = self.static_types.get(&ident.name) {
+                    return Some(ty.clone());
+                }
+                self.diags.push(Diagnostic::error(
+                    ident.span,
+                    format!("backend: unknown assignment target `{}`", ident.name),
+                ));
+                None
+            }
+            LValue::Deref { expr, span } => match self.checked.expr_type(expr.span) {
+                Some(Type::Ptr(pointee)) => Some((**pointee).clone()),
+                Some(other) => {
+                    self.diags.push(Diagnostic::error(
+                        *span,
+                        format!("backend: cannot dereference a value of type `{}`", other.render()),
+                    ));
+                    None
+                }
+                None => {
+                    self.internal_error(*span, "no type recorded for a dereference operand");
+                    None
+                }
+            },
+            LValue::Index { base, span, .. } => {
+                let base_ty = self.lvalue_type(f, base)?;
+                match base_ty {
+                    Type::Array(elem, _) | Type::Ptr(elem) => Some((*elem).clone()),
+                    other => {
+                        self.diags.push(Diagnostic::error(
+                            *span,
+                            format!("backend: cannot index a value of type `{}`", other.render()),
+                        ));
+                        None
+                    }
+                }
+            }
+            LValue::Field { base, name, span } => {
+                let base_ty = self.lvalue_type(f, base)?;
+                let Type::Struct(struct_name) = base_ty else {
+                    self.diags.push(Diagnostic::error(
+                        *span,
+                        "backend: field access requires a struct value",
+                    ));
+                    return None;
+                };
+                match self.checked.layouts.get(&struct_name) {
+                    Some(layout) => match layout.field(&name.name) {
+                        Some(field) => Some(field.ty.clone()),
+                        None => {
+                            self.diags.push(Diagnostic::error(
+                                name.span,
+                                format!(
+                                    "backend: unknown field `{}` in struct `{struct_name}`",
+                                    name.name
+                                ),
+                            ));
+                            None
+                        }
+                    },
+                    None => {
+                        self.internal_error(*span, "no layout recorded for the struct");
+                        None
+                    }
+                }
+            }
+        }
+    }
+
+    /// Computes the address of an assignment target.
+    fn lvalue_addr(&mut self, f: &mut FnCtx, lv: &LValue) -> Option<VReg> {
+        match lv {
+            LValue::Name(ident) => self.binding_addr(f, &ident.name, ident.span),
+            LValue::Deref { expr, .. } => self.expr(f, expr),
+            LValue::Index { base, index, span } => {
+                let base_ty = self.lvalue_type(f, base)?;
+                let (elem, base_addr) = match &base_ty {
+                    Type::Array(elem, _) => ((**elem).clone(), self.lvalue_addr(f, base)?),
+                    Type::Ptr(elem) => ((**elem).clone(), self.load_lvalue(f, base, &base_ty)?),
+                    other => {
+                        self.diags.push(Diagnostic::error(
+                            *span,
+                            format!("backend: cannot index a value of type `{}`", other.render()),
+                        ));
+                        return None;
+                    }
+                };
+                let Some(elem_size) = self.type_size(&elem) else {
+                    self.internal_error(*span, "no size recorded for an array element");
+                    return None;
+                };
+                self.index_addr(f, base_addr, index, elem_size)
+            }
+            LValue::Field { base, name, span } => {
+                let base_ty = self.lvalue_type(f, base)?;
+                let Type::Struct(struct_name) = base_ty else {
+                    self.diags.push(Diagnostic::error(
+                        *span,
+                        "backend: field access requires a struct value",
+                    ));
+                    return None;
+                };
+                let Some(layout) = self.checked.layouts.get(&struct_name) else {
+                    self.internal_error(*span, "no layout recorded for the struct");
+                    return None;
+                };
+                let Some(offset) = layout.offset_of(&name.name) else {
+                    self.diags.push(Diagnostic::error(
+                        name.span,
+                        format!("backend: unknown field `{}` in struct `{struct_name}`", name.name),
+                    ));
+                    return None;
+                };
+                let base_addr = self.lvalue_addr(f, base)?;
+                Some(self.add_offset(f, base_addr, offset))
+            }
+        }
+    }
+
+    /// Address of a named binding or static (the storage an `&` operand exposes).
+    fn binding_addr(&mut self, f: &mut FnCtx, name: &str, span: Span) -> Option<VReg> {
+        if let Some(binding) = f.lookup(name).cloned() {
+            return match binding.storage {
+                Storage::Scalar(reg) => Some(Self::addr_slot(f, reg)),
+                Storage::AggregateLocal(slot) => Some(Self::addr_local(f, slot)),
+                Storage::AggregateParam(ptr) => Some(Self::copy(f, ptr)),
+            };
+        }
+        if self.static_types.contains_key(name) {
+            return Some(Self::imm_label(f, name.to_string()));
+        }
+        self.diags.push(Diagnostic::error(
+            span,
+            format!("backend: unknown name `{name}`"),
+        ));
+        None
+    }
+
+    /// Address of an addressable expression (assignment chains and `&` operands).
+    fn addr_of(&mut self, f: &mut FnCtx, expr: &Expr) -> Option<VReg> {
+        match &expr.kind {
+            ExprKind::Name(ident) => {
+                if let Some(binding) = f.lookup(&ident.name).cloned() {
+                    return match binding.storage {
+                        Storage::Scalar(reg) => Some(Self::addr_slot(f, reg)),
+                        Storage::AggregateLocal(slot) => Some(Self::addr_local(f, slot)),
+                        Storage::AggregateParam(ptr) => Some(Self::copy(f, ptr)),
+                    };
+                }
+                if self.static_types.contains_key(&ident.name) {
+                    return Some(Self::imm_label(f, ident.name.clone()));
+                }
+                if self.checked.constants.contains_key(&ident.name) {
+                    self.out_of_scope(
+                        expr.span,
+                        "constant aggregates cannot be used as runtime values",
+                    );
+                    return None;
+                }
+                self.diags.push(Diagnostic::error(
+                    expr.span,
+                    format!("backend: unknown name `{}`", ident.name),
+                ));
+                None
+            }
+            ExprKind::Index { base, index } => {
+                let base_ty = self.expr_type(base)?;
+                let (elem, base_addr) = match &base_ty {
+                    Type::Array(elem, _) => ((**elem).clone(), self.addr_of(f, base)?),
+                    Type::Ptr(elem) => ((**elem).clone(), self.expr(f, base)?),
+                    other => {
+                        self.diags.push(Diagnostic::error(
+                            expr.span,
+                            format!("backend: cannot index a value of type `{}`", other.render()),
+                        ));
+                        return None;
+                    }
+                };
+                let elem_size = self.type_size(&elem)?;
+                self.index_addr(f, base_addr, index, elem_size)
+            }
+            ExprKind::Field { base, name } => {
+                let base_ty = self.expr_type(base)?;
+                let Type::Struct(struct_name) = base_ty else {
+                    self.diags.push(Diagnostic::error(
+                        expr.span,
+                        "backend: field access requires a struct value",
+                    ));
+                    return None;
+                };
+                let Some(layout) = self.checked.layouts.get(&struct_name) else {
+                    self.internal_error(expr.span, "no layout recorded for the struct");
+                    return None;
+                };
+                let Some(offset) = layout.offset_of(&name.name) else {
+                    self.diags.push(Diagnostic::error(
+                        name.span,
+                        format!("backend: unknown field `{}` in struct `{struct_name}`", name.name),
+                    ));
+                    return None;
+                };
+                let base_addr = self.addr_of(f, base)?;
+                Some(self.add_offset(f, base_addr, offset))
+            }
+            ExprKind::Unary { op: AstUnOp::Deref, expr: inner } => self.expr(f, inner),
+            ExprKind::StructLit { name, fields } => self.struct_lit(f, name, fields),
+            _ => {
+                self.out_of_scope(expr.span, "this expression cannot be used as an address");
+                None
+            }
+        }
+    }
+
+    /// Address of an expression that must have aggregate type.
+    fn aggregate_addr(&mut self, f: &mut FnCtx, expr: &Expr) -> Option<VReg> {
+        let ty = self.expr_type(expr)?;
+        if !ty.is_aggregate() {
+            self.out_of_scope(expr.span, "expected an aggregate value");
+            return None;
+        }
+        self.addr_of(f, expr)
+    }
+
+    fn struct_lit(&mut self, f: &mut FnCtx, name: &Ident, fields: &[FieldInit]) -> Option<VReg> {
+        let Some(layout) = self.checked.layouts.get(&name.name).cloned() else {
+            self.internal_error(name.span, "no layout recorded for the struct");
+            return None;
+        };
+        let slot = f.alloc_local(layout.size, layout.align);
+        let addr = Self::addr_local(f, slot);
+        self.fill_struct(f, addr, &layout, fields);
+        Some(addr)
+    }
+
+    /// Writes every field of a struct literal into `base` (source order, so evaluation order is
+    /// preserved; aggregate fields are copied through `__memcpy`).
+    fn fill_struct(
+        &mut self,
+        f: &mut FnCtx,
+        base: VReg,
+        layout: &StructLayout,
+        fields: &[FieldInit],
+    ) {
+        for init in fields {
+            let Some(field) = layout.field(&init.name.name) else {
+                self.diags.push(Diagnostic::error(
+                    init.name.span,
+                    format!("backend: unknown field `{}` in struct `{}`", init.name.name, layout.name),
+                ));
+                continue;
+            };
+            let addr = self.add_offset(f, base, field.offset);
+            if field.ty.is_aggregate() {
+                let Some(size) = self.type_size(&field.ty) else {
+                    self.internal_error(init.value.span, "no size recorded for an aggregate field");
+                    continue;
+                };
+                if let Some(src) = self.aggregate_addr(f, &init.value) {
+                    f.push(Op::MemCopy { dst: addr, src, size });
+                }
+            } else if let Some(value) = self.expr(f, &init.value) {
+                let value = Self::canonicalize(f, value, &field.ty);
+                f.push(Op::Store { addr, src: value, ty: field.ty.clone() });
+            }
+        }
+    }
+
+    /// `base + index·elem_size` (unchecked, wrapping), the scaling rule of `p[i]` (LANGUAGE §5).
+    fn index_addr(
+        &mut self,
+        f: &mut FnCtx,
+        base: VReg,
+        index: &Expr,
+        elem_size: u32,
+    ) -> Option<VReg> {
+        let index = self.expr(f, index)?;
+        let scaled = if elem_size == 1 {
+            index
+        } else {
+            let size = Self::imm(f, elem_size);
+            let dst = f.fresh();
+            f.push(Op::Binary { op: BinOp::Mul, dst, lhs: index, rhs: size, signed: false });
+            dst
+        };
+        let dst = f.fresh();
+        f.push(Op::Binary { op: BinOp::Add, dst, lhs: base, rhs: scaled, signed: false });
+        Some(dst)
+    }
+
+    fn add_offset(&mut self, f: &mut FnCtx, base: VReg, offset: u32) -> VReg {
+        if offset == 0 {
+            return base;
+        }
+        let offset = Self::imm(f, offset);
+        let dst = f.fresh();
+        f.push(Op::Binary { op: BinOp::Add, dst, lhs: base, rhs: offset, signed: false });
+        dst
     }
 
     // ------------------------------------------------------------------------------------
@@ -989,18 +1521,41 @@ impl<'a> Lowerer<'a> {
             ExprKind::Binary { op, lhs, rhs } => self.binary(f, expr, *op, lhs, rhs),
             ExprKind::Call { callee, args } => self.call(f, expr, callee, args),
             ExprKind::Index { .. } => {
-                self.out_of_scope(expr.span, "array and pointer indexing");
-                None
+                let ty = self.expr_type(expr)?;
+                if ty.is_aggregate() {
+                    self.out_of_scope(
+                        expr.span,
+                        "an aggregate value cannot be used as a scalar operand",
+                    );
+                    return None;
+                }
+                let addr = self.addr_of(f, expr)?;
+                let dst = f.fresh();
+                f.push(Op::Load { dst, addr, ty });
+                Some(dst)
             }
             ExprKind::Field { .. } => {
-                self.out_of_scope(expr.span, "field access");
-                None
+                let ty = self.expr_type(expr)?;
+                if ty.is_aggregate() {
+                    self.out_of_scope(
+                        expr.span,
+                        "an aggregate value cannot be used as a scalar operand",
+                    );
+                    return None;
+                }
+                let addr = self.addr_of(f, expr)?;
+                let dst = f.fresh();
+                f.push(Op::Load { dst, addr, ty });
+                Some(dst)
             }
             ExprKind::Cast { expr: inner, ty } => self.cast(f, expr, inner, ty),
             ExprKind::SizeOf(ts) => self.size_or_align(f, expr, ts, true),
             ExprKind::AlignOf(ts) => self.size_or_align(f, expr, ts, false),
             ExprKind::StructLit { .. } => {
-                self.out_of_scope(expr.span, "struct literals");
+                self.out_of_scope(
+                    expr.span,
+                    "a struct literal cannot be used as a scalar operand",
+                );
                 None
             }
         }
@@ -1008,18 +1563,31 @@ impl<'a> Lowerer<'a> {
 
     fn name(&mut self, f: &mut FnCtx, expr: &Expr, ident: &Ident) -> Option<VReg> {
         if let Some(binding) = f.lookup(&ident.name).cloned() {
-            if binding.ty.is_aggregate() {
-                self.out_of_scope(expr.span, "aggregate values");
-                return None;
-            }
-            return Some(Self::copy(f, binding.reg));
+            return match binding.storage {
+                Storage::Scalar(reg) => {
+                    let value = Self::copy(f, reg);
+                    // The slot can be written through pointers with a narrower access, so a
+                    // read re-canonicalizes from its bytes (LANGUAGE §5 sub-word widening).
+                    Some(Self::canonicalize(f, value, &binding.ty))
+                }
+                Storage::AggregateLocal(_) | Storage::AggregateParam(_) => {
+                    self.out_of_scope(
+                        expr.span,
+                        "an aggregate value cannot be used as a scalar operand",
+                    );
+                    None
+                }
+            };
         }
         if let Some(value) = self.checked.constants.get(&ident.name).cloned() {
             return self.const_value(f, expr, &value);
         }
         if let Some(ty) = self.static_types.get(&ident.name).cloned() {
             if ty.is_aggregate() {
-                self.out_of_scope(expr.span, "aggregate values");
+                self.out_of_scope(
+                    expr.span,
+                    "an aggregate value cannot be used as a scalar operand",
+                );
                 return None;
             }
             let dst = f.fresh();
@@ -1047,7 +1615,10 @@ impl<'a> Lowerer<'a> {
             }
             ConstValue::Addr(name) => Some(Self::imm_label(f, name.clone())),
             ConstValue::Struct(_) => {
-                self.out_of_scope(expr.span, "struct constants");
+                self.out_of_scope(
+                    expr.span,
+                    "constant aggregates cannot be used as runtime values",
+                );
                 None
             }
         }
@@ -1075,13 +1646,20 @@ impl<'a> Lowerer<'a> {
                 f.push(Op::Unary { op: UnOp::BitNot, dst, src });
                 Some(Self::canonicalize(f, dst, &ty))
             }
-            AstUnOp::AddrOf => {
-                self.out_of_scope(whole.span, "address-of (`&`)");
-                None
-            }
+            AstUnOp::AddrOf => self.addr_of(f, inner),
             AstUnOp::Deref => {
-                self.out_of_scope(whole.span, "dereference (`*`)");
-                None
+                let ty = self.expr_type(whole)?;
+                if ty.is_aggregate() {
+                    self.out_of_scope(
+                        whole.span,
+                        "an aggregate value cannot be used as a scalar operand",
+                    );
+                    return None;
+                }
+                let ptr = self.expr(f, inner)?;
+                let dst = f.fresh();
+                f.push(Op::Load { dst, addr: ptr, ty });
+                Some(dst)
             }
         }
     }
@@ -1170,7 +1748,7 @@ impl<'a> Lowerer<'a> {
         let source = self.expr_type(inner)?;
         let target = self.type_syntax(ts)?;
         if source.is_aggregate() || target.is_aggregate() {
-            self.out_of_scope(whole.span, "aggregate casts");
+            self.out_of_scope(whole.span, "aggregate casts are not supported in v1");
             return None;
         }
         let reg = self.expr(f, inner)?;
@@ -1258,17 +1836,15 @@ impl<'a> Lowerer<'a> {
         let mut regs = Vec::new();
         let mut failed = false;
         for arg in args {
-            match self.expr(f, arg) {
-                Some(reg) => {
-                    if self
-                        .checked
-                        .expr_type(arg.span)
-                        .is_some_and(|ty| ty.is_aggregate())
-                    {
-                        self.out_of_scope(arg.span, "aggregate arguments");
-                    }
-                    regs.push(reg);
-                }
+            // Aggregate arguments are passed by pointer (ABI §2): the argument is the address of
+            // the caller-owned value, never a copy.
+            let result = match self.expr_type(arg) {
+                Some(ty) if ty.is_aggregate() => self.aggregate_addr(f, arg),
+                Some(_) => self.expr(f, arg),
+                None => None,
+            };
+            match result {
+                Some(reg) => regs.push(reg),
                 None => failed = true,
             }
         }
@@ -1278,7 +1854,10 @@ impl<'a> Lowerer<'a> {
 
         let ret = self.expr_type(whole)?;
         if ret.is_aggregate() {
-            self.out_of_scope(whole.span, "aggregate return values");
+            self.out_of_scope(
+                whole.span,
+                "aggregate return by value is not supported in v1 (ABI §2)",
+            );
             return None;
         }
         let dst = if ret.is_void() { None } else { Some(f.fresh()) };
@@ -1380,6 +1959,18 @@ impl<'a> Lowerer<'a> {
     fn imm_label(f: &mut FnCtx, label: String) -> VReg {
         let dst = f.fresh();
         f.push(Op::ImmLabel { dst, label });
+        dst
+    }
+
+    fn addr_slot(f: &mut FnCtx, slot: VReg) -> VReg {
+        let dst = f.fresh();
+        f.push(Op::AddrSlot { dst, slot });
+        dst
+    }
+
+    fn addr_local(f: &mut FnCtx, index: u32) -> VReg {
+        let dst = f.fresh();
+        f.push(Op::AddrLocal { dst, index });
         dst
     }
 

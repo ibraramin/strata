@@ -1,0 +1,62 @@
+// Structs: copy-on-assign, mutation through a pointer, and aggregate assignment.
+const UART_TX: u32 = 0x701000;
+
+struct Counter {
+    hits: i32,
+    misses: i32,
+}
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+fn bump(c: *Counter) {
+    c[0].hits += 1;
+}
+
+fn sum_counter(c: Counter) -> i32 {
+    return c.hits + c.misses;
+}
+
+// Aggregate argument in a stack slot (index 4) forwarded to another aggregate parameter.
+fn forward(a: i32, b: i32, c: i32, d: i32, ctr: Counter) -> i32 {
+    return a + b + c + d + sum_counter(ctr);
+}
+
+#[entry]
+fn main() -> i32 {
+    var a: Counter = Counter { hits: 1, misses: 2 };
+    var b: Counter = a;
+    b.hits = 9;
+    if a.hits != 1 {
+        return 1;
+    }
+    bump(&a);
+    bump(&a);
+    if a.hits != 3 {
+        return 2;
+    }
+    if b.hits != 9 {
+        return 3;
+    }
+    b = a;
+    if b.hits != 3 {
+        return 4;
+    }
+    if b.misses != 2 {
+        return 5;
+    }
+    if forward(1, 2, 3, 4, a) != 15 {
+        return 6;
+    }
+    puts("struct copy ok\n");
+    return 0;
+}

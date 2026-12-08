@@ -1,0 +1,48 @@
+// Strings: byte loops through *u8 and the runtime __strlen/__streq primitives.
+const UART_TX: u32 = 0x701000;
+
+extern fn __strlen(s: *u8) -> u32;
+extern fn __streq(a: *u8, b: *u8) -> u32;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+#[entry]
+fn main() -> i32 {
+    let s: *u8 = "v-lang";
+    if __strlen(s) != 6 {
+        return 1;
+    }
+    if __strlen("") != 0 {
+        return 2;
+    }
+    if __streq(s, "v-lang") != 1 {
+        return 3;
+    }
+    if __streq(s, "v-lanf") != 0 {
+        return 4;
+    }
+    if __streq("", "") != 1 {
+        return 5;
+    }
+    if __streq(s, "v-lan") != 0 {
+        return 6;
+    }
+    if __streq("", s) != 0 {
+        return 7;
+    }
+    if __streq(s, "") != 0 {
+        return 8;
+    }
+    puts("strings ok\n");
+    return 0;
+}

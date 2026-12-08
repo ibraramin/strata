@@ -1,0 +1,70 @@
+// Arithmetic edge cases: sub-word wrap, shifts, division by zero, i32::MIN / -1.
+const UART_TX: u32 = 0x701000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+#[entry]
+fn main() -> i32 {
+    let i8_max: i8 = 127;
+    let i8_wrap: i8 = i8_max + 1;
+    let u8_max: u8 = 255;
+    let u8_wrap: u8 = u8_max + 1;
+    let i16_max: i16 = 32767;
+    let i16_wrap: i16 = i16_max + 1;
+    let u16_max: u16 = 65535;
+    let u16_wrap: u16 = u16_max + 1;
+    if i8_wrap != -128 {
+        return 1;
+    }
+    if u8_wrap != 0 {
+        return 2;
+    }
+    if i16_wrap != -32768 {
+        return 3;
+    }
+    if u16_wrap != 0 {
+        return 4;
+    }
+    if -7 / 2 != -3 {
+        return 5;
+    }
+    if -7 % 2 != -1 {
+        return 6;
+    }
+    let min: i32 = -2147483648;
+    let minus_one: i32 = -1;
+    if min / minus_one != min {
+        return 7;
+    }
+    let zero: i32 = 0;
+    if 7 / zero != -1 {
+        return 8;
+    }
+    if 7 % zero != 7 {
+        return 9;
+    }
+    if (1 << 31) != -2147483648 {
+        return 10;
+    }
+    if (-16 >> 2) != -4 {
+        return 11;
+    }
+    if (240 & 15) != 0 {
+        return 12;
+    }
+    if (240 | 15) != 255 {
+        return 13;
+    }
+    puts("arith ok\n");
+    return 0;
+}

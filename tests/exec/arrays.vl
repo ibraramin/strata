@@ -1,0 +1,49 @@
+// Arrays: a local array is seeded from zeroed RAM through a *[i32;4], filled by index, then
+// copied on assignment (LANGUAGE §5 memcpy semantics).
+const UART_TX: u32 = 0x701000;
+const ZERO_SRC: u32 = 0x002F0000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+#[entry]
+fn main() -> i32 {
+    let zero: *[i32;4] = ZERO_SRC as *[i32;4];
+    var a: [i32;4] = *zero;
+    var i: i32 = 0;
+    while i < 4 {
+        a[i] = i * i;
+        i += 1;
+    }
+    let b: [i32;4] = a;
+    a[0] = 100;
+    if b[0] != 0 {
+        return 1;
+    }
+    if b[3] != 9 {
+        return 2;
+    }
+    if a[0] != 100 {
+        return 3;
+    }
+    var sum: i32 = 0;
+    i = 0;
+    while i < 4 {
+        sum += b[i];
+        i += 1;
+    }
+    if sum != 14 {
+        return 4;
+    }
+    puts("arrays ok\n");
+    return 0;
+}

@@ -9,7 +9,8 @@
 //!
 //! `vlang` is host-I/O-free, so this module owns every file read and write: it loads the root
 //! source, resolves imports relative to the importing file, runs the frontend and backend, prepends
-//! the runtime assembly, and assembles the combined unit with `vasm`.
+//! the runtime assembly preludes (`rt0-halt.s` then `mem.s`), and assembles the combined unit with
+//! `vasm`.
 
 use std::fs;
 use std::io::Write;
@@ -24,6 +25,10 @@ use crate::resolver::FsResolver;
 
 /// The `halt` runtime prelude (`ABI.md` §4), embedded so the binary is self-contained.
 const RUNTIME_ASM: &str = include_str!("../../../Language/runtime/rt0-halt.s");
+
+/// The memory/string runtime primitives (`__memcpy`, `__memset`, `__strlen`, `__streq`), embedded
+/// and prepended after [`RUNTIME_ASM`].
+const RUNTIME_MEM: &str = include_str!("../../../Language/runtime/mem.s");
 
 const LANG_USAGE: &str = "usage: vrun lang build <main.vl> -o <out.vbin> [--base ADDR] \
 [--rt0=halt|kernel] [--emit=asm|ir|ast]";
@@ -174,14 +179,14 @@ fn command_build(arguments: &[String]) -> Result<(), CliError> {
         let text = match emit {
             Emit::Ast => unreachable!("AST is dumped before the backend"),
             Emit::Ir => compiled.ir.clone(),
-            Emit::Asm => format!("{RUNTIME_ASM}\n{}", compiled.asm),
+            Emit::Asm => format!("{RUNTIME_ASM}\n{RUNTIME_MEM}\n{}", compiled.asm),
         };
         write_stdout(&text)?;
         return Ok(());
     }
 
     let output = output.ok_or_else(|| CliError::usage("`lang build` needs `-o <out.vbin>`"))?;
-    let text = format!("{RUNTIME_ASM}\n{}", compiled.asm);
+    let text = format!("{RUNTIME_ASM}\n{RUNTIME_MEM}\n{}", compiled.asm);
     let mut resolver = FsResolver;
     let image = match assemble_named("<lang>", &text, base, &mut resolver) {
         Ok(image) => image,

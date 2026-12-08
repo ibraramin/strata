@@ -25,6 +25,25 @@ fn frame_size(nregs: u32) -> i64 {
     40 + 4 * i64::from(nregs)
 }
 
+/// Places aggregate frame allocations below the virtual-register slots.
+///
+/// Each allocation is aligned so that `fp + offset` satisfies its natural alignment (`fp` is at
+/// least 4-byte aligned), fills downward, and the total frame stays a multiple of 4. With no
+/// allocations the frame is exactly `frame_size(nregs)` (the S4a layout).
+fn local_offsets(function: &Function) -> (Vec<i64>, i64) {
+    let mut base = frame_size(function.nregs);
+    let mut offsets = Vec::with_capacity(function.locals.len());
+    for slot in &function.locals {
+        let size = i64::from(slot.size.max(1));
+        let align = i64::from(slot.align.max(1));
+        let end = base + size;
+        let end = (end + align - 1) / align * align;
+        offsets.push(-end);
+        base = end;
+    }
+    (offsets, (base + 3) / 4 * 4)
+}
+
 fn slot_offset(reg: VReg) -> i64 {
     VREG_BASE - 4 * i64::from(reg)
 }
@@ -44,7 +63,7 @@ pub(crate) fn emit(program: &Program) -> String {
 }
 
 fn emit_function(out: &mut String, function: &Function) {
-    let frame = frame_size(function.nregs);
+    let (local_offsets, frame) = local_offsets(function);
     let _ = writeln!(out, "{}:", function.name);
 
     add_immediate(out, "sp", "sp", -frame);
@@ -53,7 +72,7 @@ fn emit_function(out: &mut String, function: &Function) {
     add_immediate(out, "fp", "sp", frame);
 
     for op in &function.ops {
-        emit_op(out, function, op);
+        emit_op(out, function, &local_offsets, op);
     }
 
     let _ = writeln!(out, "{}:", return_label(&function.name));
@@ -89,6 +108,40 @@ fn memory(out: &mut String, op: &str, reg: &str, base: &str, offset: i64) {
         let _ = writeln!(out, "    li t2, {offset}");
         let _ = writeln!(out, "    add t2, {base}, t2");
         let _ = writeln!(out, "    {op} {reg}, 0(t2)");
+    }
+}
+
+/// `dst = fp + offset`, materializing the offset when it exceeds the signed 16-bit range.
+fn frame_address(out: &mut String, dst: &str, offset: i64) {
+    if (-2048..=2047).contains(&offset) {
+        let _ = writeln!(out, "    addi {dst}, fp, {offset}");
+    } else {
+        let _ = writeln!(out, "    li t2, {offset}");
+        let _ = writeln!(out, "    add {dst}, fp, t2");
+    }
+}
+
+/// Typed-load mnemonic (the ISA sign/zero-extends to 32 bits).
+fn load_mnemonic(ty: &Type) -> &'static str {
+    match ty {
+        Type::I8 => "lb",
+        Type::U8 | Type::Char | Type::Bool => "lbu",
+        Type::I16 => "lh",
+        Type::U16 => "lhu",
+        Type::I32 | Type::U32 | Type::Ptr(_) | Type::Array(_, _) | Type::Void | Type::Struct(_) => {
+            "lw"
+        }
+    }
+}
+
+/// Typed-store mnemonic (truncates the canonical 32-bit value to the object width).
+fn store_mnemonic(ty: &Type) -> &'static str {
+    match ty {
+        Type::I8 | Type::U8 | Type::Char | Type::Bool => "sb",
+        Type::I16 | Type::U16 => "sh",
+        Type::I32 | Type::U32 | Type::Ptr(_) | Type::Array(_, _) | Type::Void | Type::Struct(_) => {
+            "sw"
+        }
     }
 }
 
@@ -134,7 +187,12 @@ fn canonicalize(out: &mut String, reg: &str, ty: &Type) {
     }
 }
 
-fn emit_op(out: &mut String, function: &Function, op: &Op) {
+fn emit_op(
+    out: &mut String,
+    function: &Function,
+    local_offsets: &[i64],
+    op: &Op,
+) {
     match op {
         Op::Arg { dst, index } => {
             let param_ty = function
@@ -146,7 +204,10 @@ fn emit_op(out: &mut String, function: &Function, op: &Op) {
             } else {
                 memory(out, "lw", "t0", "fp", 4 * (*index as i64 - 4));
             }
-            canonicalize(out, "t0", param_ty);
+            // Aggregate parameters arrive as the ABI §2 pointer and are stored verbatim.
+            if !param_ty.is_aggregate() {
+                canonicalize(out, "t0", param_ty);
+            }
             slot_store(out, "t0", *dst);
         }
         Op::Imm { dst, value } => {
@@ -160,6 +221,38 @@ fn emit_op(out: &mut String, function: &Function, op: &Op) {
         Op::Copy { dst, src } => {
             slot_load(out, "t0", *src);
             slot_store(out, "t0", *dst);
+        }
+        Op::AddrSlot { dst, slot } => {
+            frame_address(out, "t0", slot_offset(*slot));
+            slot_store(out, "t0", *dst);
+        }
+        Op::AddrLocal { dst, index } => {
+            let offset = match local_offsets.get(*index as usize) {
+                Some(offset) => *offset,
+                // Internal invariant: indices come only from `FnCtx::alloc_local`. Never fall
+                // back to `fp + 0` (the incoming arg-4 slot) — silent corruption is worse.
+                None => unreachable!("backend: Op::AddrLocal index out of range"),
+            };
+            frame_address(out, "t0", offset);
+            slot_store(out, "t0", *dst);
+        }
+        Op::Load { dst, addr, ty } => {
+            slot_load(out, "t2", *addr);
+            let _ = writeln!(out, "    {} t0, 0(t2)", load_mnemonic(ty));
+            canonicalize(out, "t0", ty);
+            slot_store(out, "t0", *dst);
+        }
+        Op::Store { addr, src, ty } => {
+            // Value first, address last: a large frame's slot load uses `t2` as scratch.
+            slot_load(out, "t0", *src);
+            slot_load(out, "t2", *addr);
+            let _ = writeln!(out, "    {} t0, 0(t2)", store_mnemonic(ty));
+        }
+        Op::MemCopy { dst, src, size } => {
+            slot_load(out, "a0", *dst);
+            slot_load(out, "a1", *src);
+            let _ = writeln!(out, "    li a2, {size}");
+            let _ = writeln!(out, "    call __memcpy");
         }
         Op::Unary { op, dst, src } => {
             slot_load(out, "t0", *src);
@@ -394,6 +487,7 @@ fn emit_static(out: &mut String, program: &Program, static_data: &StaticData) {
 fn type_size(program: &Program, ty: &Type) -> Option<u32> {
     match ty {
         Type::Struct(name) => program.layouts.get(name).map(|layout| layout.size),
+        Type::Array(elem, len) => type_size(program, elem)?.checked_mul(*len),
         other => other.size(),
     }
 }
@@ -401,6 +495,7 @@ fn type_size(program: &Program, ty: &Type) -> Option<u32> {
 fn type_align(program: &Program, ty: &Type) -> Option<u32> {
     match ty {
         Type::Struct(name) => program.layouts.get(name).map(|layout| layout.align),
+        Type::Array(elem, _) => type_align(program, elem),
         other => other.align(),
     }
 }

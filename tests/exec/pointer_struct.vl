@@ -1,0 +1,44 @@
+// Structs holding pointers: linked nodes, null checks and pointer-chain field writes.
+const UART_TX: u32 = 0x701000;
+
+struct Node {
+    value: i32,
+    next: *Node,
+}
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+#[entry]
+fn main() -> i32 {
+    var second: Node = Node { value: 2, next: null };
+    var first: Node = Node { value: 1, next: &second };
+    if first.next == null {
+        return 1;
+    }
+    if first.next[0].value != 2 {
+        return 2;
+    }
+    first.next[0].value = 20;
+    if second.value != 20 {
+        return 3;
+    }
+    let p: *Node = &first;
+    if p[0].value != 1 {
+        return 4;
+    }
+    if p[0].next[0].value != 20 {
+        return 5;
+    }
+    puts("node ok\n");
+    return 0;
+}

@@ -3,9 +3,10 @@
 //! This module is host-I/O-free like the rest of the library: it takes a parsed [`TranslationUnit`]
 //! plus the frontend's [`Checked`] tables and returns text. Only `vrun lang build` touches files.
 //!
-//! Scope is the S4a core: functions, frames, arguments, locals, globals/constants, strings, scalar
-//! expressions and control flow, casts and builtins. Pointers, arrays, structs and aggregate copies
-//! are S4b and are reported as backend diagnostics, not panics.
+//! Scope is the S4a core (functions, frames, arguments, locals, globals/constants, strings, scalar
+//! expressions and control flow, casts and builtins) plus the S4b aggregates: arrays, structs,
+//! pointers, address computation and copy-on-assign. Aggregate values live in memory, never in a
+//! register; copies call the `__memcpy` runtime primitive.
 //!
 //! Lowering (`ir`) produces one linear operation list per function over virtual registers;
 //! emission (`emit`) gives every virtual register a 4-byte frame slot and writes plain vasm. Both
@@ -170,23 +171,31 @@ fn main() -> i32 {
     }
 
     #[test]
-    fn rejects_s4b_constructs_with_diagnostics() {
+    fn compiles_aggregates_and_pointer_code() {
         let source = r#"struct Pair {
     left: i32,
     right: i32,
 }
+fn take(pair: Pair) -> i32 {
+    return pair.left + pair.right;
+}
 #[entry]
 fn main() -> i32 {
-    let pair: Pair = Pair { left: 1, right: 2 };
-    return pair.left;
+    var a: Pair = Pair { left: 3, right: 4 };
+    var b: Pair = a;
+    b.left = 10;
+    let p: *Pair = &a;
+    p[0].right = 5;
+    return take(b) + a.right;
 }
 "#;
-        let errors = compile_source(source).expect_err("structs are S4b");
+        let compiled = compile_source(source).expect("aggregates and pointers compile");
         assert!(
-            errors
-                .iter()
-                .any(|error| error.message.contains("implemented in S4b"))
+            compiled.asm.contains("call __memcpy"),
+            "struct copies must call the runtime primitive"
         );
+        assert!(compiled.asm.contains("call take"), "aggregate argument call missing");
+        assert!(compiled.ir.contains("memcpy"), "IR must record the aggregate copy");
     }
 
     #[test]

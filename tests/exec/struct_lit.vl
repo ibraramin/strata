@@ -1,0 +1,47 @@
+// Structs: nested literals, field access, layout and sizeof/alignof.
+const UART_TX: u32 = 0x701000;
+
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+struct Rect {
+    origin: Point,
+    w: i32,
+    h: i32,
+}
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+#[entry]
+fn main() -> i32 {
+    let r: Rect = Rect { origin: Point { x: 2, y: 3 }, w: 4, h: 5 };
+    if r.origin.x != 2 {
+        return 1;
+    }
+    if r.origin.y + r.w + r.h != 12 {
+        return 2;
+    }
+    if sizeof(Rect) != 16 {
+        return 3;
+    }
+    if alignof(Rect) != 4 {
+        return 4;
+    }
+    if sizeof(Point) != 8 {
+        return 5;
+    }
+    puts("struct ok\n");
+    return 0;
+}

@@ -1,0 +1,39 @@
+// Pointers: &x, *p reads, *p = v writes and null comparisons.
+const UART_TX: u32 = 0x701000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+#[entry]
+fn main() -> i32 {
+    var x: i32 = 5;
+    let p: *i32 = &x;
+    if *p != 5 {
+        return 1;
+    }
+    *p = 7;
+    if x != 7 {
+        return 2;
+    }
+    if p == null {
+        return 3;
+    }
+    let q: *i32 = null;
+    if q != null {
+        return 4;
+    }
+    if *&x != 7 {
+        return 5;
+    }
+    puts("pointers ok\n");
+    return 0;
+}

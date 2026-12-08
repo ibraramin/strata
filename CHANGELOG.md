@@ -5,6 +5,43 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — S4b V-lang aggregates + execution suite (2026-12-08)
+
+- `Language/vlang/src/backend/{ir,emit}.rs`: the backend now lowers arrays, structs and pointers —
+  struct literals (nested, source-order, written field by field into a temporary or directly into the
+  destination), local/global/parameter aggregates, field access, `&x`, `*p`, `p[i]` scaled indexing,
+  `*p = v` / `p[i] = v` / `p[i].field = v` stores, `u32 ↔ *T` round-trips, typed sub-word
+  loads/stores and copy-on-assign (`memcpy` semantics for locals, fields, elements and statics).
+  Aggregate parameters/arguments follow ABI §2 (pointer to caller-owned storage); aggregate returns
+  remain a clean error.
+- IR additions: `AddrSlot`, `AddrLocal`, `Load{ty}`, `Store{ty}`, `MemCopy` and per-function
+  `LocalSlot` frame allocations placed after the vreg slots (the S4a frame is byte-identical when a
+  function has no aggregates). Recursive layout-aware `sizeof`/`alignof` fixes array-of-struct sizes.
+- `Language/runtime/mem.s`: freestanding `__memcpy`, `__memset`, `__strlen`, `__streq`
+  (byte-granular, caller-saved registers only, dotted local labels); documented ABI in
+  `Language/runtime/README.md`. Aggregate copies call `__memcpy`; `vrun lang build` now prepends
+  `rt0-halt.s` **and** `mem.s` (CLI unchanged).
+- Tests: `Language/vlang/tests/exec.rs` + 22 data programs under `tests/exec/` (`<name>.vl` +
+  exact `<name>.out` + `<name>.exit`, the S2 corpus convention) covering arithmetic edges, control
+  flow, recursion, eight arguments, globals, strings, arrays and array parameters, struct literals
+  and copies, pointers/`p[i]`, pointer casts, sub-word memory, bools, `sizeof`/`alignof`, nested
+  arrays, large copies, linked nodes, static structs and a `--base 0x0015_0000` slot program. The
+  suite also runs `examples/fib.vl`, a determinism/hash test (hard-coded aggregate asm FNV) and
+  the `__memset`/`__memcpy` ABI; `Language/vlang/tests/backend_core.rs`
+  gained aggregate execution coverage and now prepends both runtime preludes.
+- `examples/fib.vl`: iterative + recursive Fibonacci, printing `fib(10) = 55` and `rec(10) = 55`
+  over the UART and exiting 0.
+- Regenerated `tests/backend/core.{asm,ir}` deliberately: local scalar reads now re-canonicalise
+  their slot, adding one `sltu` (bool) and shifting the golden's frame by one vreg. No other golden
+  changed; all frontend goldens are byte-identical.
+- Fixed during self-review: compound assignments through a deref/index/field target resolve the
+  target once, so a side-effecting base (`*(next()) += v`, `arr[next_index()] += v`) is not
+  evaluated twice; pinned by `compound_assignment_evaluates_the_target_once`.
+- Verification: DoD gate 9/9; `cargo test --workspace` = 412 non-doctest tests + 3 doctests
+  (415 passed, 1 ignored golden updater); clippy `-D warnings` clean; `docs/specs/`, `Cpu/`,
+  `Language/vasm/`, `Drivers/`, `tests/frontend/` and `tests/conformance/` untouched; `vlang` still
+  has zero regular dependencies.
+
 ### Added — S4a V-lang backend core (2026-12-08)
 
 - `Language/vlang/src/backend/{mod,ir,emit}.rs`: a checked translation unit now lowers to a linear

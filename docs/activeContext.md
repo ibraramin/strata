@@ -2,24 +2,21 @@
 
 ## Current
 
-- **S4a complete: V-lang backend core.** `Language/vlang/src/backend/{ir,emit}.rs` lower a checked
-  unit to linear IR and deterministic vasm: spill-all frame slots, ABI §2 calls (args 0–3 in
-  `a0`–`a3`, 4–7 stacked), sub-word canonicalisation/truncation, casts, short-circuit, all scalar
-  control flow, const/static globals, deduped string data, builtins (`syscall`, `mmio_*`,
-  `sizeof`/`alignof`, `unreachable`, `HALT`), and clean `implemented in S4b` diagnostics for
-  pointers/arrays/structs. `Language/runtime/rt0-halt.s` (`_start: call main; halt`) plus
-  `vrun lang build` (`--base`, `--rt0`, `--emit=ast|ir|asm`); `--rt0=kernel`/`--target` are
-  rejected until S6a/S5.
-- Frontend API is additive: `Checked::expr_type(span)` / `type_syntax(span)`; parser/AST/diagnostics
-  and every frontend golden are unchanged.
-- DoD gate 6/6; `cargo test -p vlang` = 169 executed (136 lib + 13 frontend + 19 backend_core + 1
-  doctest; 1 ignored `golden_updater`); `cargo test --workspace` = 408 non-doctest + 3 doctests;
-  clippy clean. `examples/hello.vl` prints `hello from v-lang\n` and exits 0 (18-byte transcript).
-- Panel: round 1 (R1/Q2 CHANGES_REQUESTED, R2/Q1 APPROVED) → fixed the real `Op::MmioWrite`
-  `t2`-clobber defect + three evidence gaps (8-arg stack positions, `unreachable`, bitwise/`!`) →
-  round 2 R1/Q2 APPROVED + fresh confirmation APPROVED. Zero unresolved blocking findings.
-- **Next:** S4b — aggregates/pointers + exec suite. Fresh session, paste the kickoff from
-  `docs/sessions/S4b-aggregates-exec.md`.
+- **S4b complete: V-lang aggregates + execution suite.** The backend now lowers arrays, structs and
+  pointers (`&`, `*`, `*p = v`, `p[i]`), field chains, typed sub-word loads/stores, copy-on-assign
+  (`__memcpy`) and aggregate parameters by pointer (ABI §2). Aggregate values are memory-only:
+  aligned `LocalSlot` frame allocations below the vreg slots, `AddrSlot`/`AddrLocal`/`Load`/`Store`/
+  `MemCopy` IR ops, and struct literals filled field-by-field in source order.
+- `Language/runtime/mem.s` adds `__memcpy/__memset/__strlen/__streq` (documented ABI); `vrun lang
+  build` prepends `rt0-halt.s` + `mem.s`. `examples/fib.vl` prints `fib(10) = 55\nrec(10) = 55\n`;
+  hello is unchanged (same transcript hash).
+- DoD gate 9/9; `cargo test -p vlang --test exec` = 3 tests (22 fixtures incl. the `--base
+  0x0015_0000` slot program, the fib example and an aggregate determinism test); workspace 415
+  passed + 1 ignored; clippy clean. The only golden delta is the deliberate bool-read
+  canonicalisation in `tests/backend/core.{asm,ir}`.
+- Panel: 4 lanes + fresh confirmation — outcome recorded in `state/handoff/latest.md` and
+  `state/session-state.json`.
+- **Next:** S5 — vGPU + spark. Fresh session, paste the kickoff from `docs/sessions/S5-gpu-spark.md`.
 
 ## Recent decisions
 
@@ -51,16 +48,28 @@
 - (S4a) Runtime: `rt0-halt.s` = `_start: call main; halt` (a0 = status); `vrun lang build` embeds
   it, composes one vasm unit, delegates `--base`/stack-top to vasm; `--emit` prints without writing
   an image; `--rt0=kernel` (S6a) / `--target` (S5) rejected, not faked.
-- (S4a) S4b gaps return span-cited `backend: … is implemented in S4b` diagnostics — never panics.
+- (S4a) S4b gaps return span-cited `backend: …` diagnostics — no user-reachable panic. (S4b closed
+  the aggregate/pointer gaps; aggregate returns, aggregate casts and constant aggregates stay
+  diagnostics; internal codegen invariants fail fast.)
+- (S4b) Aggregates are memory-only: locals get aligned frame allocations below the vreg slots, params
+  are ABI §2 pointers, struct literals fill destinations/temporaries field-by-field in source order.
+- (S4b) Copy-on-assign = `memcpy` semantics via `Op::MemCopy` → `call __memcpy`; every read/write is
+  typed (`lb/lbu/lh/lhu/lw`, `sb/sh/sw`), and local scalar reads re-canonicalise their slot.
+- (S4b) `Language/runtime/mem.s` ABI: `__memcpy/__memset(dst,src/byte,len)->dst`,
+  `__strlen(s)->len`, `__streq(a,b)->0/1`; `vrun lang build` prepends `rt0-halt.s` then `mem.s`.
+- (S4b) Exec suite: `Language/vlang/tests/exec.rs` drives `tests/exec/*.vl` + exact `.out`/`.exit`
+  (S2 corpus convention); `base_slot.vl` builds at `0x0015_0000`; 22 fixtures + fib + determinism.
+- (S4b) v1 array seeds: no array literal, so a local array is copied from a `*[T;N]` (fixtures use
+  zeroed RAM at `0x002F_0000`); `&array` decays to `*T` per LANGUAGE §5 (one level for nested
+  arrays), which the fixtures exercise directly (`&halves`, `&grid`, `&buf`, `&g.cells`).
 
 ## In progress
 
-- Nothing. S4a is closed; S4b has not started.
+- Nothing. S4b is closed; S5 has not started.
 
 ## Next up (in order)
 
-1. S4b aggregates/exec (arrays, structs, pointers `&`/`*`/`p[i]`, aggregate copies + params/returns
-   per ABI §2, exec suite) → S5 GPU/spark.
+1. S5 GPU/spark (vgpu + spark target) → S6a kernel core.
 2. S6a kernel core → S6b syscalls/shell → S7a disk/FS/GPU driver → S7b apps.
 3. S8 wasm exhibit → S9 buffer/hardening.
 

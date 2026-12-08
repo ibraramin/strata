@@ -1,0 +1,64 @@
+// S4b example: iterative and recursive Fibonacci, printed over the emulated UART.
+//
+// Exercises the S4b surface the OS/apps need: string pointers, pointer indexing (`s[i]`),
+// recursion, aggregates-free control flow, casts and `mmio_write8`.
+
+const UART_TX: u32 = 0x701000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+fn putu(n: i32) {
+    if n >= 10 {
+        putu(n / 10);
+    }
+    putc((n % 10 + 48) as u8);
+}
+
+fn fib_iter(n: i32) -> i32 {
+    var a: i32 = 0;
+    var b: i32 = 1;
+    for i in 0..n {
+        let next: i32 = a + b;
+        a = b;
+        b = next;
+    }
+    return a;
+}
+
+fn fib_rec(n: i32) -> i32 {
+    if n < 2 {
+        return n;
+    }
+    return fib_rec(n - 1) + fib_rec(n - 2);
+}
+
+#[entry]
+fn main() -> i32 {
+    let n: i32 = 10;
+    let iter: i32 = fib_iter(n);
+    let rec: i32 = fib_rec(n);
+    if iter != rec {
+        return 1;
+    }
+    puts("fib(");
+    putu(n);
+    puts(") = ");
+    putu(iter);
+    putc('\n');
+    puts("rec(");
+    putu(n);
+    puts(") = ");
+    putu(rec);
+    putc('\n');
+    return 0;
+}

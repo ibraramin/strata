@@ -1,0 +1,65 @@
+// Pointer indexing: p[i] scales by the pointee size and aliases the underlying object.
+const UART_TX: u32 = 0x701000;
+const ZERO_SRC: u32 = 0x002F0000;
+
+struct Words {
+    a: i32,
+    b: i32,
+    c: i32,
+}
+
+static mut W: Words = Words { a: 10, b: 20, c: 30 };
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+#[entry]
+fn main() -> i32 {
+    let base: *i32 = (&W) as u32 as *i32;
+    if base[0] != 10 {
+        return 1;
+    }
+    if base[1] != 20 {
+        return 2;
+    }
+    if base[2] != 30 {
+        return 3;
+    }
+    base[1] = 21;
+    if W.b != 21 {
+        return 4;
+    }
+    if base[1] != 21 {
+        return 5;
+    }
+    let zero: *[i16;3] = ZERO_SRC as *[i16;3];
+    var halves: [i16;3] = *zero;
+    halves[0] = 300;
+    halves[1] = -300;
+    halves[2] = 7;
+    let hp: *i16 = &halves;
+    if hp[0] != 300 {
+        return 6;
+    }
+    if hp[1] != -300 {
+        return 7;
+    }
+    if hp[2] != 7 {
+        return 8;
+    }
+    hp[2] = 9;
+    if halves[2] != 9 {
+        return 9;
+    }
+    puts("index ok\n");
+    return 0;
+}

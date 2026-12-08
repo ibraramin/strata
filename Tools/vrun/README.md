@@ -29,10 +29,11 @@ vrun test
   from the current directory). A case is `<name>.s` + `<name>.out` (exact transcript, missing =
   empty) + `<name>.exit` (expected exit code, missing = 0). Prints `PASS`/`FAIL` per case and a
   summary; exits 0 iff every case passes.
-- **`lang build`** (S4a) — compiles a V-lang program to a `.vbin` (ABI §5): the frontend
+- **`lang build`** (S4a/S4b) — compiles a V-lang program to a `.vbin` (ABI §5): the frontend
   (`vlang::analyze`, imports resolved relative to the importing file), then the S4a backend
-  (`vlang::backend::compile`), then the embedded `Language/runtime/rt0-halt.s` prelude
-  (`_start: call main; halt`) is prepended and the combined unit is assembled with `vasm`.
+  (`vlang::backend::compile`), then the embedded runtime preludes `Language/runtime/rt0-halt.s`
+  (`_start: call main; halt`) and `Language/runtime/mem.s` (`__memcpy`, `__memset`, `__strlen`,
+  `__streq`) are prepended, in that order, and the combined unit is assembled with `vasm`.
   `--emit=ast|ir|asm` prints the AST dump, the backend IR, or the exact final assembly unit to
   stdout and writes no image (`-o` then optional); otherwise `-o` is required. `--rt0=kernel` is
   reserved for S6a and rejected with exit 2; successful builds print the header summary like `asm`.
