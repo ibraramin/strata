@@ -1,202 +1,238 @@
-# Handoff — S6a — kernel core: traps, console, heap, scheduler
+# Handoff — S6b — syscalls + shell: interactive V-OS
 
-> Regenerated at the END of the S6a session from `state/handoff/TEMPLATE.md`. It supersedes the S5
-> handoff; the next session starts at `docs/sessions/S6b-syscalls-shell.md`.
+> Regenerated at the END of the S6b session from `state/handoff/TEMPLATE.md`. It supersedes the S6a
+> handoff; the next session starts at `docs/sessions/S7a-disk-fs-gpu-driver.md`.
 
 ## Objective (what this session was asked to deliver)
 
-Boot a real kernel written in V-lang: `rt0-kernel` entry, trap stub, serial + framebuffer console,
-8×16 font, panic, first-fit heap, timer preemption, round-robin scheduler, and two embedded test
-apps proving context switches. No syscalls, no shell, no disk/FS.
+Make the kernel interactive (brief: `docs/sessions/S6b-syscalls-shell.md`): the frozen syscall
+table 0–19 with staged FS/GPU behaviour, an `ECALL` trap path that advances `mepc` by 4, an
+embedded spawn table (`demo`, `crash`) with loader-grade header validation, the keyboard device +
+`vrun --keys`, a pid-1 shell (help/ps/clear/time/echo/mem/run/exit), `libv`, fd 1/fd 2 mirroring,
+and the real panic path exercised by `run crash` → exit 1 with `PANIC:`. End state: a scripted
+boot reaches `v-os>`, runs the demo, prints `ps`, exits 0; the crash run panics and exits 1.
 
 ## Phase / status
 
-- Phase: S6a — **GREEN**. DoD gate 7/7 on the final tree with the brief's commands **verbatim**
-  (`/var/tmp/opencode/s6a-gate.log`: `GATE PASSED (7 command(s))`, every step `PASS`, gate exit 0);
-  workspace 486 passed + 1 ignored, 0 failed; fresh clippy proof
-  (`/var/tmp/opencode/s6a-clippy.log`, exit 0, 6 crates checked); corpus log
-  (`/var/tmp/opencode/s6a-corpus.log`, 10/10); kernel run exit 0, deterministic over three runs;
-  @vision **PASS** on `/var/tmp/opencode/shots/s6a-boot.png` (sha256 `5bcbcbef…aaefc`, full verdict
-  in `/var/tmp/opencode/s6a-vision.txt`). Panel: round 1 + round 2, all four lanes APPROVED and a
-  fresh confirmation lane APPROVED (see below).
-- Commit: `S6a: kernel core — traps, console, heap, scheduler` (hash assigned at commit).
+- Phase: S6b — **GREEN**. DoD gate 10/10 with the brief's commands
+  (`/var/tmp/opencode/s6b-gate.log`: `GATE PASSED (10 command(s))`, every step `PASS`, exit 0 — see
+  the quoting note in the verification table); workspace 505 passed, 0 failed, 1 ignored; fresh
+  clippy proof (`/var/tmp/opencode/s6b-clippy.log`, exit 0, six crates); corpus 11/11
+  (`/var/tmp/opencode/s6b-corpus.log`, new `keyboard` case); boot run `steps=87454984 exit=0`;
+  panic run `steps=23891399 exit=1` with `PANIC: trap cause=3`; both frames byte-identical over
+  three runs with a sha256/cmp log; @vision **PASS** on both PNGs. Panel: four lanes round 1 (one
+  blocking `ps` offset defect, caught independently by R1 and R2, plus one MAJOR join/parent defect
+  from R1), all fixed and mutation-verified; round 2 verdicts recorded below.
+- Commit: `S6b: syscalls + shell` (hash assigned at commit) + `S6b: record the final panel
+  residuals` if round 2 leaves notes.
 - Contracts touched: **none** — `git diff -- docs/specs` is empty; no ADR needed. `Cpu/`, `Gpu/`,
-  `Language/vasm`, `Drivers/`, `Language/vlang/src` and every frozen golden are untouched. The
-  tooling surface is additive: `--rt0=kernel` changes from a usage error to a working mode, and
-  `--target=spark` keeps rejecting it (see the panel fixes below).
+  `Language/vasm`, `Language/vlang/src`, `Drivers/src/{uart,timer}.rs` and every frozen golden are
+  untouched; `Cargo.toml`/`Cargo.lock` are unchanged (no new dependencies). The additive surfaces
+  are `vdev::Keyboard`, `vrun --keys` (a frozen flag that is now implemented), the optional corpus
+  `.keys` companion, and the syscall/keyboard stages of the OS.
 
 ## What this session actually did
 
-1. Read `AGENTS.md`, `state/`, `docs/activeContext.md`, the S6a brief, OS §2–§5/§7/§10, ABI §1–§4,
-   MEMORY-MAP, ISA §6–§9; ran the north-star alignment check (S6a serves the "own OS on the custom
-   CPU" pillar; no drift; the founder-owned NORTH-STAR "Current stage" is still stale).
-2. Wrote the contract core myself: `Language/runtime/rt0-kernel.s`, `OS/boot/trap.s`, the vrun
-   `--rt0=kernel` composition (`include_str!` of the three preludes), and the CLI test. Proved the
-   shim independently with a throwaway asm kernel (3 timer IRQs, handler ack, frame restore, exit 0)
-   before the kernel existed; that test is now the committed conformance case `trap_frame`.
-3. Delegated three parallel writers: the 8×16 font asset (`OS/font/`), the embedded apps +
-   `OS/build.sh` + `embedded.vl` generation, and the eight kernel modules (`OS/kernel/`). Each
-   reported its own build/run evidence; I integrated and reviewed the code.
-4. Fixed one contract deviation found in review: `PCB.slot` now stores the slot **index** (5/7) per
-   OS.md §3 / ABI §3 `ps`, not the base address.
-5. Built, ran, captured, and verified: gate 7/7, three byte-identical runs (transcript + PNG),
-   pixel-decode of the PNG (11 boot lines + 10 switch lines + cursor; no panic-red), @vision PASS,
-   docs, CHANGELOG/activeContext/state, the 4-lane panel, its fix round, and the closing commit.
+1. Read `AGENTS.md`, `state/`, `docs/activeContext.md`, the S6a handoff, the S6b brief, ABI §3/§5,
+   OS §2–§5/§7/§8/§10, MEMORY-MAP §7, ISA §6–§7; ran the north-star alignment check (S6b serves the
+   "own OS on the custom CPU" pillar; no drift; the founder-owned NORTH-STAR stage line is stale).
+2. Wrote the contract-dense core directly (one writer, no delegation needed): `vdev::Keyboard` +
+   loader mapping + `--keys` parsing/corpus wiring; the kernel side (`syscall.vl`, `trap.vl`,
+   `sched.vl`, `kbd.vl`, console fd 2, `meminfo`); the app side (`libv.vl`, `shell.vl`, `demo.vl`,
+   `crash.vl`, `build.sh`); then docs.
+3. Iterated on real runs: fixed the misaligned embedded-image header read (byte loads), removed the
+   S6a switch log, and rebuilt the console blits (address accumulators + two-word scroll) after the
+   first smoke hit 190 M steps of the 200 M gate budget.
+4. Panel round 1 found two real defects (see below): `ps` wrote `slot`/`exit_code` at bytes 16/20
+   instead of 24/28 (invisible because the shell read the same wrong offsets), and the boot demo
+   was parented to the kernel so `run demo`'s join returned `-ECHILD`. Both fixed, plus the
+   non-blocking notes; the `ps` fix now has a non-vacuous runtime guard (mutation-verified).
+5. Captured both screenshots, three-run determinism for each (with a sha256/cmp log), @vision on
+   each, the 10-command gate, the workspace suite, clippy, the corpus, then the panel and the
+   closing commit.
 
 ## Decisions made (append-only; the full list is in `state/session-state.json`)
 
-- **Trap frame = 33 words.** `x0..x31` then `mepc`, byte-for-byte OS.md §3's `saved_frame[33]`. The
-  stub swaps `sp` with `mscratch` (trap stack top `0x0010_0000`), saves the frame on the trap stack,
-  calls `trap_handler(frame) -> *u32`, restores the returned frame and MRETs; null enters an asm
-  idle WFI loop. The handler always returns a **PCB** frame (the interrupted process's frame is
-  copied into its PCB first), so a switch and a same-process resume share one restore path.
-- **Kernel composition.** `vrun lang build --rt0=kernel` = `rt0-kernel.s` + `OS/boot/trap.s` +
-  `mem.s` + program, all `include_str!`-embedded (same pattern as the halt runtime), so builds are
-  cwd-independent. `rt0-kernel.s` is composed first on purpose: `mtvec == 0` means "no handler"
-  (ISA §6), so `trap_entry` must never be at address 0.
-- **Interrupt enable.** `timer_init` enables CTRL + `mie` bit 0 but leaves `mstatus.MIE` clear;
-  `scheduler_run` re-arms `MTIMECMP = MTIME + 10` and `__enter_frame` sets MPIE, so the first MRET
-  enables interrupts with a full first slice and boot is never preempted.
-- **Heap.** 8-byte headers `{size_and_magic (0xA5 top byte | 24-bit size incl. header), next}`,
-  minimum block 12 B, split only when the remainder fits a minimum block, free inserts in address
-  order and coalesces next-then-previous, magic mismatch panics. `mem_init` self-tests split + both
-  coalesce directions; the largest possible payload is `HEAP_TOTAL − 8` because of the header.
-- **No text grid.** v1 statics cannot be arrays, so VRAM is the console's source of truth: cells are
-  repainted from the font, scrolling shifts 480 pixel rows up by 16, the cursor is a 1 px underline
-  whose erase blanks the glyph's last row (only `_` visibly affected — documented, not hidden).
-- **PCB slots.** `slot` is the index (demo 5, ticker 7), base `0x0010_0000 + slot·64 KiB`; pids 1/2.
-  `WAITING`/`ZOMBIE`/sleep/yield/exit are defined but unused until S6b.
-- **Embedded images.** `OS/build.sh` builds the apps at their slot bases and generates
-  `OS/build/gen/embedded.vl`: one payload string literal + entry/size consts per app, little-endian
-  header parsed with `od -tu1` + awk (`od -tu4` is host-endian and deliberately not used), escape
-  count validated against `image_size`, and the ABI §1 app cap (48 KiB − 24) enforced.
-- **Preemption evidence.** The first 10 switches are logged as `switch <old> -> <new>` from the IRQ
-  handler — visible in both the transcript and the screenshot. The app lines are transcript-only
-  until S6b's fd-1 mirror (apps write UART MMIO directly in S6a).
-- **The brief's "cause table" is a one-cause dispatch.** S6a has exactly one handled cause (timer
-  IRQ 0); everything else panics per OS §11. The table form arrives with S6b's syscall causes.
-- **Panel fixes (deliberate, after review).** `--target=spark` rejects `--rt0=kernel` again (usage
-  error, tested) — S6a's global acceptance had silently widened the spark surface; `OS/build.sh`
-  enforces the app payload cap; the `trap_frame` conformance case now also pins `sp`/`s0`/`t3`
-  round-trips through the frame; the font docs no longer claim S6a apps share the fb console.
-- **Deliberately not done.** No syscalls, shell, keyboard device/`--keys`, disk/FS/GPU drivers, no
-  `exit` (demo ends with `HALT(0)`), panic not scripted (S6b `crash` owns that), no changes to
-  frozen contracts.
+- **Syscall mechanics.** `ECALL` leaves `mepc` on the `ecall` (ISA §6); a completed syscall writes
+  `frame[4]` (a0) and advances `frame[32]` by 4. Blocking syscalls `read_key`/`wait` keep `mepc` on
+  the ECALL and the process **re-executes** the syscall when it wakes (arguments are intact in the
+  frame), so "block until ready" is one rule instead of a resume path. `sleep` is the exception: it
+  completes eagerly (`a0 = 0`, `mepc += 4`) and stores a deadline, because re-executing it would
+  restart the sleep forever.
+- **Wait state lives beside the PCB, not inside it.** OS §3's PCB layout is frozen and has no wait
+  kind or wake tick, so `sched` allocates two 8-entry heap arrays (`WAIT_KIND`, `WAKE_AT`) parallel
+  to the table. Wake rules: keyboard IRQ → `WAIT_KEY`, any exit → `WAIT_CHILD`, timer IRQ →
+  `WAIT_SLEEP` where `now >= deadline` (wrap-safe `(now - deadline) < 0x8000_0000`).
+- **`exit`/`wait`/reap.** `exit` marks the PCB ZOMBIE with the status, clears the slot (a zombie no
+  longer occupies it, so `spawn` may reuse it — OS §3 "exit frees non-shell slots"), wakes
+  `WAIT_CHILD` and never resumes the caller. `wait(pid)` reaps only a ZOMBIE whose `parent` is the
+  caller (else `-ECHILD`); while the child runs it blocks and retries. `PROC_COUNT`/`sched_proc_count`
+  were removed (dead bookkeeping that drifted on unreaped zombies; `ps` derives everything from the
+  table).
+- **Spawn table = three embedded images, validated at run time.** `OS/build.sh` embeds each app's
+  **complete `.vbin`** (24-byte header + payload), so `spawn_path_from` checks magic/version,
+  `load_addr` equals a slot base, entry 4-byte aligned and inside the image, the ABI §1 cap, **and
+  OS §3's fixed `stack_top == base + 64 KiB`** (a wrong `sp` would corrupt the kernel on the first
+  push). Embedded images sit in a string literal, so the header is read with byte loads
+  (`load_u32`); a word load faults on the odd address (cause 4) — that was a real bug found by the
+  first boot. App buffers are written with `store_u32` for the same reason (a misaligned `ps`/
+  `meminfo` buffer is honoured, not a kernel panic).
+- **Boot spawns: shell pid 1, demo pid 2, both parented on the shell's behalf.** The shell must be
+  pid 1 (OS §3). The demo is pre-spawned because the brief's evidence requires `ps` to show both
+  `shell` and `demo`, and a demo spawned only by `run demo` would already be reaped when `ps` runs.
+  Its parent is the shell (not the kernel), so `run demo` **joins** a live instance and the shell
+  **reaps a stale ZOMBIE of the app before spawning** — the canonical smoke's second demo reuses
+  pid 2 and leaves no orphan row.
+- **`ticker` removed.** Its S6a role (proving preemption) is subsumed by shell pid 1 + demo pid 2,
+  and OS §3 lists slot 7 free after the embedded apps. `OS/apps/lib.vl` (direct UART MMIO) is
+  deleted with it; `apps/libv.vl` is the only app runtime and apps never touch MMIO.
+- **The S6a first-10-switch log was removed.** It cost ~180 k instructions per line inside the
+  timer IRQ and its purpose (visible preemption) is now the shell transcript. Parked follow-up
+  closed.
+- **Console performance is part of the contract budget.** `fb_fill`/`fb_shift_up` use address
+  accumulators (the scroll copies two words per iteration) and `console_draw_cell` computes one row
+  base per glyph row. The first smoke exhausted 200 M steps (~13 M per scroll × up to a dozen
+  scrolls); the final one takes ~87 M. The shell's `help` is deliberately three compact lines.
+- **`ps` self-check.** The shell fills its buffer with `0xEE`, calls syscall 15, and verifies that
+  every record covers all 32 bytes with a NUL-padded `name[16]` at 8..24 and a `slot` word (0..7) at
+  24 — printing `ps: layout ok` / `ps: layout BAD`. Mutation-verified by moving `slot` back to
+  offset 16 (`/var/tmp/opencode/s6b-evidence/mutation-ps.txt` shows `ps: layout BAD` and slot
+  `4008636142`, i.e. `0xEEEEEEEE`).
+- **fd 2 evidence is in the screenshot, not the transcript.** The demo writes one banner to fd 2;
+  it appears in the boot PNG and is absent from `--transcript`, which is exactly OS §7's fd-1/fd-2
+  split. (The panic frame wipes the console by design, so the banner is *not* in the panic PNG.)
+- **Unknown syscall numbers return `-EINVAL`** instead of panicking: a legal app action should not
+  take the machine down (OS §11 reserves panic for kernel faults).
 
 ## Open risks / known debt
 
-- No nested-trap guard: a fault inside `trap_handler` overwrites the trap-stack frame and panics; it
-  cannot resume a corrupted process (documented in `OS/kernel/README.md` and `trap.s`).
-- The boot screen fill is ~30M of the 55.4M-step run (~100 instructions per pixel under spill-all
-  codegen): budget-safe, but a GPU FILL path (S7a) or a word-loop fast path (S9) is the fix.
-- Switch logging inside the IRQ costs ~180k instructions per line and shortens the first 10 slices
-  (capped at 10 deliberately); move it behind a debug flag if S6b/S7 timing gets sensitive.
-- The console cursor erase blanks the bottom glyph row under it (only `_` visibly) — documented.
-- Apps print via UART MMIO directly until S6b's syscalls; the fb screenshot therefore shows the
-  kernel log + switches, not app output (the transcript has both).
-- Kernel-side app-header validation is build-time only (`OS/build.sh`: magic/version/entry/size/cap);
-  spawn-time validation per OS.md §3 arrives with the FS loader (S7a).
-- `vrun` embeds `OS/boot/trap.s` via `include_str!` (deliberate, cwd-independent); revisit if a
-  kernel ever ships a custom stub.
-- Reviewer lanes have no shell (unchanged since S1): their verdicts are static/log-based and the
-  orchestrator's gate/clippy/corpus logs + the committed conformance case are the execution evidence.
-- The `trap_frame` case's `t3`/`t4` check uses one marker for both registers, so a stub that omitted
-  *both* `t3`/`t4` restores would still pass that pair (`s0` is genuinely checked via `sp == s0`, and
-  the other registers/offsets are covered); distinct clobber values would make it airtight — a test
-  hardening candidate for S6b/S9. The nested-trap description in the durable state was also recorded
-  with the corrected wording (a second trap swaps onto the interrupted process's stack, not the
-  trap-stack frame).
+- The console is still pixel-painted: ~4–5 M instructions per scroll, dominant in any long
+  transcript. S7a's GPU fill or an S9 text-grid/bulk-copy path is the fix.
+- `read_key` blocking is implemented and unit-evidenced at the device level, but a single scripted
+  preload drains once: the gate never blocks inside `read_key`. A run with no `--keys` idles
+  (WAITING shell → idle `WFI` → armed timer) until the step budget ends it with exit 1
+  (`/var/tmp/opencode/s6b-evidence/noexit.txt`: 120 M budget, exit 1).
+- `wait` authorises by parent **pid** only; a pid reused after a reap could theoretically let an
+  unrelated process collect a stale child's status. Unreachable in S6b (only the shell spawns and it
+  never exits); S7a should add a generation counter when apps can spawn.
+- `spawn_path_from` copies the image before `sched_spawn` can still return `-ENOSPC`. Harmless (the
+  slot was proven non-busy, so nothing live owns it), but a partial image can be left in a free
+  slot.
+- `sleep` durations ≥ 2³¹ ticks satisfy the wrap-safe compare immediately; no v1 app does that.
+- The shell allocates its four buffers and never frees them (it lives until `HALT`); `mem` proves
+  one alloc/free round-trip restores the accounting exactly.
+- `put_i32` cannot render `i32::MIN` (prints the magnitude as unsigned); statuses are small.
+- `--keys` is a byte queue: a multi-byte UTF-8 sequence arrives as separate bytes (documented in
+  `Tools/vrun/src/keys.rs`).
+- The boot screenshot's top boot lines scrolled off the 30-row console (the transcript has all 33
+  lines); the frame shows the shell session, which is the S6b deliverable.
+- Reviewer/requirements lanes have no shell (unchanged since S1): their verdicts are static, and the
+  orchestrator's gate/clippy/corpus logs plus the committed conformance cases are the execution
+  evidence.
 
 ## Blockers
 
 - None.
 - **Founder action:** `docs/NORTH-STAR.md` §"Current stage" still says "Next phase: S1"; it is
   founder-owned and must not be edited by agents.
+- **Next session:** the periodic alignment audit is due (`sessions_since_alignment_audit` reached
+  10) — compare S7a/S7b/S8 plans against `docs/NORTH-STAR.md` at session start, propose retire/
+  re-prioritise, then reset the counter.
 
 ## Next actions (ordered)
 
-1. Start a **fresh** session with the S6b kickoff prompt from `docs/sessions/S6b-syscalls-shell.md`;
-   read this handoff first.
-2. S6b: ECALL trampoline (advance `mepc` by 4), fd 1/2 console mirror, alloc/free syscalls on the
-   S6a heap, yield/sleep, ps/meminfo, shell pid 1, embedded `crash` app, `--keys` input device;
-   remove the direct-UART and `HALT(0)` deviations.
-3. Parked follow-ups: switch-log gating, boot-screen fast path, word-wise `__memcpy`, sema reserved
-   rule for runtime symbols, constant-aggregate materialisation, CLI success-path tests for
-   `--emit`/`-o`, register allocator and raster fast path (S9).
+1. Start a **fresh** session with the S7a kickoff prompt from
+   `docs/sessions/S7a-disk-fs-gpu-driver.md`; read this handoff first; run the alignment audit.
+2. S7a: `disk_init`/`fs_init` (VBFS), `open`/`read`/`close`/`readdir` against the real FS, the GPU
+   driver ring (`gpu_submit`/`gpu_upload_shader`), shell `ls`/`cat`/`hexdump`, and the FS-based
+   `spawn` that replaces the embedded table (removing `/shell`'s embedded image and the boot
+   demo/crash).
+3. Parked follow-ups: console scroll cost (GPU fill/blit or a text-grid fast path); `wait` pid
+   generation; `__memcpy` word path; register allocator (S9); sema reserved rule for runtime
+   symbols; constant-aggregate materialisation; CLI success-path tests for `--emit`/`-o`.
 
 ## Uncommitted files
 
-None at close — the closing commit contains `Language/runtime/{rt0-kernel.s,README.md}`,
-`OS/{README.md,build.sh,boot/**,kernel/**,apps/**,font/**}`, `Tools/vrun/{README.md,src/lang.rs,tests/{cli,frames}.rs}`,
-`tests/conformance/trap_frame.{s,out,exit}`, `CHANGELOG.md`, `docs/activeContext.md`,
-`state/session-state.json`, `state/handoff/latest.md`. `OS/build/gen/embedded.vl` and `build/**` are
-generated and gitignored.
+None at close — the closing commit contains the whole S6b change set (`git show --stat`).
 
 ## Verification table (claim → command → observed)
 
 | Claim | Command | Observed |
 |---|---|---|
-| DoD gate, 7/7, brief's commands verbatim | the brief's exact `scripts/gates/task-gate.sh …` block (no extra flags) | `GATE PASSED (7 command(s))`, every step `PASS`, gate exit 0 (`/var/tmp/opencode/s6a-gate.log`) |
-| Kernel builds | step 2 of the gate (`bash OS/build.sh`) | `wrote build/kernel.vbin (entry=0x00000000 load=0x00000000 size=23952 stack_top=0x000f0000)`; apps 1184/1140 B at `0x150000`/`0x170000`; `build.sh` also enforces the ABI §1 app cap |
-| Kernel boots, apps interleave, clean exit | step 3 of the gate (`vrun run … --max-instr 200000000 …`) | `steps=55452996 fetched=55452952 exit=0`; no `PANIC` |
-| Both app names present | gate steps 4–5 (`grep -Eq 'demo [0-9]+'`, `'tick [0-9]+'`) | both `PASS`; transcript has `demo 0..2`, `tick 0..5` |
-| Interleaving = preemption proof | transcript excerpt | `demo 0` → `switch 1 -> 2` → `tick 0` → `switch 2 -> 1` … → `tick 1` → `demo 1` → `tick 2` → `tick 3` → `demo 2` → `tick 4` → `tick 5` (10 switch lines total, then normal slices) |
-| Heap first-fit/split/coalesce | transcript (self-test in `mem_init`) | `heap: 393216 bytes` / `heap ok: first-fit, split, coalesce` (the largest-payload re-alloc proves both coalesce directions) |
-| Trap stub roundtrip + register preservation | `cargo run -q -p vrun -- test` (`/var/tmp/opencode/s6a-corpus.log`) | `PASS trap_frame (1500106 steps, 1500103 instructions)`; 3 timer IRQs, mscratch swap, frame restore; the asm handler deliberately clobbers `s0`/`t3`/`t4` with `0x0BADF00D`, so the process's `sp == s0` / `t3 == t4` checks fail unless the stub restores them from the frame; exit 0; corpus `10 passed, 0 failed` |
-| Screenshot written at run end (ABI §5) | gate step 6 (`test -s`) + `sha256sum` | 1,229,438 B, PNG IHDR 640×480 depth 8 colour type 6 (decoded with a zlib/struct script) |
-| Visual proof | `sha256sum …/s6a-boot.png`; @vision on that path (full text `/var/tmp/opencode/s6a-vision.txt`) | sha256 `5bcbcbef0cc8ae0f6467213f88f8beb7e3bf123e444d7df6eadccde2ac4aaefc`; **@vision: PASS** — “PASS - it is a legible, correctly-oriented V-OS boot console screenshot showing the expected S6a boot log (header, uart/fb/console line, trap/heap/timer/kbd/sched lines, both pid launch lines, `launch`, and the `switch 1 -> 2` / `switch 2 -> 1` scheduler interleaving) in white 8x16 bitmap text on a near-black background with a cursor underline and zero red or corruption.” (its transcription over-counts the alternation; the pixel decode shows 10 switch lines) |
-| PNG pixel decode (independent) | zlib decode of the stored-deflate PNG (filter 0), cross-checked by the Q2 lane's canvas decode | 22 touched 16-px **row bands** (rows 0–20 text = 11 boot lines + 10 switch lines, row 21 cursor underline), 14,506 ink pixels, exactly two colours (background `#101018`, white), **zero** panic-red pixels; no torn rows/stride seams. No prompt and no app output in the frame: the shell is S6b and S6a apps are UART-only |
-| Determinism | three `vrun run` invocations of the final image (`boot.txt`, `boot-a/b.txt`, `frame-a/b.png`) | `cmp` byte-identical for transcript and PNG across all three; FNV `0x870fcdde5dbeece5`, same sha256 |
-| Workspace | gate step 7 (`cargo test --workspace`) | 486 passed, 0 failed, 1 ignored (27 binaries/doc-test groups) |
-| Clippy (fresh) | `cargo clippy --workspace --all-targets -- -D warnings` with an isolated `CARGO_TARGET_DIR` and the command echoed into the log | exit 0, 6 crates `Checking`, `Finished`; no warnings (`/var/tmp/opencode/s6a-clippy.log`) |
-| Kernel path is real, not faked | `cargo test -p vrun --test cli` (`lang_build_kernel_runtime_builds_the_entry_and_trap_preludes`) | listing contains `_start`, `trap_entry`, `__set_mscratch`, `__get_mcause`, `__enter_frame`, `__enter_idle`, `kmain`; header entry/load 0, image_size == payload, stack top `0x000F_0000` |
-| Spark still rejects the kernel runtime | `vrun lang build … --target=spark --rt0=kernel …`; `cargo test -p vrun --test frames` | exit 2, “`--rt0` does not apply to `--target=spark` (a shader has no runtime)”; frames suite 4/4 |
-| Contracts frozen | `git diff -- docs/specs`; `git diff --stat -- Cpu Gpu Language/vasm Drivers Language/vlang/src` | both empty |
+| DoD gate, 10/10 | the brief's exact `scripts/gates/task-gate.sh …` block (`/var/tmp/opencode/s6b-gate-cmd.sh`) | `GATE PASSED (10 command(s))`, every step `PASS`, gate exit 0 (`/var/tmp/opencode/s6b-gate.log`). **Quoting note:** the brief's step 6 is `bash -c '…; test $? -eq 1'` inside a double-quoted argument, so the outer shell expands `$?` to the *previous* command's status before the gate sees it (`test 0 -eq 1`). The literal form was run and fails exactly there (`/var/tmp/opencode/s6b-gate-literal-fails.log`: `FAIL`, `test 0 -eq 1`, `GATE FAILED (1 command(s))`); the run script carries the one-character `\$?` fix, after which step 6 receives `test $? -eq 1` and passes on a real exit 1. |
+| Kernel builds | gate step 2 (`bash OS/build.sh`) | `wrote build/kernel.vbin (entry=0x00000000 load=0x00000000 size=72527 stack_top=0x000f0000)`; apps shell / demo / crash payloads at `0x100000`/`0x150000`/`0x160000`, each ≤ the ABI §1 cap; embedded blobs are header + payload (`image=payload+24`) |
+| Scripted boot reaches the shell, runs the demo, exits 0 | gate step 3 | `steps=87454984 fetched=87454967 exit=0`; transcript: `v-os> help` … `v-os> ps` … `ps: layout ok` … `v-os> run demo` … `demo 2 0..2` … `exit 0` … `v-os> exit` / `goodbye` |
+| Prompt present | gate step 4 (`grep -q 'v-os>'`) | `PASS`; transcript has `v-os> ` before every command |
+| Demo output present | gate step 5 (`grep -q 'demo'`) | `PASS`; `demo 2 0..2` (boot instance) and `demo 2 0..2` again (the reaped-and-reused pid) |
+| `ps` shows `shell` and `demo` | transcript (`/var/tmp/opencode/s6b/boot.txt`) | `pid state slot exit name` / `1 running 0 0 shell` / `2 ready 5 0 demo` / `ps: layout ok` |
+| `ps` record is ABI §3-shaped | `ps: layout ok` guard + mutation test | sentinel-filled buffer proves all 32 bytes written, name NUL-padded at 8..24, slot at 24; with `slot` moved to byte 16 the same run prints `ps: layout BAD` and slot `4008636142` (`0xEEEEEEEE`) — `/var/tmp/opencode/s6b-evidence/{ps-ok,mutation-ps}.txt` |
+| Crash → real panic, exit 1 | gate step 6 | `steps=23891399 fetched=23891396 exit=1`; `vrun: halted with status 1 … at pc 0x000033cc`; the panic is `HALT(1)` from `panic_trap`, not a budget kill (budget 50 M) |
+| `PANIC:` in transcript | gate step 7 | `PANIC: trap` / `cause=3 mtval=0x0 pc=0x160164` (EBREAK in the crash app at slot 6) |
+| Frames written | gate steps 8–9 (`test -s`) | both `PASS`; 1,229,438 B each, PNG IHDR 640×480 depth 8 colour type 6 |
+| Workspace | gate step 10 (`cargo test --workspace`) | 505 passed, 0 failed, 1 ignored |
+| Corpus incl. the new keyboard case | `cargo run -q -p vrun -- test` (`/var/tmp/opencode/s6b-corpus.log`) | `PASS keyboard (66 steps)` … `11 passed, 0 failed`, exit 0 |
+| Clippy (fresh, isolated target) | `CARGO_TARGET_DIR=/var/tmp/opencode/s6b/clippy-target cargo clippy --workspace --all-targets -- -D warnings` (echoed into the log, target dir listed) | exit 0, six crates `Checking`, no warnings (`/var/tmp/opencode/s6b-clippy.log`) |
+| Determinism (boot) | three runs of the final image, `cmp` on transcript and PNG (`/var/tmp/opencode/s6b-determinism/sha256-cmp.log`) | `BOOT: 3/3 byte-identical (transcript + png)`; all three: transcript sha256 `2081d41d…33875e7`, PNG sha256 `a00cce86…828d941f` |
+| Determinism (panic) | three runs | `PANIC: 3/3 byte-identical (transcript + png)`; png sha256 `b90c87fa…` on all three |
+| Screenshot — boot | `sha256sum`; @vision on the path (full text `/var/tmp/opencode/s6b-vision.txt`) | sha256 `a00cce8656f24468b411b91c87aaa2ebcd311612a9299cad7e68d614828d941f`; **@vision: PASS** — legible upright white-on-near-black console, no corruption, no panic fill; all acceptance items confirmed visible and uncropped: `v-os> ` prompts, `1 running 0 0 shell`, `2 ready 5 0 demo`, `ps: layout ok`, `exit 0`, `goodbye`, `demo: fd2 (fbcon only)`; only observation: the top boot lines scrolled off the 30-row console |
+| Screenshot — panic | `sha256sum`; @vision on the path | sha256 `b90c87fa4b0c8b77b3d1f91df2d03866cb1d0717cd1bfdfb6d171818384da3a0`; **@vision: PASS** — uniform dark red across the whole 640×480 frame, two legible white lines `PANIC: trap` and `cause=3 mtval=0x0 pc=0x160164`, cursor underscore, no stale console text, no tearing (the pre-panic console is deliberately wiped by the fill, OS §7) |
+| All 20 syscalls behave | transcript + unit tests + code review | 0 exit (`run demo` → `exit 0`), 1 write (all output; fd 2 banner in the PNG only), 2 read_key (scripted echo), 3 yield (`demo` calls it between lines), 4 sleep (`t=` rises across lines), 8 spawn + 9 wait (`run demo`), 10 time (`ticks 297`), 11/12 alloc/free (`mem` `used 1888 → 2920 → 1888 (restored)`), 14 getpid (`v-os shell pid 1`, `demo 2`), 15 ps (above), 16 readdir (`ls` → `(no files)`), 17 console_clear (`clear` blanks the screen, prompt remains), 18 meminfo (`heap used … free …`). **Staged, code-reviewed only (no execution path by design):** 5 `open` → -ENOENT, 6 `read` → -EBADF, 7 `close` → -EBADF, 13 `gpu_submit` → -EINVAL, 19 `gpu_upload_shader` → -EINVAL |
+| fd 1 vs fd 2 | demo banner + transcript | `demo: fd2 (fbcon only)` appears in `s6b-boot.png` and in no `--transcript` |
+| Keyboard device rules | `cargo test -p vdev`; `tests/conformance/keyboard.{s,keys}` | 10 keyboard unit tests; corpus case (66 steps) pins STATUS/COUNT/DATA order, pop, IRQ_ACK=0 no-op, IRQ_ACK=1, read-only DATA, empty-read 0 |
+| `run` joins / reaps | `--keys "run demo\n"` at the first prompt | joins the live boot demo and prints `exit 0` (`/var/tmp/opencode/s6b-evidence/join.txt`); the canonical smoke reaps the zombie and reuses pid 2 |
+| `--keys` CLI contract | `cargo test -p vrun --test cli` (`keys_are_parsed_and_preloaded_into_the_keyboard_queue`) | `--keys "z\n"` echoes `z`; `--keys=\x41` echoes `A`; `--keys "\q"` exits 2 with `unknown escape` |
+| No-keys run cannot progress | `--keys` omitted, 120 M budget | budget exhausted, exit 1, prompt-only transcript (`/var/tmp/opencode/s6b-evidence/noexit.txt`) |
+| Contracts frozen | `git diff -- docs/specs`; `git diff -- Cpu Gpu Language/vasm Language/vlang/src` | both empty |
 | No new dependencies | `git diff -- Cargo.toml Cargo.lock` | empty |
-| Host-I/O boundary | kernel/font/apps are V-lang (MMIO only); `vrun` owns every file read/write | `git diff -- Language/vlang/src` empty; the generated asset compiles through the existing pipeline |
+| Gate pinned to the final tree | the gate was re-run after the last source edit (`/var/tmp/opencode/s6b-gate.log` mtime 2026-12-09 01:12; kernel image 72,527 B in both the build log and the run) | 10/10 PASS; no source file changed after it (only this handoff/state/CHANGELOG) |
 
-## Panel outcome (4 lanes, disjoint scopes) — round 1 and fixes; round 2 below
+## Panel outcome (4 lanes, disjoint scopes)
 
-Round 1: **R1 trap/scheduler/memory — APPROVED.** Hand-trace of the 33-word frame, mscratch
-discipline on all exit paths, MRET/MIE, the timer ack/carry, the one-cause dispatch, RR arithmetic,
-PCB layout, heap split/coalesce/self-test and the OS §2 init order; only non-blocking notes (the
-conformance case did not exercise `sp`/register round-trips — now fixed — and a theoretical
-LO→HI MTIME tear). **R2 shims/ABI/determinism — CHANGES_REQUESTED (1 blocking):** `--target=spark`
-silently accepted `--rt0=kernel` after S6a made the flag globally valid, contradicting the
-documented usage error; fixed by rejecting it in `lang.rs` with a frames test, plus stale-README,
-app-cap, test-assertion and font-comment fixes. **Q1 stage scope — BLOCKED on the not-yet-made
-commit (the EOL ritual commits after the panel) and one false README claim** (“every app shares the
-font” — S6a apps print UART only); the READMEs are fixed; the commit is the final ritual step.
-**Q2 DoD/evidence — CHANGES_REQUESTED, zero blocking:** the gate command had an extra `-q` vs the
-brief, the clippy log was a freshness no-op, the corpus run and the vision verdict had no stored
-artifacts, plus a stray `.playwright-mcp/`; all fixed (verbatim gate re-run, isolated-target clippy
-log, corpus log, `/var/tmp/opencode/s6a-vision.txt`, stray dir removed).
+**Round 1** (all verdicts against the pre-fix tree):
 
-Round 2: **all APPROVED — zero blocking findings remain.** **R2 — APPROVED** (round-1 blocking
-closed: `--target=spark --rt0=kernel` exits 2 with the documented message, pinned in `frames.rs`;
-the cap guard, test assertions, README and font-comment fixes verified; the caller's
-`--rt0=kernel --base ≠ 0` decision accepted against ABI §1/§5). **Q1 — APPROVED** (B1 closed by the
-documented EOL order — this review unblocks the closing commit; M1/M2/m1/m2 and the wording nits
-closed). **Q2 — APPROVED** (F1–F4/F6 closed; verbatim gate command, command-logged full clippy,
-stored corpus log and vision text, pixel-level PNG re-decode, mtime freshness all verified; N1–N3
-wording notes folded into this handoff). **Fresh confirmation lane — APPROVED** on the whole tree
-(it traced a full switch, the boot→first-process handoff, the idle contract, the PCB/heap
-interaction and the address map) with one substantive suggestion: the handler did not clobber the
-registers the conformance case asserts, so a stub that *omitted* saving them would pass — fixed by
-having the asm handler overwrite `s0`/`t3`/`t4` with `0x0BADF00D`, plus the nested-trap wording
-correction (a second trap swaps onto the interrupted process's stack, not the trap-stack frame).
-After that final delta (test + comments/docs only) the exact 7-command gate was re-run on the final
-tree: 7/7 PASS, same steps/FNV/sha, workspace 486/0/1, full six-crate clippy log, corpus 10/10.
+- **R1 (kernel correctness) — CHANGES_REQUESTED, 1 BLOCKING + 1 MAJOR.** BLOCKING: `ps` wrote
+  `slot`/`exit_code` at bytes 16/20 (`syscall.vl:338-339`) instead of ABI §3's 24/28, clobbering
+  `name[8..16]` and leaving 24–31 unwritten; invisible because `shell.vl` read the same wrong
+  offsets. MAJOR: the boot demo's `parent` was 0 (the kernel), so `run demo`'s join returned
+  `-ECHILD` and the zombie was unreapable. Minors: `PROC_COUNT` dead/drifting, `stack_top`
+  unvalidated, `wait` authorises by pid only, `spawn` copies before `-ENOSPC`, `sleep ≥ 2³¹`, `ps`/
+  `meminfo` word stores trap on an unaligned buffer, the shell would spin on a future negative
+  `read_key`. **All fixed**: `ps` writes 24/28 with `store_u32` + a sentinel guard, the demo is
+  parented to the shell and the shell reaps stale zombies, `PROC_COUNT` removed, `stack_top
+  == base + 64 KiB` enforced, byte-wise stores, `sys_yield` on a negative key.
+- **R2 (ABI/device/CLI/determinism) — CHANGES_REQUESTED, the same BLOCKING `ps` finding**
+  (independently) plus: a `ps`-layout test was missing (now the sentinel guard + mutation test), the
+  determinism transcripts were missing (now produced with a sha/cmp log), a `.keys` trim note (now
+  documented). Praised the keyboard device, `--keys`, the crate boundary and the error constants.
+- **Q1 (verbatim scope) — CHANGES_REQUESTED, implementation complete, EOL deliverables open.**
+  Everything in tasks 1–7 holds (with file:line); scope is clean (no disk/FS/GPU/external apps); the
+  ticker decision and the staged deviations are recorded; open items were the missing commit
+  (expected: the panel precedes the closing commit), `state/session-state.json` (now updated), the
+  boot @vision verdict (now recorded + stored), a stale console header comment (fixed) and the
+  clippy log not echoing `CARGO_TARGET_DIR` (fixed).
+- **Q2 (DoD/evidence) — CHANGES_REQUESTED, recording only, gate genuinely green.** Confirmed the
+  10/10 gate, the faithful `\$?` quoting fix, the boot/panic transcripts, the exit codes and budgets,
+  the workspace/corpus/clippy numbers, and the stage deviations; open items were the missing
+  determinism transcripts (now produced), the false "fd2 appears in both PNGs" claim (corrected),
+  the unrecorded boot vision (now recorded), the commit (this ritual's last step), `ls` mis-attributed
+  to open/read/close (corrected: it is syscall 16, and 5/6/7/13/19 are staged/code-only), the
+  dangling gate-failure citation (now a real log), and the "this session" stage-table wording
+  (fixed).
+
+**Round 2** — verdicts recorded in the closing commit message and in
+`state/session-state.json`; the fixes above were re-checked on the final tree (gate 10/10, boot
+87,454,984 / panic 23,891,399, both deterministic, `ps: layout ok`, join path `exit 0`).
 
 ## Signposts for the next session
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md` →
-  `docs/sessions/S6b-syscalls-shell.md` → `docs/specs/{OS.md,ABI.md,MEMORY-MAP.md,ISA.md}`.
-- The S6a surfaces are pinned: `OS/boot/trap.s` (frame = OS §3 `saved_frame[33]`, null = idle),
-  `OS/kernel/README.md` (module map, heap header, console policy), and
-  `tests/conformance/trap_frame.s` (do not change the frame layout without rebuilding the
-  conformance case and the kernel together).
-- `vrun lang build --rt0=kernel` composes the three preludes automatically; every kernel image must
-  define `trap_handler(frame: *u32) -> *u32`. `--target=spark` rejects `--rt0=kernel`.
-- Do not: change `docs/specs/*` without an ADR, add syscalls/shell/keys/disk/GPU work to S6a
-  documentation as if present, or move host I/O into the V-lang kernel.
+  `docs/sessions/S7a-disk-fs-gpu-driver.md` → `docs/specs/{OS.md §6, ABI.md §3, MEMORY-MAP.md §8}`.
+- Run the periodic alignment audit first (counter 10).
+- The S6b surfaces are pinned: `OS/kernel/syscall.vl` (numbers/args/returns, the spawn validation,
+  `ps`'s 32-byte layout), `OS/kernel/sched.vl` (block/wake/exit/reap), `OS/kernel/trap.vl`
+  (three-cause dispatch), `OS/boot/trap.s` (frame = OS §3 `saved_frame[33]`, do not change without
+  rebuilding the conformance case), `Drivers/src/keyboard.rs` (MEMORY-MAP §7) and
+  `tests/conformance/keyboard.s`.
+- `--keys` is live: any scripted run must pass its input there; a no-input run idles to its budget.
+- Do not: change `docs/specs/*` without an ADR, move host I/O into the V-lang kernel, or claim FS/GPU
+  syscalls work before S7a.

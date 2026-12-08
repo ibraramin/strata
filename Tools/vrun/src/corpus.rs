@@ -2,7 +2,9 @@
 //!
 //! A case is `<name>.s` plus:
 //! - `<name>.out` — the exact expected UART transcript (missing = empty),
-//! - `<name>.exit` — the expected process exit code, 0 or 1 (missing = 0).
+//! - `<name>.exit` — the expected process exit code, 0 or 1 (missing = 0),
+//! - `<name>.keys` — optional `--keys` preload, written with the same escapes as the CLI flag
+//!   (missing = empty queue).
 //!
 //! The corpus directory is `tests/conformance` at the repository root; it is located by walking up
 //! from the current working directory, so `cargo test -p vrun` and a manual `vrun test` from any
@@ -23,6 +25,7 @@ struct Case {
     source: PathBuf,
     expected_out: PathBuf,
     expected_exit: PathBuf,
+    expected_keys: PathBuf,
 }
 
 /// Walks up from the current directory looking for `tests/conformance`.
@@ -77,11 +80,28 @@ fn load_cases(directory: &Path) -> Result<Vec<Case>, String> {
             source: path.clone(),
             expected_out: with_extension(&stem, "out"),
             expected_exit: with_extension(&stem, "exit"),
+            expected_keys: with_extension(&stem, "keys"),
             stem,
         });
     }
     cases.sort_by(|left, right| left.stem.cmp(&right.stem));
     Ok(cases)
+}
+
+/// Reads the optional `<name>.keys` script (same escape syntax as the `--keys` CLI flag).
+///
+/// The file's trailing newline is dropped (editors add one); a scripted trailing newline must be
+/// written as `\n`, which is the same escape convention as the CLI flag.
+fn case_keys(case: &Case) -> Result<Vec<u8>, String> {
+    match fs::read_to_string(&case.expected_keys) {
+        Ok(text) => crate::keys::parse(text.trim_end())
+            .map_err(|error| format!("`{}`: {error}", case.expected_keys.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(format!(
+            "cannot read `{}`: {error}",
+            case.expected_keys.display()
+        )),
+    }
 }
 
 fn run_case(case: &Case) -> Result<(u64, u64), String> {
@@ -102,7 +122,8 @@ fn run_case(case: &Case) -> Result<(u64, u64), String> {
         }
         detail
     })?;
-    let mut machine = loader::boot(&image, vdev::TICK_INSTRS_DEFAULT)
+    let keys = case_keys(case)?;
+    let mut machine = loader::boot(&image, vdev::TICK_INSTRS_DEFAULT, &keys)
         .map_err(|error| format!("cannot boot: {error}"))?;
     let outcome = runner::run(&mut machine, &RunConfig::default())
         .map_err(|error| format!("run failed: {error}"))?;

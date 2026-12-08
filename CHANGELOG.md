@@ -5,6 +5,44 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — S6b V-OS syscalls + shell: keyboard, spawn, panic path (2026-12-09)
+
+- **Syscalls 0–19** (`OS/kernel/syscall.vl`), the frozen ABI §3 table: `exit` (ZOMBIE + freed
+  slot), `write` (fd 1 mirrored UART+fbcon, fd 2 fbcon only, everything else `-EBADF`), `read_key`
+  (blocks in WAITING until keyboard IRQ 1), `yield`, `sleep` (deadline + timer wake), `spawn`
+  (embedded images, header-validated like the future FS loader), `wait` (reaps ZOMBIE children,
+  `-ECHILD` otherwise), `time`, `alloc`/`free`, `getpid`, `ps` (32-byte records),
+  `console_clear`, `meminfo`. Staged deviations are explicit: `open` `-ENOENT`, `read`/`close`
+  `-EBADF`, `readdir` 0 (VBFS is S7a), `gpu_submit`/`gpu_upload_shader` `-EINVAL` (driver is S7a).
+  Unknown numbers return `-EINVAL`; the trap handler advances `mepc` by 4 (ISA §6).
+- **Trap dispatch** (`OS/kernel/trap.vl`) is now a three-cause table: timer IRQ 0, keyboard IRQ 1
+  (ack + wake `read_key` waiters) and `ECALL` (cause 11 → `syscall_dispatch`); everything else
+  still panics. Blocking syscalls keep `mepc` on the `ecall` so the process re-executes them on
+  wake; `sleep` completes eagerly instead.
+- **Keyboard** (`Drivers/src/keyboard.rs`, `OS/kernel/kbd.vl`): the `0x0070_2000` model — 256-byte
+  queue, STATUS/DATA/COUNT/IRQ_ACK, IRQ line 1, newest-dropped overflow; `vrun run --keys "..."`
+  preloads it at boot with `\n`/`\t`/`\r`/`\0`/`\\`/`\xNN` escapes (a usage error otherwise). The
+  loader maps the device in every boot; the corpus understands an optional `<name>.keys` companion
+  and `tests/conformance/keyboard.s` pins the register semantics.
+- **Scheduler** (`OS/kernel/sched.vl`): WAITING/ZOMBIE in use — block, wake (keyboard event, child
+  exit, sleep deadline), `exit`/`reap`, slot occupancy from the PCB table, and the S6a switch log
+  removed (the shell transcript is the evidence now; it cost ~180 k instructions per line in the
+  IRQ).
+- **Shell** (`OS/apps/shell.vl`, pid 1, slot 0): `v-os> ` prompt, blocking line input with echo +
+  backspace, `help ps clear time echo mem ls run <app> <app> exit`; `ps` dumps `pid state slot
+  exit name`, `mem` prints used/free plus an alloc/free round-trip, `run` joins an already-live
+  instance instead of failing `-EBUSY`, `exit` prints `goodbye` and `HALT(0)`.
+- **`OS/apps/libv.vl`**: the app runtime — wrappers for all 20 syscalls, `puts`/`put_u32`/`put_hex`,
+  `strlen`/`streq`, `panic` (message + `EBREAK`). The S6a `lib.vl` (direct UART MMIO) and the
+  slot-7 `ticker` app are deleted; its preemption role passes to shell + demo.
+- **Embedded apps** (`OS/build.sh`): `shell` (slot 0), `demo` (slot 5, fd-2 banner + `sleep`/
+  `yield` lines), `crash` (slot 6, `EBREAK` → the real panic path). Each complete `.vbin` (header
+  included) is embedded as a string literal and re-validated at spawn time; the kernel pre-spawns
+  shell (pid 1) and demo (pid 2) so `ps` shows both.
+- Console: `console_putc_fb` (fd 2) and `console_clear` (syscall 17); `fb_fill`/`fb_shift_up`
+  rewritten around address accumulators with a two-word scroll, which took the canonical smoke from
+  ~190 M to ~87 M steps and the panic run to ~24 M of its 50 M budget.
+
 ### Fixed — S6a review round (2026-12-09)
 
 - `vrun lang build --target=spark` rejects `--rt0=kernel` again with a usage error (exit 2, covered

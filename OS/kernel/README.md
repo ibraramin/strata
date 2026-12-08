@@ -1,34 +1,40 @@
-# OS/kernel — V-OS S6a kernel
+# OS/kernel — V-OS S6b kernel
 
 The kernel is V-lang; the only assembly is `Language/runtime/rt0-kernel.s` (entry) and
 `OS/boot/trap.s` (trap entry/exit + machine-register helpers), both composed automatically by
 `vrun lang build --rt0=kernel` (ABI §4, OS.md §1–§2). Build with `bash OS/build.sh`; run with
-`vrun run build/kernel.vbin`.
+`vrun run build/kernel.vbin --keys "…"`.
 
-## Boot (OS.md §2 S6a row)
+## Boot (OS.md §2 S6b row)
 
 `_start` → `#[entry] fn kmain()` (`main.vl`), never returns:
 
 ```
 uart_init → fb_init → console_init → trap_init → mem_init → timer_init
-          → kbd_init (stub) → sched_init → scheduler_run
+          → kbd_init → syscall_init → sched_init → spawn_boot_apps → scheduler_run
 ```
 
-Each step may panic. The boot log is mirrored to UART and fbcon; the two embedded apps are then
-preempted by the timer, which is the session's visible result.
+`spawn_boot_apps` (owned by `syscall.vl`, which owns the spawn table) spawns `/shell` as pid 1 —
+a failure panics, because the machine is useless without it — then `/demo` (pid 2), both parented
+on the shell's behalf (`spawn_path_from`, parent 0 for the shell itself, parent 1 for the demo) so
+the shell is the only process that can `wait` for the demo. The demo runs at boot exactly as
+S6a's did, now through syscalls; `run demo` joins a live instance, and it reaps a stale ZOMBIE
+instance before spawning a fresh one.
 
 ## Modules
 
 | File | Responsibility |
 |---|---|
-| `main.vl` | `kmain`, the init order, the `kbd_init` no-op stub (the keyboard device at `0x0070_2000` is not mapped until S6b) |
-| `console.vl` | UART TX + fbcon 80×30; every write goes to both (fd-1 mirroring becomes the default once syscalls exist). Cursor: 1 px underline on the cell's last pixel row |
+| `main.vl` | `kmain` and the init order above |
+| `console.vl` | UART TX + fbcon 80×30; `console_putc` (fd 1, mirrored) and `console_putc_fb` (fd 2, framebuffer only); `console_clear` (syscall 17); cursor is a 1 px underline on the cell's last pixel row |
 | `font.vl` | glyph lookup (`font_glyph`) over `OS/font/font.vl`; control codes/DEL render as `?` |
 | `panic.vl` | disable IRQs, fill VRAM dark red `0xFF000080`, `PANIC: …` on both consoles, `HALT(1)` |
-| `mem.vl` | first-fit heap over `0x0008_0000–0x000D_FFFF` (384 KiB) |
-| `timer.vl` | MTIME/MTIMECMP/CTRL; 10-tick slice arming and ack |
+| `mem.vl` | first-fit heap over `0x0008_0000–0x000D_FFFF` (384 KiB); `mem_used_bytes`/`mem_free_bytes` back syscall 18 |
+| `timer.vl` | MTIME/MTIMECMP/CTRL; 10-tick slice arming and ack; `timer_now` for `time`/`sleep` |
 | `trap.vl` | `trap_init` (mtvec + `mscratch = 0x0010_0000`) and the cause dispatch `trap_handler` |
-| `sched.vl` | heap-resident PCBs, embedded app load/spawn, round-robin `sched_tick`, first entry, idle |
+| `kbd.vl` | keyboard driver: `kbd_init` installs the final `mie` mask (timer bit 0 + keyboard bit 1), `kbd_ack` writes IRQ_ACK, `kbd_pop` reads COUNT before DATA |
+| `syscall.vl` | syscall 0–19 dispatch, `-EINVAL` for unknown numbers, `ps`'s ABI §3 32-byte records (pid@0, state@4, name@8, slot@24, exit@28), the embedded spawn table + header validation, boot spawns |
+| `sched.vl` | heap-resident PCBs, wait kinds/deadlines, round-robin switch, `sched_block`/`sched_exit`/`sched_reap`, first entry, idle |
 
 ## Trap path (`OS/boot/trap.s` + `trap.vl`)
 
@@ -36,13 +42,23 @@ preempted by the timer, which is the session's visible result.
   calls `fn trap_handler(frame: *u32) -> *u32`, then restores the frame the handler returns and
   `MRET`s. Interrupts are disabled for the whole handler.
 - Frame layout (33 words = exactly OS.md §3 `saved_frame[33]`): word *i* = register `x_i`
-  (`x2` = interrupted `sp`), word 32 = `mepc`.
-- Dispatch: timer IRQ 0 (`0x8000_0000`) → ack MTIMECMP = MTIME + 10 → `sched_tick(frame)`.
-  Every other cause (faults, ECALL/EBREAK, keyboard/GPU IRQ lines) is fatal: `panic_trap` prints
-  cause/`mtval`/`pc` and `HALT(1)` (OS.md §11). ECALL is unused in S6a (S6b owns syscalls).
+  (`x2` = interrupted `sp`, `x4..x7` = `a0..a3`, `x30` = `sn`), word 32 = `mepc`.
+- Dispatch (a table of three handled causes; everything else is fatal, OS.md §11):
+
+  | Cause | Handler |
+  |---|---|
+  | `0x8000_0000` timer IRQ 0 | ack/arm `MTIMECMP = MTIME + 10`, wake due sleepers, rotate |
+  | `0x8000_0001` keyboard IRQ 1 | `kbd_ack` (write 1), wake `read_key` waiters, rotate |
+  | `11` `ECALL` | `syscall_dispatch(frame)`; the syscall layer owns the `mepc += 4` |
+  | anything else | `panic_trap(cause, mtval, mepc)` → dark red, `PANIC: trap`, `HALT(1)` |
+
 - The handler always returns a **process** frame (the interrupted process's own frame is copied
   into its PCB first); returning null enters the assembly idle loop (`wfi` on the kernel stack,
-  interrupts enabled), which is unexercised while the two embedded apps are always READY.
+  interrupts enabled). The idle loop is now reachable: it is entered whenever every process is
+  WAITING/ZOMBIE.
+- `ECALL`'s `mepc` is the `ecall` itself (ISA §6). Blocking syscalls (`read_key`, `wait`) keep
+  `mepc` on it so the process re-executes the syscall when it wakes; `sleep` completes eagerly
+  (`a0 = 0`, `mepc += 4`) and stores a deadline, because re-executing it would restart the sleep.
 - v1 has no nested-trap guard: a fault inside the handler swaps onto the interrupted process's
   stack (mscratch still holds the interrupted sp), overwrites it from the top and panics; it cannot
   resume a corrupted process either way.
@@ -51,15 +67,22 @@ preempted by the timer, which is the session's visible result.
 
 - Tick model: 50,000 retired CPU instructions per tick (MEMORY-MAP §5); a slice is 10 ticks =
   500,000 instructions. `timer_init` enables the timer and `mie` bit 0 but leaves `mstatus.MIE`
-  clear; interrupts start when `scheduler_run` arms the first slice and `__enter_frame` MRETs into
-  the first process.
+  clear; `kbd_init` then sets `mie = 0b11`; interrupts start when `scheduler_run` arms the first
+  slice and `__enter_frame` MRETs into the first process.
 - PCB (OS.md §3 order): `pid, state, slot, name[16], stack_top, saved_frame[33], exit_code,
-  parent`. `slot` is the slot index 0–7 (base = `0x0010_0000 + slot·64 KiB`).
-- States: FREE 0, READY 1, RUNNING 2, WAITING 3, ZOMBIE 4. Only READY/RUNNING/FREE are used in
-  S6a; WAITING/ZOMBIE/syscall-driven yields arrive with S6b.
-- Round-robin: on each tick the running PCB is saved and marked READY; the next READY pid after
-  `CURRENT` (wrapping 1..=8) becomes RUNNING. The first 10 switches are logged as
-  `switch <old> -> <new>` — the transcript's preemption evidence.
+  parent`. `slot` is the slot index 0–7 (base = `0x0010_0000 + slot·64 KiB`). The frozen PCB is
+  unchanged: the wait kind and sleep deadline live in two 8-entry heap arrays parallel to the
+  table.
+- States: FREE 0, READY 1, RUNNING 2, WAITING 3, ZOMBIE 4. `exit` frees the slot (a zombie no
+  longer occupies it) but the PCB stays ZOMBIE until `wait` reaps it; `wait` requires
+  `parent == caller` and returns `-ECHILD` otherwise. The shell reaps a stale ZOMBIE of an app
+  before `run` spawns it, so the canonical smoke's second demo reuses pid 2 instead of leaving an
+  orphan row.
+- Round-robin: a switch saves the running PCB, marks it READY, and picks the next READY pid after
+  `CURRENT` (wrapping 1..=8); with nothing READY, `CURRENT = 0` and the stub idles. `yield` is the
+  same switch with the caller's frame already completed. The S6a first-10-switches log was removed
+  in S6b: the shell transcript is the visible evidence now, and the log cost ~180 k instructions
+  per line inside the IRQ.
 
 ## Heap
 
@@ -71,44 +94,68 @@ preempted by the timer, which is the session's visible result.
 - `mem_init` runs a deterministic self-test (three fragments freed to force both coalescing
   directions, then the largest possible payload must be allocatable again) and prints
   `heap: 393216 bytes` / `heap ok: first-fit, split, coalesce`.
-- OOM returns null; `alloc(0)` yields a minimum block. No reclamation of process memory beyond
-  `free` (OS.md §5); no locking because there is exactly one kernel thread.
+- The shell allocates its line/ps/meminfo/path buffers through syscall 11 and never frees them
+  (it lives until the machine halts); the `mem` command additionally proves one alloc/free
+  round-trip returns the accounting to the same numbers.
+- `ps` self-checks its ABI §3 record: the shell fills its buffer with `0xEE` first, so an
+  unwritten byte or a field at the wrong offset is detected (`ps: layout ok` / `ps: layout BAD`).
+  Mutation-verified: moving `slot` back to offset 16 makes the shell print `ps: layout BAD` and
+  show `4008636142` (`0xEEEEEEEE`) as the slot.
 
 ## Console
 
 - 80×30 cells of 8×16 on 640×480, white on `#101018`. There is **no text-grid buffer** (v1 statics
-  cannot be arrays): glyphs live only in VRAM, so scrolling shifts all 480 pixel rows up by 16 and
-  clears the bottom band, and redrawing a cell means painting its 128 pixels from the font table.
+  cannot be arrays): glyphs live only in VRAM, so scrolling shifts the text area up by 16 pixel
+  rows and clears the bottom band, and redrawing a cell means painting its 128 pixels from the
+  font table.
+- Both blits use address accumulators and the scroll copies two words per iteration: a scroll is
+  a 1.19 MB blit (~4–5 M instructions) and a full fill ~6 M, which is why the canonical smoke
+  (~87 M steps, 5–6 scrolls) fits a 200 M budget and the panic run (~24 M) fits 50 M. A GPU fill
+  (S7a) or a bulk-copy device is still the real fix for the S9 hardening list.
+- fd 1 writes go to UART + fbcon; fd 2 writes are fbcon only (the demo prints one fd-2 line that
+  appears in the screenshot but not in `--transcript`). Kernel logging uses fd 1.
 - Cursor erase repaints the cell's last pixel row with the background, which also hides the bottom
-  row of the glyph under the cursor (only `_` is affected); documented in `console.vl` rather than
-  papered over.
-- The embedded apps print through UART MMIO until S6b's syscall layer provides the fd-1 mirror,
-  so the screenshot shows the kernel log + the switch lines, while the transcript contains both
-  app output and the kernel log.
+  row of the glyph under the cursor (only `_` is affected); documented in `console.vl`.
 
-## Embedded apps (S6a only)
+## Panic path
 
-`OS/build.sh` builds `OS/apps/{demo,ticker}.vl` at their fixed slot bases and generates
-`OS/build/gen/embedded.vl` (gitignored): each app image payload as one V-lang string literal plus
-its entry/size. `sched_init` copies each payload into its slot (`__memcpy`) and spawns it with
-`stack_top = slot_base + 64 KiB`:
+`panic(msg)` / `panic_trap(cause, mtval, pc)` disable interrupts, fill the whole framebuffer dark
+red (wiping the console), print `PANIC: …` on both consoles, then `HALT(1)` — the runner reports
+exit code 1 (ABI §5). The S6b `crash` app reaches it through a real `EBREAK` (cause 3), so the
+screenshot shows only the panic diagnosis: everything before the fill is deliberately gone.
+
+## Embedded apps (S6b)
+
+`OS/build.sh` builds `OS/apps/{shell,demo,crash}.vl` at their fixed slot bases and generates
+`OS/build/gen/embedded.vl` (gitignored): each app's **complete `.vbin`** (24-byte header +
+payload) as one V-lang string literal plus entry/size consts. `spawn_path` validates that header
+at run time exactly like the future FS loader (OS.md §3) — magic/version, `load_addr` equals a
+slot base, entry 4-byte aligned and inside the image, payload within 48 KiB − 24 — then copies
+the payload into the slot and creates the PCB. The header must also agree with OS §3's fixed
+`stack_top = base + 64 KiB`; a disagreement is `-EINVAL` (a bad `sp` would corrupt the kernel on
+the first push). Embedded images live inside a string literal, so the header is read with byte
+loads (`load_u32`) and app buffers are written with `store_u32` — a misaligned caller buffer is
+honoured instead of trapping the kernel.
 
 | App | Slot | Base | Behaviour |
 |---|---|---|---|
-| `demo` | 5 | `0x0015_0000` | prints `demo 0..2` (burning ~3.3 M instructions between lines) then `HALT(0)` — the run exit |
-| `ticker` | 7 | `0x0017_0000` | prints `tick <n>` forever (~1.8 M instructions per line); stopped by demo's HALT |
+| `shell` | 0 | `0x0010_0000` | pid 1, prompt loop, built-ins (`OS/README.md`) |
+| `demo` | 5 | `0x0015_0000` | fd-2 banner, `demo <pid> <n> t=<ticks>` ×3 with `yield` + `sleep(1)` between lines, `exit(0)` |
+| `crash` | 6 | `0x0016_0000` | prints a line, then `EBREAK` → the kernel panic |
 
-Both are interim scaffolding: S6b adds syscalls/shell and S7a loads real apps from VBFS, removing
-these two (OS.md §3).
+Slot 7 is free (the S6a ticker was removed). `ticker.vl` and the S6a `lib.vl` (direct UART MMIO)
+are deleted; `apps/libv.vl` is the app runtime now.
 
-## Known S6a limits
+## Known S6b limits
 
-- The boot-time screen clear paints 307,200 pixels one `mmio_write32` at a time (~100 instructions
-  per pixel under spill-all codegen), which is most of the 55.4 M-step run. Correct and
-  deterministic, but a GPU FILL/driver path (S7a) or a word-loop fast path (S9) is the obvious fix.
-- Switch logging inside the IRQ handler repaints ~14 cells and costs ~180 k instructions per line,
-  so the first 10 slices are shorter than a process's own burn; capped at 10 lines on purpose.
-- No preemption while the kernel itself runs (interrupts stay disabled until the first process
-  entry); kernel code is expected to be bounded/panicking, not long-running.
-- Panic is reachable only from trap/memory/scheduler failures in S6a; the S6b `crash` app is the
-  scripted exercise.
+- The console is pixel-painted: every scroll costs ~4–5 M instructions. Output-heavy apps (S7b)
+  will want the GPU fill/blit path or a text-grid fast path (S9).
+- `read_key` blocking is only exercised by a run whose queue empties *and* refills; a single
+  scripted preload drains once. The no-keys case idles (WAITING shell + idle WFI + armed timer)
+  until the budget ends the run with exit 1.
+- The boot demo's zombie PCB is never reaped (its parent is the kernel, which does not call
+  `wait`); it holds one of the eight table entries, not heap. S7a's FS loader will make boot
+  spawns transient.
+- No preemption while the kernel itself runs (interrupts stay disabled inside the handler); kernel
+  code is expected to be bounded/panicking, not long-running.
+- No nested-trap guard (see the trap path); a fault inside the handler cannot resume a process.

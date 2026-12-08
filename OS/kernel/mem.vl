@@ -160,3 +160,8 @@ fn mem_free_bytes() -> u32 {
     }
     return total;
 }
+
+// syscall 18 (`meminfo`): used = every byte not on the free list, headers included.
+fn mem_used_bytes() -> u32 {
+    return HEAP_TOTAL - mem_free_bytes();
+}

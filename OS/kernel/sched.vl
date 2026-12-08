@@ -1,18 +1,21 @@
 // OS/kernel/sched.vl — process table and preemptive round-robin scheduler (OS.md §3, §4).
 //
 // One PCB per process, table allocated on the kernel heap at boot. `saved_frame` is the 33-word
-// trap frame from OS/boot/trap.s, so a process resumes exactly where the timer interrupted it.
-// The scheduler is only entered from the trap handler (timer IRQ 0) and from boot's
-// scheduler_run; all switches happen at trap exit.
+// trap frame from OS/boot/trap.s, so a process resumes exactly where the timer (or its own
+// blocking syscall) left it. The scheduler is only entered from the trap handler and from boot's
+// scheduler_run; every switch happens at trap exit.
 //
-// Round-robin: on each tick the running PCB is saved and marked READY, then the next READY pid
-// after CURRENT (wrapping 1..=8) is chosen. With no READY process CURRENT becomes 0 and the trap
-// handler returns null, which the stub turns into the idle WFI loop. The first 10 switches are
-// logged to the console; that is the transcript's visible preemption evidence.
+// S6b states: READY/RUNNING/ZOMBIE plus WAITING for `read_key`, `sleep` and `wait(pid)`. The wait
+// kind and the sleep deadline live in two heap arrays parallel to the PCB table, so the frozen
+// PCB layout (OS.md §3) is unchanged.
+//
+// Round-robin: a switch saves the running PCB and marks it READY, then picks the next READY pid
+// after CURRENT (wrapping 1..=8). With no READY process CURRENT becomes 0 and the trap handler
+// returns null, which the stub turns into the idle WFI loop.
 import "console.vl";
 import "mem.vl";
 import "panic.vl";
-import "../build/gen/embedded.vl";
+import "timer.vl";
 
 const STATE_FREE: u32 = 0;
 const STATE_READY: u32 = 1;
@@ -20,7 +23,13 @@ const STATE_RUNNING: u32 = 2;
 const STATE_WAITING: u32 = 3;
 const STATE_ZOMBIE: u32 = 4;
 const MAX_PROCS: u32 = 8;
-const SWITCH_LOG_LIMIT: u32 = 10;
+
+// Why a process is WAITING. The blocking syscalls re-execute the ECALL on resume, so the kind is
+// only needed to decide *when* to wake it (event vs. deadline).
+const WAIT_NONE: u32 = 0;
+const WAIT_KEY: u32 = 1;
+const WAIT_SLEEP: u32 = 2;
+const WAIT_CHILD: u32 = 3;
 
 struct Pcb {
     pid: u32,
@@ -35,8 +44,8 @@ struct Pcb {
 
 static mut PCBS: u32 = 0;
 static mut CURRENT: u32 = 0;
-static mut PROC_COUNT: u32 = 0;
-static mut SWITCH_LOGS: u32 = 0;
+static mut WAIT_KIND: u32 = 0;
+static mut WAKE_AT: u32 = 0;
 
 extern fn __enter_frame(f: *u32);
 extern fn __enter_idle();
@@ -46,20 +55,17 @@ fn pcb_at(pid: u32) -> *Pcb {
     return (PCBS + (pid - 1) * sizeof(Pcb)) as *Pcb;
 }
 
-fn sched_report(pid: u32) {
-    if pid == 0 {
-        return;
+fn sched_zero(addr: u32, bytes: u32) {
+    let words: *u32 = addr as *u32;
+    var i: u32 = 0;
+    while i < bytes / 4 {
+        words[i] = 0;
+        i += 1;
     }
-    let pcb: *Pcb = pcb_at(pid);
-    console_write("pid ");
-    console_write_u32(pid);
-    console_write(" ");
-    console_write(&pcb[0].name);
-    console_write(" slot ");
-    console_write_u32(pcb[0].slot);
-    console_write(" @ ");
-    console_write_hex(0x00100000 + pcb[0].slot * 0x00010000);
-    console_write("\n");
+}
+
+fn sched_current() -> u32 {
+    return CURRENT;
 }
 
 fn sched_init() {
@@ -68,29 +74,45 @@ fn sched_init() {
         panic("sched: no memory for pcbs");
     }
     PCBS = table_mem as u32;
+    sched_zero(PCBS, MAX_PROCS * sizeof(Pcb));
 
-    let words: *u32 = PCBS as *u32;
+    let kind_mem: *u8 = mem_alloc(MAX_PROCS * 4);
+    if kind_mem == null {
+        panic("sched: no memory for wait kinds");
+    }
+    WAIT_KIND = kind_mem as u32;
+    sched_zero(WAIT_KIND, MAX_PROCS * 4);
+
+    let wake_mem: *u8 = mem_alloc(MAX_PROCS * 4);
+    if wake_mem == null {
+        panic("sched: no memory for sleep deadlines");
+    }
+    WAKE_AT = wake_mem as u32;
+    sched_zero(WAKE_AT, MAX_PROCS * 4);
+
+    console_write("sched: ");
+    console_write_u32(MAX_PROCS);
+    console_write(" pcbs\n");
+}
+
+// True when a live (not FREE, not ZOMBIE) process owns `slot`. exit() frees non-shell slots, so
+// a zombie no longer occupies its slot (OS.md §3).
+fn sched_slot_busy(slot: u32) -> bool {
     var i: u32 = 0;
-    while i < (MAX_PROCS * sizeof(Pcb)) / 4 {
-        words[i] = 0;
+    while i < MAX_PROCS {
+        let pcb: *Pcb = (PCBS + i * sizeof(Pcb)) as *Pcb;
+        let state: u32 = pcb[0].state;
+        if slot == pcb[0].slot && (state == STATE_READY || state == STATE_RUNNING || state == STATE_WAITING) {
+            return true;
+        }
         i += 1;
     }
-
-    // The app images are embedded in the kernel and copied into their fixed slots (OS.md §3).
-    // `slot` in the PCB is the slot index (0..7); the base is slot_base(i) = 0x0010_0000 + i*64 KiB.
-    __memcpy(EMBED_DEMO_ENTRY as *u8, demo_image(), EMBED_DEMO_SIZE);
-    let demo_pid: u32 = sched_spawn("demo", 5, EMBED_DEMO_ENTRY, 0x00160000);
-    __memcpy(EMBED_TICKER_ENTRY as *u8, ticker_image(), EMBED_TICKER_SIZE);
-    let ticker_pid: u32 = sched_spawn("ticker", 7, EMBED_TICKER_ENTRY, 0x00180000);
-
-    console_write("sched: 2 embedded apps\n");
-    sched_report(demo_pid);
-    sched_report(ticker_pid);
+    return false;
 }
 
 // Returns the new pid (index + 1), or 0 when the table is full. `slot` is the slot index 0..7
 // (OS.md §3; the base is 0x0010_0000 + slot*64 KiB) — the image is already at that base.
-fn sched_spawn(name: *u8, slot: u32, entry: u32, stack_top: u32) -> u32 {
+fn sched_spawn(name: *u8, slot: u32, entry: u32, stack_top: u32, parent: u32) -> u32 {
     var i: u32 = 0;
     while i < MAX_PROCS {
         let pcb: *Pcb = (PCBS + i * sizeof(Pcb)) as *Pcb;
@@ -101,7 +123,7 @@ fn sched_spawn(name: *u8, slot: u32, entry: u32, stack_top: u32) -> u32 {
             pcb[0].slot = slot;
             pcb[0].stack_top = stack_top;
             pcb[0].exit_code = 0;
-            pcb[0].parent = 0;
+            pcb[0].parent = parent as i32;
 
             let name_bytes: *u8 = &pcb[0].name;
             var k: u32 = 0;
@@ -124,7 +146,6 @@ fn sched_spawn(name: *u8, slot: u32, entry: u32, stack_top: u32) -> u32 {
             frame[2] = stack_top; // x2 = sp for the first MRET into the process.
             frame[32] = entry; // mepc = process entry.
 
-            PROC_COUNT += 1;
             return pid;
         }
         i += 1;
@@ -132,50 +153,150 @@ fn sched_spawn(name: *u8, slot: u32, entry: u32, stack_top: u32) -> u32 {
     return 0;
 }
 
-// Called from trap_handler on timer IRQ 0. `frame` is the interrupted process's trap frame.
-// Returns the frame to resume.
-fn sched_tick(frame: *u32) -> *u32 {
-    let old: u32 = CURRENT;
-    if CURRENT != 0 {
-        let running: *Pcb = pcb_at(CURRENT);
-        let saved: *u32 = &running[0].saved_frame;
-        var i: u32 = 0;
-        while i < 33 {
-            saved[i] = frame[i];
-            i += 1;
-        }
-        running[0].state = STATE_READY;
-    }
-
+// Scans 1..=MAX_PROCS for the next READY process after CURRENT, enters it, and returns its
+// frame. Returns null (and CURRENT = 0) when nothing is READY: the stub then idles.
+fn sched_pick() -> *u32 {
     var k: u32 = 0;
-    var next_pid: u32 = 0;
     while k < MAX_PROCS {
         let pid: u32 = ((CURRENT + k) % MAX_PROCS) + 1;
         let candidate: *Pcb = pcb_at(pid);
         if candidate[0].state == STATE_READY {
-            next_pid = pid;
-            break;
+            candidate[0].state = STATE_RUNNING;
+            CURRENT = pid;
+            return &candidate[0].saved_frame;
         }
         k += 1;
     }
+    CURRENT = 0;
+    return null;
+}
 
-    if next_pid == 0 {
-        CURRENT = 0;
+// Saves `frame` into the CURRENT PCB, marks it READY and switches to the next READY process.
+// Used by the timer IRQ and by syscall 3 (`yield`), where the caller's frame is already complete.
+fn sched_switch(frame: *u32) -> *u32 {
+    if CURRENT != 0 {
+        let running: *Pcb = pcb_at(CURRENT);
+        if running[0].state == STATE_RUNNING {
+            let saved: *u32 = &running[0].saved_frame;
+            var i: u32 = 0;
+            while i < 33 {
+                saved[i] = frame[i];
+                i += 1;
+            }
+            running[0].state = STATE_READY;
+            let kinds: *u32 = WAIT_KIND as *u32;
+            kinds[CURRENT - 1] = WAIT_NONE;
+        }
+    }
+    return sched_pick();
+}
+
+// Timer IRQ: wake every sleeper whose deadline has passed, then rotate.
+fn sched_tick(frame: *u32) -> *u32 {
+    let now: u32 = timer_now();
+    let kinds: *u32 = WAIT_KIND as *u32;
+    let wakes: *u32 = WAKE_AT as *u32;
+    var i: u32 = 0;
+    while i < MAX_PROCS {
+        let pcb: *Pcb = (PCBS + i * sizeof(Pcb)) as *Pcb;
+        if pcb[0].state == STATE_WAITING && kinds[i] == WAIT_SLEEP {
+            // Wrap-safe "now >= deadline".
+            if (now - wakes[i]) < 0x80000000 {
+                pcb[0].state = STATE_READY;
+                kinds[i] = WAIT_NONE;
+            }
+        }
+        i += 1;
+    }
+    return sched_switch(frame);
+}
+
+// Wakes every process waiting on `kind` (WAIT_KEY on keyboard IRQ 1, WAIT_CHILD on any exit).
+fn sched_wake(kind: u32) {
+    let kinds: *u32 = WAIT_KIND as *u32;
+    var i: u32 = 0;
+    while i < MAX_PROCS {
+        let pcb: *Pcb = (PCBS + i * sizeof(Pcb)) as *Pcb;
+        if pcb[0].state == STATE_WAITING && kinds[i] == kind {
+            pcb[0].state = STATE_READY;
+            kinds[i] = WAIT_NONE;
+        }
+        i += 1;
+    }
+}
+
+// Blocks the CURRENT process: the trap frame (with mepc still on the ECALL for read_key/wait,
+// or already advanced for sleep) is copied into its PCB and the next READY process runs.
+// Returns the frame to resume (null = idle).
+fn sched_block(frame: *u32, kind: u32, wake_at: u32) -> *u32 {
+    let pid: u32 = CURRENT;
+    if pid == 0 {
         return null;
     }
-
-    let next_pcb: *Pcb = pcb_at(next_pid);
-    next_pcb[0].state = STATE_RUNNING;
-    CURRENT = next_pid;
-    if SWITCH_LOGS < SWITCH_LOG_LIMIT {
-        console_write("switch ");
-        console_write_u32(old);
-        console_write(" -> ");
-        console_write_u32(next_pid);
-        console_write("\n");
-        SWITCH_LOGS += 1;
+    let pcb: *Pcb = pcb_at(pid);
+    let saved: *u32 = &pcb[0].saved_frame;
+    var i: u32 = 0;
+    while i < 33 {
+        saved[i] = frame[i];
+        i += 1;
     }
-    return &next_pcb[0].saved_frame;
+    pcb[0].state = STATE_WAITING;
+    let kinds: *u32 = WAIT_KIND as *u32;
+    kinds[pid - 1] = kind;
+    let wakes: *u32 = WAKE_AT as *u32;
+    wakes[pid - 1] = wake_at;
+    CURRENT = 0;
+    return sched_pick();
+}
+
+// syscall 0 (`exit`): the caller never resumes. The PCB becomes ZOMBIE with the exit status so
+// the parent's `wait` can reap it; the slot is free for the next spawn (OS.md §3).
+fn sched_exit(status: i32) -> *u32 {
+    let pid: u32 = CURRENT;
+    if pid == 0 {
+        return null;
+    }
+    let pcb: *Pcb = pcb_at(pid);
+    pcb[0].state = STATE_ZOMBIE;
+    pcb[0].exit_code = status;
+    CURRENT = 0;
+    sched_wake(WAIT_CHILD);
+    return sched_pick();
+}
+
+// Frees a ZOMBIE PCB and returns its exit status (the caller checks parent/state first).
+fn sched_reap(pid: u32) -> i32 {
+    let pcb: *Pcb = pcb_at(pid);
+    let status: i32 = pcb[0].exit_code;
+    pcb[0].state = STATE_FREE;
+    pcb[0].pid = 0;
+    pcb[0].parent = 0;
+    pcb[0].exit_code = 0;
+    return status;
+}
+
+fn sched_report(pid: u32) {
+    let pcb: *Pcb = pcb_at(pid);
+    console_write("  pid ");
+    console_write_u32(pid);
+    console_write(" ");
+    console_write(&pcb[0].name);
+    console_write(" slot ");
+    console_write_u32(pcb[0].slot);
+    console_write(" @ ");
+    console_write_hex(0x00100000 + pcb[0].slot * 0x00010000);
+    console_write("\n");
+}
+
+fn sched_report_all() {
+    var i: u32 = 0;
+    while i < MAX_PROCS {
+        let pcb: *Pcb = (PCBS + i * sizeof(Pcb)) as *Pcb;
+        if pcb[0].state != STATE_FREE {
+            sched_report(i + 1);
+        }
+        i += 1;
+    }
 }
 
 // Boot hand-off: arm the first slice and MRET into the first READY process, or idle.

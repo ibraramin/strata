@@ -1,0 +1,13 @@
+// OS/apps/crash.vl — the embedded panic-path app, slot 6 (OS.md §3), S6b only.
+//
+// Prints one line, then executes EBREAK (`unreachable()`), an architectural trap (ISA §6,
+// cause 3). The kernel does not handle it: trap_handler calls panic_trap, which fills the screen
+// dark red, prints `PANIC: ...` on both consoles and HALTs with status 1 — the runner's exit
+// code 1 is the gate's proof that the panic path is real (OS §7, §11).
+import "libv.vl";
+
+#[entry]
+fn main() -> void {
+    puts("crash: ebreak -> kernel panic\n");
+    panic("crash app");
+}

@@ -30,7 +30,8 @@ vrun test
   `STEP PC WORD -> NEXT TAG` (`exec`, `trap`, `irq`, `halt`, `unhandled`, `wfi`, `stopped`).
 - **`test`** — runs the `.s` conformance corpus from `tests/conformance` (located by walking up
   from the current directory). A case is `<name>.s` + `<name>.out` (exact transcript, missing =
-  empty) + `<name>.exit` (expected exit code, missing = 0). Prints `PASS`/`FAIL` per case and a
+  empty) + `<name>.exit` (expected exit code, missing = 0) + `<name>.keys` (optional `--keys`
+  preload, same escapes as the CLI flag, missing = empty queue). Prints `PASS`/`FAIL` per case and a
   summary; exits 0 iff every case passes.
 - **`lang build`** (S4a/S4b/S6a) — compiles a V-lang program to a `.vbin` (ABI §5): the frontend
   (`vlang::analyze`, imports resolved relative to the importing file), then the S4a backend
@@ -53,8 +54,12 @@ vrun test
   listing, `--emit=ir` the words in hex, `--emit=ast` the parsed AST. `--base` and `--rt0=kernel`
   are usage errors for spark.
 
-`disk` reports a usage error until S7a. The frozen flags `--window`, `--keys` and `--disk` are
-accepted by the parser and **rejected** with "not implemented yet" rather than silently ignored.
+`--keys "..."` (S6b) preloads the keyboard queue at boot (MEMORY-MAP §7): the text is a byte
+string with `\n`, `\t`, `\r`, `\0`, `\\` and `\xNN` escapes; anything else is a usage error
+(exit 2). Scripted runs must carry their input here — a machine with an empty queue idles at the
+prompt until the step budget ends the run. `disk` reports a usage error until S7a; the frozen
+flags `--window` and `--disk` are accepted by the parser and **rejected** with "not implemented
+yet" rather than silently ignored.
 
 ## Exit codes (frozen, ABI §5)
 

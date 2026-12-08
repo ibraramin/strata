@@ -1,0 +1,202 @@
+// OS/apps/libv.vl — the app-side V-OS runtime library (ABI §3, OS §7).
+//
+// Thin syscall wrappers plus output/formatting/string helpers shared by every embedded app. Apps
+// never touch a device register: every effect goes through the kernel (driver boundary, OS §7).
+// The wrappers are all defined even when an S6b app does not call them yet — the S7a/S7b apps
+// (paint, snake, plasma, vtext) reuse this file unchanged.
+const SYS_EXIT: u32 = 0;
+const SYS_WRITE: u32 = 1;
+const SYS_READ_KEY: u32 = 2;
+const SYS_YIELD: u32 = 3;
+const SYS_SLEEP: u32 = 4;
+const SYS_OPEN: u32 = 5;
+const SYS_READ: u32 = 6;
+const SYS_CLOSE: u32 = 7;
+const SYS_SPAWN: u32 = 8;
+const SYS_WAIT: u32 = 9;
+const SYS_TIME: u32 = 10;
+const SYS_ALLOC: u32 = 11;
+const SYS_FREE: u32 = 12;
+const SYS_GPU_SUBMIT: u32 = 13;
+const SYS_GETPID: u32 = 14;
+const SYS_PS: u32 = 15;
+const SYS_READDIR: u32 = 16;
+const SYS_CONSOLE_CLEAR: u32 = 17;
+const SYS_MEMINFO: u32 = 18;
+const SYS_GPU_UPLOAD: u32 = 19;
+
+const FD_OUT: i32 = 1; // mirrored UART + fbcon (OS §7)
+const FD_ERR: i32 = 2; // fbcon only
+
+fn sys_exit(status: i32) {
+    syscall(SYS_EXIT, status, 0, 0, 0);
+}
+
+fn sys_write(fd: i32, buf: *u8, len: u32) -> i32 {
+    return syscall(SYS_WRITE, fd, buf as u32 as i32, len as i32, 0);
+}
+
+fn sys_read_key() -> i32 {
+    return syscall(SYS_READ_KEY, 0, 0, 0, 0);
+}
+
+fn sys_yield() -> i32 {
+    return syscall(SYS_YIELD, 0, 0, 0, 0);
+}
+
+fn sys_sleep(ticks: u32) -> i32 {
+    return syscall(SYS_SLEEP, ticks as i32, 0, 0, 0);
+}
+
+fn sys_open(path: *u8) -> i32 {
+    return syscall(SYS_OPEN, path as u32 as i32, 0, 0, 0);
+}
+
+fn sys_read(fd: i32, buf: *u8, len: u32) -> i32 {
+    return syscall(SYS_READ, fd, buf as u32 as i32, len as i32, 0);
+}
+
+fn sys_close(fd: i32) -> i32 {
+    return syscall(SYS_CLOSE, fd, 0, 0, 0);
+}
+
+fn sys_spawn(path: *u8) -> i32 {
+    return syscall(SYS_SPAWN, path as u32 as i32, 0, 0, 0);
+}
+
+fn sys_wait(pid: i32) -> i32 {
+    return syscall(SYS_WAIT, pid, 0, 0, 0);
+}
+
+fn sys_time() -> i32 {
+    return syscall(SYS_TIME, 0, 0, 0, 0);
+}
+
+fn sys_alloc(bytes: u32) -> *u8 {
+    return syscall(SYS_ALLOC, bytes as i32, 0, 0, 0) as u32 as *u8;
+}
+
+fn sys_free(block: *u8) -> i32 {
+    return syscall(SYS_FREE, block as u32 as i32, 0, 0, 0);
+}
+
+fn sys_getpid() -> i32 {
+    return syscall(SYS_GETPID, 0, 0, 0, 0);
+}
+
+fn sys_ps(buf: *u8, max: u32) -> i32 {
+    return syscall(SYS_PS, buf as u32 as i32, max as i32, 0, 0);
+}
+
+fn sys_readdir(index: u32, buf: *u8, len: u32) -> i32 {
+    return syscall(SYS_READDIR, index as i32, buf as u32 as i32, len as i32, 0);
+}
+
+fn sys_console_clear() -> i32 {
+    return syscall(SYS_CONSOLE_CLEAR, 0, 0, 0, 0);
+}
+
+fn sys_meminfo(buf: *u32) -> i32 {
+    return syscall(SYS_MEMINFO, buf as u32 as i32, 0, 0, 0);
+}
+
+fn sys_gpu_submit(records: *u8, count: u32, flags: u32) -> i32 {
+    return syscall(SYS_GPU_SUBMIT, records as u32 as i32, count as i32, flags as i32, 0);
+}
+
+fn sys_gpu_upload(slot: u32, program: *u8, len: u32) -> i32 {
+    return syscall(SYS_GPU_UPLOAD, slot as i32, program as u32 as i32, len as i32, 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Output (fd 1 = mirrored console).
+// ---------------------------------------------------------------------------------------------
+
+fn putc(c: u8) {
+    var byte: u8 = c;
+    sys_write(FD_OUT, &byte, 1);
+}
+
+fn puts(s: *u8) {
+    sys_write(FD_OUT, s, strlen(s));
+}
+
+fn println(s: *u8) {
+    puts(s);
+    putc(10);
+}
+
+// Decimal, no leading zeros; "0" for zero. u32 range, so at most 10 digits.
+fn put_u32(v: u32) {
+    if v >= 10 {
+        put_u32(v / 10);
+    }
+    putc((v % 10 + 48) as u8);
+}
+
+// Signed decimal. Statuses are small; i32::MIN is not representable by this formatter.
+fn put_i32(v: i32) {
+    if v < 0 {
+        putc(45); // '-'
+        put_u32(0 - (v as u32));
+    } else {
+        put_u32(v as u32);
+    }
+}
+
+// `0x` + minimal lowercase hex digits ("0x0" for zero).
+fn put_hex(v: u32) {
+    puts("0x");
+    var shift: u32 = 28;
+    var started: bool = false;
+    while true {
+        let nib: u32 = (v >> shift) & 15;
+        if started || nib != 0 || shift == 0 {
+            var c: u32 = 48;
+            if nib >= 10 {
+                c = 87; // 'a' - 10
+            }
+            putc((c + nib) as u8);
+            started = true;
+        }
+        if shift == 0 {
+            break;
+        }
+        shift -= 4;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Strings.
+// ---------------------------------------------------------------------------------------------
+
+fn strlen(s: *u8) -> u32 {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        i += 1;
+    }
+    return i;
+}
+
+fn streq(a: *u8, b: *u8) -> bool {
+    var i: u32 = 0;
+    while true {
+        if a[i] != b[i] {
+            return false;
+        }
+        if a[i] == 0 {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+// App-side failure: report and trap. The ECALL/EBREAK trap reaches the kernel, which panics with
+// `PANIC: ...` on both consoles and exits 1 (OS §11).
+fn panic(msg: *u8) {
+    puts("app panic: ");
+    puts(msg);
+    putc(10);
+    unreachable();
+}

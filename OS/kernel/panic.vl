@@ -13,15 +13,7 @@ const PANIC_FILL: u32 = 0xFF000080; // bytes R=0x80,G=0x00,B=0x00,A=0xFF (dark r
 
 fn panic_begin() {
     __disable_irq();
-    var y: u32 = 0;
-    while y < 480 {
-        var x: u32 = 0;
-        while x < 640 {
-            mmio_write32(0x00400000 + y * 2560 + x * 4, PANIC_FILL);
-            x += 1;
-        }
-        y += 1;
-    }
+    fb_fill(PANIC_FILL);
     console_reset_cursor();
 }
 

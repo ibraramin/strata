@@ -1,8 +1,8 @@
 // OS/kernel/console.vl — mirrored UART + framebuffer console (OS.md §7).
 //
-// Every byte written here goes to the UART TX register (the host transcript) *and* to the
-// 640x480 32-bpp framebuffer. fd 2 (fbcon only) becomes a subset of this once syscalls land;
-// in S6a the kernel log is the only writer.
+// `console_putc` is fd 1: every byte goes to the UART TX register (the host transcript) *and* to
+// the 640x480 32-bpp framebuffer. `console_putc_fb` is fd 2: framebuffer only, no UART byte.
+// Kernel logging and app stdout both use fd 1; `console_clear` (syscall 17) blanks the text area.
 //
 // There is no text-grid buffer in v1 (statics cannot be arrays), so the glyphs live only in
 // VRAM: each cell is painted pixel by pixel from the shared font table, and scrolling shifts
@@ -43,39 +43,39 @@ fn fb_put_pixel(x: u32, y: u32, color: u32) {
     mmio_write32(FB_BASE + y * FB_STRIDE + x * 4, color);
 }
 
-// Fill the whole 640x480 framebuffer with one RGBA word.
+// Fill the whole 640x480 framebuffer with one RGBA word. The address accumulator keeps the loop
+// to one add per pixel (a per-pixel `y*stride` multiply costs ~5x more under spill-all codegen);
+// the boot fill and the panic fill both rely on this.
 fn fb_fill(color: u32) {
-    var y: u32 = 0;
-    while y < FB_HEIGHT {
-        var x: u32 = 0;
-        while x < FB_WIDTH {
-            fb_put_pixel(x, y, color);
-            x += 1;
-        }
-        y += 1;
+    var addr: u32 = FB_BASE;
+    let end: u32 = FB_BASE + FB_STRIDE * FB_HEIGHT;
+    while addr < end {
+        mmio_write32(addr, color);
+        addr += 4;
     }
 }
 
-// Shift the text area up by `rows` pixel rows and clear the exposed bottom band.
+// Shift the text area up by `rows` pixel rows and clear the exposed bottom band. Both loops use
+// address accumulators (one add per word) — a scroll is a 1.19 MB blit and a per-pixel
+// `y*stride` multiply would triple its cost.
 fn fb_shift_up(rows: u32) {
-    var y: u32 = 0;
-    while y < (FB_HEIGHT - rows) {
-        var x: u32 = 0;
-        while x < FB_WIDTH {
-            let src: u32 = FB_BASE + (y + rows) * FB_STRIDE + x * 4;
-            fb_put_pixel(x, y, mmio_read32(src));
-            x += 1;
-        }
-        y += 1;
+    var src: u32 = FB_BASE + rows * FB_STRIDE;
+    var dst: u32 = FB_BASE;
+    let end: u32 = FB_BASE + (FB_HEIGHT - rows) * FB_STRIDE;
+    while dst < end {
+        // Two words per iteration: halves the loop overhead of a 1.19 MB blit.
+        let first: u32 = mmio_read32(src);
+        let second: u32 = mmio_read32(src + 4);
+        mmio_write32(dst, first);
+        mmio_write32(dst + 4, second);
+        dst += 8;
+        src += 8;
     }
-    var by: u32 = FB_HEIGHT - rows;
-    while by < FB_HEIGHT {
-        var bx: u32 = 0;
-        while bx < FB_WIDTH {
-            fb_put_pixel(bx, by, COLOR_BG);
-            bx += 1;
-        }
-        by += 1;
+    var band: u32 = FB_BASE + (FB_HEIGHT - rows) * FB_STRIDE;
+    let bottom: u32 = FB_BASE + FB_STRIDE * FB_HEIGHT;
+    while band < bottom {
+        mmio_write32(band, COLOR_BG);
+        band += 4;
     }
 }
 
@@ -108,19 +108,22 @@ fn console_cursor_draw() {
     }
 }
 
-// Paint one 8x16 cell fully (every pixel, lit or background) from the shared font.
+// Paint one 8x16 cell fully (every pixel, lit or background) from the shared font. The row base
+// address is computed once per glyph row; pixels advance by 4 bytes.
 fn console_draw_cell(c: u8, row: u32, col: u32) {
     let glyph: *u8 = font_glyph(c);
     var gy: u32 = 0;
     while gy < CELL_H {
         let bits: u32 = glyph[gy] as u32;
+        var addr: u32 = FB_BASE + (row * CELL_H + gy) * FB_STRIDE + col * CELL_W * 4;
         var gx: u32 = 0;
         while gx < CELL_W {
             var color: u32 = COLOR_BG;
             if ((bits >> gx) & 1) != 0 {
                 color = COLOR_FG;
             }
-            fb_put_pixel(col * CELL_W + gx, row * CELL_H + gy, color);
+            mmio_write32(addr, color);
+            addr += 4;
             gx += 1;
         }
         gy += 1;
@@ -154,8 +157,10 @@ fn console_reset_cursor() {
     console_cursor_draw();
 }
 
-fn console_putc(c: u8) {
-    mmio_write8(UART_TX, c);
+fn console_putc_inner(c: u8, mirror: bool) {
+    if mirror {
+        mmio_write8(UART_TX, c);
+    }
     console_cursor_erase();
     if c == '\n' {
         CURSOR_COL = 0;
@@ -176,6 +181,26 @@ fn console_putc(c: u8) {
             }
         }
     }
+    console_cursor_draw();
+}
+
+// fd 1 (OS.md §7): mirrored to the UART (the host transcript) and the framebuffer console.
+fn console_putc(c: u8) {
+    console_putc_inner(c, true);
+}
+
+// fd 2 (OS.md §7): framebuffer console only, no UART byte.
+fn console_putc_fb(c: u8) {
+    console_putc_inner(c, false);
+}
+
+// syscall 17: blank the text area and home the cursor.
+fn console_clear() {
+    CURSOR_ON = 0;
+    fb_fill(COLOR_BG);
+    CURSOR_ROW = 0;
+    CURSOR_COL = 0;
+    CURSOR_ON = 1;
     console_cursor_draw();
 }
 

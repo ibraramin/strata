@@ -5,6 +5,7 @@
 //! vrun disasm <in.vbin>
 //! vrun run <in.vbin> [--headless] [--max-instr N] [--tick-instrs N]
 //!                    [--trace FILE] [--transcript FILE] [--frame-out FILE.png]
+//!                    [--keys "..."]
 //! vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
 //!                 [--emit=asm|ir|ast] [--target=cpu|spark]
 //! vrun test
@@ -14,10 +15,11 @@
 //! failure (trap, deadlock, budget, non-zero HALT, unreadable file, assembly error), `2` CLI usage
 //! error (unknown command/flag, missing argument, or a frozen flag this session does not implement
 //! yet). Diagnostics go to stderr; `--transcript` captures every UART TX byte, which is also
-//! echoed to stdout.
+//! echoed to stdout. `--keys` preloads the keyboard queue; see [`keys`] for the escape syntax.
 
 mod corpus;
 mod gpu_mem;
+mod keys;
 mod lang;
 mod loader;
 mod png;
@@ -40,6 +42,7 @@ usage:
   vrun disasm <in.vbin>
   vrun run <in.vbin> [--headless] [--max-instr N] [--tick-instrs N]
                      [--trace FILE] [--transcript FILE] [--frame-out FILE.png]
+                     [--keys \"...\"]
   vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
                   [--emit=asm|ir|ast] [--target=cpu|spark]
   vrun test";
@@ -237,6 +240,7 @@ fn command_run(arguments: &[String]) -> Result<(), CliError> {
     let mut trace: Option<PathBuf> = None;
     let mut transcript: Option<PathBuf> = None;
     let mut frame_out: Option<PathBuf> = None;
+    let mut keys: Vec<u8> = Vec::new();
     let mut index = 0;
     while index < arguments.len() {
         let argument = arguments[index].clone();
@@ -286,9 +290,9 @@ fn command_run(arguments: &[String]) -> Result<(), CliError> {
             continue;
         }
         if argument == "--keys" || argument.starts_with("--keys=") {
-            return Err(CliError::usage(
-                "`--keys` is not implemented yet (the keyboard model lands in S6b)",
-            ));
+            let value = take_value(arguments, &mut index, "--keys")?;
+            keys = keys::parse(&value).map_err(CliError::usage)?;
+            continue;
         }
         if argument == "--disk" || argument.starts_with("--disk=") {
             return Err(CliError::usage(
@@ -309,7 +313,7 @@ fn command_run(arguments: &[String]) -> Result<(), CliError> {
         .map_err(|error| CliError::runtime(format!("cannot read `{path}`: {error}")))?;
     let image = Image::from_bytes(&bytes)
         .map_err(|error| CliError::runtime(format!("`{path}`: {error}")))?;
-    let mut machine = loader::boot(&image, tick_instrs).map_err(CliError::runtime)?;
+    let mut machine = loader::boot(&image, tick_instrs, &keys).map_err(CliError::runtime)?;
     let config = runner::RunConfig {
         max_steps,
         trace,

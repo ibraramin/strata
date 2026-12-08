@@ -6,7 +6,10 @@
 
 use vasm::Image;
 use vcpu::{Bus, Machine};
-use vdev::{TIMER_BASE, TIMER_SIZE, Timer, UART_BASE, UART_SIZE, Uart};
+use vdev::{
+    KEYBOARD_BASE, KEYBOARD_SIZE, Keyboard, TIMER_BASE, TIMER_SIZE, Timer, UART_BASE, UART_SIZE,
+    Uart,
+};
 use vgpu::{FB_BASE, FB_SIZE, GPU_BASE, GPU_SIZE, Gpu, Vram};
 
 /// RAM size from the frozen map (`0x0000_0000`–`0x003F_FFFF`).
@@ -69,13 +72,15 @@ pub fn validate(image: &Image) -> Result<(), String> {
     Ok(())
 }
 
-/// Validates the image and boots a machine with the timer, UART, GPU and framebuffer mapped.
+/// Validates the image and boots a machine with the timer, UART, keyboard, GPU and framebuffer
+/// mapped.
 ///
 /// Reset state: RAM zeroed with the payload copied in, `pc = entry`, `sp = stack_top`, `a0 = 0`,
-/// all CSRs zero, UART `CTRL = 0b11`, frame counter 0 (`docs/specs/MEMORY-MAP.md` §2). The GPU is
-/// present for every run (`docs/sessions/S5-gpu-spark.md` task 1); a program that never touches
-/// `0x0060_0000` sees no difference, and `--frame-out` can always dump the framebuffer.
-pub fn boot(image: &Image, tick_instrs: u64) -> Result<Machine, String> {
+/// all CSRs zero, UART `CTRL = 0b11`, keyboard queue empty or preloaded from `keys`
+/// (`docs/specs/MEMORY-MAP.md` §2, ABI §5 `--keys`). The GPU is present for every run
+/// (`docs/sessions/S5-gpu-spark.md` task 1); a program that never touches `0x0060_0000` sees no
+/// difference, and `--frame-out` can always dump the framebuffer.
+pub fn boot(image: &Image, tick_instrs: u64, keys: &[u8]) -> Result<Machine, String> {
     validate(image)?;
     let mut bus = Bus::new();
     bus.map(
@@ -86,6 +91,12 @@ pub fn boot(image: &Image, tick_instrs: u64) -> Result<Machine, String> {
     .map_err(|error| format!("cannot map the timer at {TIMER_BASE:#010x}: {error:?}"))?;
     bus.map(UART_BASE, UART_SIZE, Uart::new())
         .map_err(|error| format!("cannot map the UART at {UART_BASE:#010x}: {error:?}"))?;
+    bus.map(
+        KEYBOARD_BASE,
+        KEYBOARD_SIZE,
+        Keyboard::with_keys(KEYBOARD_BASE, keys),
+    )
+    .map_err(|error| format!("cannot map the keyboard at {KEYBOARD_BASE:#010x}: {error:?}"))?;
     bus.map(FB_BASE, FB_SIZE, Vram::new())
         .map_err(|error| format!("cannot map the framebuffer at {FB_BASE:#010x}: {error:?}"))?;
     bus.map(GPU_BASE, GPU_SIZE, Gpu::new())

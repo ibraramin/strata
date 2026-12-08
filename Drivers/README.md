@@ -1,11 +1,11 @@
 # Drivers/ — `vdev`
 
-Deterministic models of the machine's simple devices, implementing `vcpu::Device`. S2 ships the
-UART console and the timer; the keyboard (S6b) and disk controller (S7a) land later.
+Deterministic models of the machine's simple devices, implementing `vcpu::Device`. The crate
+ships the UART console, the timer and the keyboard; the disk controller lands in S7a.
 
 - **Host-I/O-free:** `#![no_std]` (+ `alloc`), no `unsafe`. The runner feeds the timer and drains
   the UART's transcript; nothing here reads files, clocks or threads.
-- **Registers are frozen** in `docs/specs/MEMORY-MAP.md` §5–6. Multi-byte registers are
+- **Registers are frozen** in `docs/specs/MEMORY-MAP.md` §5–7. Multi-byte registers are
   little-endian; wide CPU accesses are handled atomically per register.
 
 ## UART console (`0x0070_1000`) — `uart::Uart`
@@ -19,7 +19,7 @@ UART console and the timer; the keyboard (S6b) and disk controller (S7a) land la
 
 `SH`/`SW` to a byte-wide register transmit **one** byte (the low byte), matching a hardware latch.
 `transcript()` / `take_transcript()` are the sink `vrun --transcript` uses. Input comes from the
-keyboard model in S6b; v1 RX is reserved.
+keyboard model (`0x0070_2000`); v1 UART RX is reserved.
 
 ## Timer (`0x0070_0000`) — `timer::Timer`
 
@@ -49,6 +49,21 @@ costs `tick_instrs` instructions. It refuses when the timer is disabled/unarmed 
 The runner uses it after `WFI` suspends the CPU; if the timer cannot ever assert line 0 (or `mie`
 bit 0 is clear), the suspend is a deadlock instead.
 
+## Keyboard (`0x0070_2000`) — `keyboard::Keyboard`
+
+| Off | Name | Access | Behaviour |
+|---|---|---|---|
+| 0x00 | STATUS | RO | bit0 data available |
+| 0x04 | DATA | RO | pop one byte (0–255); reads 0 when empty, and an empty read clears the IRQ |
+| 0x08 | IRQ_ACK | WO | write 1 clears the pending IRQ |
+| 0x0C | COUNT | RO | queued bytes |
+
+Queue capacity 256 bytes; overflow **drops the newest** byte (MEMORY-MAP §7). **IRQ line 1** is
+asserted when a byte arrives on an empty queue; it stays asserted through DATA pops until IRQ_ACK
+is written or DATA is read while empty. DATA is read-only (writes are ignored). Bytes arrive only
+from `Keyboard::push` or `Keyboard::with_keys` — the runner's `--keys` preload at boot — so input
+is deterministic and host-independent.
+
 ## Tests
 
 ```sh
@@ -58,4 +73,6 @@ cargo clippy -p vdev --all-targets -- -D warnings
 
 Unit tests cover the reset CTRL value, dropped writes while disabled, byte-order of TX, wide-write
 single-byte behaviour, `MTIME` derivation, monotonic retired counts, level IRQ assertion, comparator
-half writes/re-arm, byte writes into a comparator half, and fast-forward behaviour.
+half writes/re-arm, byte writes into a comparator half, fast-forward behaviour, and the keyboard
+queue rules (in-order pops, count/status, empty-read and IRQ_ACK line clearing, zero-ack no-op,
+newest-dropped overflow, preload, 8/16-bit access, clone independence).

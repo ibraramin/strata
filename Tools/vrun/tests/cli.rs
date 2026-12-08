@@ -157,6 +157,44 @@ fn the_step_budget_stops_a_runaway_program() {
 }
 
 #[test]
+fn keys_are_parsed_and_preloaded_into_the_keyboard_queue() {
+    let dir = sandbox("keys");
+    // Pops one key and echoes it: the byte can only come from --keys.
+    let image = assemble(
+        &dir,
+        "echo_key",
+        "    li a0, 0x00702000\n    lw t1, 4(a0)\n    li a1, 0x00701000\n    sb t1, 0(a1)\n    li a0, 0\n    halt\n",
+    );
+    let output = vrun()
+        .args(["run"])
+        .arg(&image)
+        .args(["--keys", "z\\n"])
+        .output()
+        .expect("runs");
+    assert_success(&output, "vrun run --keys");
+    assert_eq!(stdout(&output), "z");
+
+    let output = vrun()
+        .arg("run")
+        .arg(&image)
+        .arg("--keys=\\x41")
+        .output()
+        .expect("runs");
+    assert_success(&output, "vrun run --keys=hex");
+    assert_eq!(stdout(&output), "A");
+
+    let output = vrun()
+        .arg("run")
+        .arg(&image)
+        .arg("--keys")
+        .arg("\\q")
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("unknown escape"), "{}", stderr(&output));
+}
+
+#[test]
 fn usage_errors_exit_two() {
     let output = vrun().arg("frobnicate").output().expect("runs");
     assert_eq!(output.status.code(), Some(2));

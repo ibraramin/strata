@@ -1,0 +1,36 @@
+// OS/kernel/kbd.vl — the keyboard driver (OS.md §7, MEMORY-MAP §7).
+//
+// IRQ line 1 is asserted while the device queue holds a byte. The handler is entered through
+// trap_handler (cause 0x8000_0001), acknowledges with IRQ_ACK and wakes the processes blocked in
+// `read_key`; `read_key` (syscall 2) pops one byte per call and blocks on an empty queue. The
+// device queue *is* the kernel queue: capacity 256 bytes, overflow drops the newest byte.
+//
+// kbd_init owns the final `mie` mask: timer bit 0 plus keyboard bit 1 (ISA §7).
+const KBD_STATUS: u32 = 0x00702000;
+const KBD_DATA: u32 = 0x00702004;
+const KBD_IRQ_ACK: u32 = 0x00702008;
+const KBD_COUNT: u32 = 0x0070200C;
+
+// `__set_mie` is declared once per kernel (OS/kernel/timer.vl) and shared here.
+
+fn kbd_init() {
+    __set_mie(3); // IRQ line 0 (timer) | line 1 (keyboard).
+}
+
+// Write-1-to-clear the pending keyboard IRQ.
+fn kbd_ack() {
+    mmio_write32(KBD_IRQ_ACK, 1);
+}
+
+fn kbd_count() -> u32 {
+    return mmio_read32(KBD_COUNT);
+}
+
+// Pops one byte, or -1 when the queue is empty. Never reads DATA on an empty queue (an empty
+// read would also clear the pending line — MEMORY-MAP §7).
+fn kbd_pop() -> i32 {
+    if kbd_count() == 0 {
+        return -1;
+    }
+    return mmio_read32(KBD_DATA) as i32;
+}

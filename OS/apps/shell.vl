@@ -1,0 +1,404 @@
+// OS/apps/shell.vl — the V-OS shell, pid 1, slot 0 (OS.md §8).
+//
+// Line-oriented: prompt `v-os> `, read a line with blocking read_key, split on spaces (max 4
+// args), dispatch. Built-ins: help, ps, clear, time, echo, mem, run <app>, ls, exit. A bare
+// command that is not a built-in is an alias for `run <cmd>` (OS.md §8). `exit` prints goodbye
+// and HALTs with status 0 (the gate's clean-exit evidence); every other effect is a syscall.
+//
+// `run` on an app that is still alive joins it instead of failing the spawn's -EBUSY: the boot
+// demo is pre-spawned (see OS/kernel/syscall.vl), so `run demo` during the canonical smoke may
+// find it running. This is shell policy, not a kernel exception — spawn still returns -EBUSY.
+import "libv.vl";
+
+const MAX_LINE: u32 = 96;
+const MAX_ARGS: u32 = 4;
+const PS_MAX: u32 = 8;
+const PS_RECORD: u32 = 32;
+const NAME_MAX: u32 = 15;
+const STATE_FREE: u32 = 0;
+const STATE_ZOMBIE: u32 = 4;
+
+fn read_line(line: *u8, max: u32) -> u32 {
+    var len: u32 = 0;
+    while true {
+        let key: i32 = sys_read_key();
+        if key < 0 {
+            // read_key has no error path today (it pops or blocks); yielding here keeps a
+            // future error from spinning the shell to the step budget.
+            sys_yield();
+            continue;
+        }
+        if key == 10 {
+            putc(10);
+            break;
+        }
+        if key == 13 {
+            continue;
+        }
+        if key == 8 {
+            if len > 0 {
+                len -= 1;
+                putc(8);
+                putc(32);
+                putc(8);
+            }
+            continue;
+        }
+        if len + 1 < max {
+            line[len] = key as u8;
+            len += 1;
+            putc(key as u8);
+        }
+    }
+    line[len] = 0;
+    return len;
+}
+
+// Replaces spaces with NULs (at most MAX_ARGS tokens) so nth_arg can walk the tokens.
+fn split_args(line: *u8) -> u32 {
+    var count: u32 = 1;
+    var i: u32 = 0;
+    while line[i] != 0 {
+        if line[i] == 32 && count < MAX_ARGS {
+            line[i] = 0;
+            count += 1;
+        }
+        i += 1;
+    }
+    return count;
+}
+
+fn nth_arg(line: *u8, index: u32) -> *u8 {
+    var p: u32 = line as u32;
+    var n: u32 = index;
+    while n > 0 {
+        while (p as *u8)[0] != 0 {
+            p += 1;
+        }
+        p += 1; // step over the NUL separator
+        n -= 1;
+    }
+    return p as *u8;
+}
+
+fn state_name(state: u32) -> *u8 {
+    if state == 1 {
+        return "ready";
+    }
+    if state == 2 {
+        return "running";
+    }
+    if state == 3 {
+        return "waiting";
+    }
+    if state == 4 {
+        return "zombie";
+    }
+    return "free";
+}
+
+// The list is deliberately compact: every line of console output costs a framebuffer paint,
+// and a full screen scrolls (see OS/kernel/console.vl), so the canonical smoke stays well
+// inside its instruction budget while still listing every command (OS §8).
+fn help() {
+    puts("v-os commands: help ps clear time echo mem ls run <app> exit\n");
+    puts("  <app> is an alias for run <app>; run prints the app's exit status\n");
+    puts("  ls lists VBFS files (empty until S7a); ps shows pid state slot exit name\n");
+}
+
+// 0xEE marks buffer bytes the kernel did not write: the record must cover all 32 bytes
+// (ABI §3), and the name field must be NUL-padded, so a field written at the wrong offset
+// (for example slot inside name[8..16]) is detectable instead of merely printable.
+const PS_SENTINEL: u8 = 0xEE;
+
+fn ps_sentinel_fill(ps_buf: *u8) {
+    var i: u32 = 0;
+    while i < PS_MAX * PS_RECORD {
+        ps_buf[i] = PS_SENTINEL;
+        i += 1;
+    }
+}
+
+// True when every record has a NUL-padded name[16] at 8..24 and a written slot word at 24.
+fn ps_layout_ok(ps_buf: *u8, count: u32) -> bool {
+    var i: u32 = 0;
+    while i < count {
+        let rec: *u8 = (ps_buf as u32 + i * PS_RECORD) as *u8;
+        var k: u32 = 8;
+        var ended: bool = false;
+        while k < 24 {
+            if ended && rec[k] != 0 {
+                return false;
+            }
+            if !ended && rec[k] == 0 {
+                ended = true;
+            }
+            k += 1;
+        }
+        if !ended {
+            return false; // an unterminated name means the 16-byte field is wrong
+        }
+        if rec[24] == PS_SENTINEL || rec[24] > 7 {
+            return false; // slot word (0..7) missing from offset 24
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn show_ps(ps_buf: *u8) {
+    ps_sentinel_fill(ps_buf);
+    let count: i32 = sys_ps(ps_buf, PS_MAX);
+    if count < 0 {
+        puts("ps: error ");
+        put_i32(count);
+        putc(10);
+        return;
+    }
+    puts("pid state slot exit name\n");
+    var i: u32 = 0;
+    while i < count as u32 {
+        let rec: *u8 = (ps_buf as u32 + i * PS_RECORD) as *u8;
+        let words: *u32 = rec as u32 as *u32;
+        put_u32(words[0]);
+        putc(32);
+        puts(state_name(words[1]));
+        putc(32);
+        put_u32(words[6]); // slot: ABI §3 offset 24
+        putc(32);
+        put_i32(words[7] as i32); // exit_code: ABI §3 offset 28
+        putc(32);
+        puts((rec as u32 + 8) as *u8); // name[16], NUL-padded (ABI §3)
+        putc(10);
+        i += 1;
+    }
+    if ps_layout_ok(ps_buf, count as u32) {
+        puts("ps: layout ok\n");
+    } else {
+        puts("ps: layout BAD\n");
+    }
+}
+
+// `mem` prints the heap accounting and then proves syscalls 11/12 round-trip: one 1 KiB
+// allocation must move exactly 1 KiB + header from free to used, and freeing it must restore
+// both numbers exactly.
+fn show_mem(info: *u32) {
+    let result: i32 = sys_meminfo(info);
+    if result < 0 {
+        puts("mem: error\n");
+        return;
+    }
+    puts("heap used ");
+    put_u32(info[0]);
+    puts(" free ");
+    put_u32(info[1]);
+    putc(10);
+    let used_before: u32 = info[0];
+    let block: *u8 = sys_alloc(1024);
+    if block == null {
+        puts("mem: alloc 1024 failed\n");
+        return;
+    }
+    if sys_meminfo(info) < 0 {
+        puts("mem: error\n");
+        return;
+    }
+    puts("alloc 1024: used ");
+    put_u32(info[0]);
+    if info[0] <= used_before {
+        puts(" (unexpected)\n");
+    } else {
+        puts("\n");
+    }
+    sys_free(block);
+    if sys_meminfo(info) < 0 {
+        puts("mem: error\n");
+        return;
+    }
+    puts("free: used ");
+    put_u32(info[0]);
+    if info[0] == used_before {
+        puts(" (restored)\n");
+    } else {
+        puts(" (leak!)\n");
+    }
+}
+
+fn show_ls(path: *u8) {
+    let len: i32 = sys_readdir(0, path, 32);
+    if len < 0 {
+        puts("ls: error\n");
+        return;
+    }
+    if len == 0 {
+        puts("(no files)\n");
+        return;
+    }
+    puts(path);
+    putc(10);
+}
+
+fn echo_args(line: *u8, count: u32) {
+    var i: u32 = 1;
+    while i < count {
+        if i > 1 {
+            putc(32);
+        }
+        puts(nth_arg(line, i));
+        i += 1;
+    }
+    putc(10);
+}
+
+// Returns the pid of a live (READY/RUNNING/WAITING) process with this PCB name, or -1.
+fn find_live(name: *u8, ps_buf: *u8) -> i32 {
+    let count: i32 = sys_ps(ps_buf, PS_MAX);
+    if count < 0 {
+        return -1;
+    }
+    var i: u32 = 0;
+    while i < count as u32 {
+        let rec: *u8 = (ps_buf as u32 + i * PS_RECORD) as *u8;
+        let words: *u32 = rec as u32 as *u32;
+        let state: u32 = words[1];
+        if state != STATE_FREE && state != STATE_ZOMBIE {
+            if streq((rec as u32 + 8) as *u8, name) {
+                return words[0] as i32;
+            }
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+// Reaps a ZOMBIE instance of `name` left by an earlier run (the boot demo is pre-spawned and
+// parented to the shell exactly so this works), keeping the process table clean. A zombie whose
+// parent is not the shell simply returns -ECHILD and is left alone.
+fn reap_stale(name: *u8, ps_buf: *u8) {
+    let count: i32 = sys_ps(ps_buf, PS_MAX);
+    if count < 0 {
+        return;
+    }
+    var i: u32 = 0;
+    while i < count as u32 {
+        let rec: *u8 = (ps_buf as u32 + i * PS_RECORD) as *u8;
+        let words: *u32 = rec as u32 as *u32;
+        if words[1] == STATE_ZOMBIE && streq((rec as u32 + 8) as *u8, name) {
+            sys_wait(words[0] as i32);
+        }
+        i += 1;
+    }
+}
+
+fn run_app(name: *u8, path: *u8, ps_buf: *u8) {
+    var base: *u8 = name;
+    if name[0] == 47 {
+        base = (name as u32 + 1) as *u8; // PCB names carry no leading '/'
+    }
+    var target: *u8 = name;
+    if name[0] != 47 {
+        path[0] = 47; // '/'
+        var i: u32 = 0;
+        while base[i] != 0 && i < NAME_MAX {
+            path[i + 1] = base[i];
+            i += 1;
+        }
+        path[i + 1] = 0;
+        target = path;
+    }
+    reap_stale(base, ps_buf);
+    var pid: i32 = sys_spawn(target);
+    if pid == -5 {
+        pid = find_live(base, ps_buf);
+        if pid < 0 {
+            puts("run: busy\n");
+            return;
+        }
+    }
+    if pid < 0 {
+        if pid == -1 {
+            puts("unknown: ");
+            puts(name);
+        } else {
+            puts("run: error ");
+            put_i32(pid);
+        }
+        putc(10);
+        return;
+    }
+    let status: i32 = sys_wait(pid);
+    puts("exit ");
+    put_i32(status);
+    putc(10);
+}
+
+fn dispatch(line: *u8, len: u32, ps_buf: *u8, info: *u32, path: *u8) {
+    if len == 0 {
+        return;
+    }
+    let count: u32 = split_args(line);
+    let cmd: *u8 = nth_arg(line, 0);
+    if streq(cmd, "help") {
+        help();
+        return;
+    }
+    if streq(cmd, "ps") {
+        show_ps(ps_buf);
+        return;
+    }
+    if streq(cmd, "clear") {
+        sys_console_clear();
+        return;
+    }
+    if streq(cmd, "time") {
+        puts("ticks ");
+        put_u32(sys_time() as u32);
+        putc(10);
+        return;
+    }
+    if streq(cmd, "mem") {
+        show_mem(info);
+        return;
+    }
+    if streq(cmd, "ls") {
+        show_ls(path);
+        return;
+    }
+    if streq(cmd, "echo") {
+        echo_args(line, count);
+        return;
+    }
+    if streq(cmd, "run") {
+        if count < 2 {
+            puts("run: app name?\n");
+            return;
+        }
+        run_app(nth_arg(line, 1), path, ps_buf);
+        return;
+    }
+    if streq(cmd, "exit") {
+        println("goodbye");
+        HALT(0);
+    }
+    // Bare app names are the `run` alias; anything else reports `unknown:` (OS §8).
+    run_app(cmd, path, ps_buf);
+}
+
+#[entry]
+fn main() -> void {
+    let line: *u8 = sys_alloc(MAX_LINE);
+    let ps_buf: *u8 = sys_alloc(PS_MAX * PS_RECORD);
+    let info: *u32 = sys_alloc(8) as u32 as *u32;
+    let path: *u8 = sys_alloc(32);
+    if line == null || ps_buf == null || info == null || path == null {
+        panic("shell: out of memory");
+    }
+    puts("v-os shell pid ");
+    put_u32(sys_getpid() as u32);
+    putc(10);
+    while true {
+        puts("v-os> ");
+        let len: u32 = read_line(line, MAX_LINE);
+        dispatch(line, len, ps_buf, info, path);
+    }
+}
