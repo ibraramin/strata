@@ -5,6 +5,50 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — S8 browser exhibit (2026-12-09)
+
+- **`Showcase/vshow`** (new workspace member; `cdylib` + `rlib`, `[profile.showcase]` =
+  release + `panic = "abort"`): the same machine compiled to `wasm32-unknown-unknown` behind a raw
+  C ABI — twelve exports (`vshow_create`, `vshow_step`, `vshow_fb_ptr`/`_len`,
+  `vshow_transcript_ptr`/`_len`, `vshow_key`, `vshow_instr_count`, `vshow_trace_ptr`/`_len`,
+  `vshow_reset`, `vshow_free`), zero imports, no wasm-bindgen. `build/kernel.vbin` and
+  `build/disk.img` are embedded with `include_bytes!`; a failed create leaves its diagnostic in the
+  transcript buffer.
+- **Step-loop parity with `vrun`**: MTIME synced from `Machine::instr_count` before every step, the
+  halted/unhandled-trap/WFI states in the same order, timer fast-forward, the pre-step budget rule,
+  the observational fetch for the trace, the CPU step, and the synchronous GPU drain right after a
+  `SUBMIT`. The loader's validation, device mapping order and reset state are mirrored in
+  `vshow/src/machine.rs`. Evidence: native `vrun` and the wasm module run the canonical script
+  `help\nls\ncat /README\nexit\n` to the same transcript sha256 (`6217341e…`) and fetch
+  220,884,459 instructions.
+- **`Showcase/web/`**: static page with a 1:1 640 × 480 pixelated canvas (the machine's VRAM), a
+  UART terminal pane, a whole-line instruction-trace pane, Boot/Reset/Run paint/plasma/snake
+  buttons, keystroke passthrough (ASCII, Enter, Backspace, Tab, Escape, arrows), and inline SVG
+  architecture docs. No framework, no CDN, no external request after load.
+- **`Showcase/test/smoke.mjs`**: Node gate — instantiates with `{}` imports, boots the embedded
+  V-OS, feeds the canonical script, asserts the export surface, halt status, prompt and README in
+  the transcript, non-background framebuffer pixels, non-zero instruction count, a recorded `halt`
+  step, a `goodbye` shutdown, then runs a second instance and asserts byte-identical transcript +
+  framebuffer and an identical instruction count (ABI §6).
+- **`Showcase/test/screenshot.py`**: Playwright capture of `s8-web.png` and `s8-web-plasma.png`
+  with page assertions (prompt, help listing, canvas colours, ≥ 64 plasma colours, no page or
+  console errors); fails rather than recording a blank exhibit.
+- **`Showcase/build.sh`**: requires/performs `bash OS/build.sh`, checks the wasm target, builds the
+  `showcase` profile, assembles `Showcase/dist/`, runs the smoke gate and prints the serve command.
+
+### Changed — S8
+
+- The exhibit pauses stepping after 1 s without console output once the shell has appeared, so
+  reading the page does not burn the 400 M-step session budget; any key or button resumes. This is
+  a page-level throttle, not a machine change (the step loop is simply not called).
+- Root README quickstart/status; `Showcase/README.md` now documents the raw ABI table, status codes,
+  the parity evidence, the throttle and the clean-clone commands.
+
+### Fixed — S8
+
+- The canvas is rendered 1:1 (640 × 480 CSS pixels) instead of being resampled by a 638 px column,
+  and the trace pane shows whole lines only (no half-clipped top row).
+
 ### Added — S7b demo apps + spark pipeline (2026-12-09)
 
 - **paint** (`OS/apps/paint.vl`, slot 1): four deterministic GPU scenes — eight colour bars with

@@ -42,13 +42,29 @@ toolchain is Rust; everything that runs *inside* the machine is built in this re
 
 ## Status
 
-**S7b complete — the four demo apps run inside the machine.** `vcpu` (ISA v1), `vasm`, `vlang`
-(frontend + backend + spark), `vgpu`, `vdev` (UART/timer/keyboard/disk) and `vrun`
-(`asm`/`disasm`/`run`/`test` + `disk pack`) are green; V-OS boots from a VBFS image, the shell
-lists/reads/hexdumps files, and `paint`, `snake`, `plasma` and `vtext` load from the disk as pid-1
-children. `plasma` compiles its shader with the spark target at build time and uploads the words
-through the GPU driver. Next: S8 — the wasm browser exhibit. Target: showcase-ready in ~4 weeks at
-3 sessions/week, with a documented cut list.
+**S8 complete — the machine boots in a browser.** `vcpu` (ISA v1), `vasm`, `vlang` (frontend +
+backend + spark), `vgpu`, `vdev` (UART/timer/keyboard/disk), `vrun` (`asm`/`disasm`/`run`/`test` +
+`disk pack`) and the V-OS kernel/apps are green, and the same machine is compiled to
+`wasm32-unknown-unknown` as `Showcase/vshow` — a raw C-ABI module with no imports that boots V-OS
+to a shell on a static page (screen, UART terminal, instruction trace, architecture docs). The
+native CLI and the wasm module agree byte for byte: the canonical smoke transcript sha256 is
+identical and both fetch 220,884,459 instructions. Next: S9 — buffer/hardening.
+
+## Boot it in a browser
+
+```bash
+rustup target add wasm32-unknown-unknown   # once; no toolchain version change
+bash OS/build.sh                           # kernel + disk image
+bash Showcase/build.sh                     # vshow.wasm + Showcase/dist/ + Node smoke gate
+python3 -m http.server -d Showcase/dist 8000
+# open http://127.0.0.1:8000/
+```
+
+One wasm module, one HTML page, one CSS file, one JS file — no wasm-bindgen, no bundler, no CDN, no
+network requests after load. Boot, then type `help`, `ls`, `cat /README`, `run plasma`, `exit` on
+the emulated keyboard; the framebuffer, terminal and trace panes are the machine's own VRAM, UART
+bytes and step log. `Showcase/README.md` documents the twelve-function ABI, the status codes, the
+determinism/parity evidence and why there is no bindgen.
 
 ## Demos
 

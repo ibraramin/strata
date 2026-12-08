@@ -2,24 +2,21 @@
 
 ## Current
 
-- **S7b complete: the four demo apps run inside the machine.** `paint` (slot 1: fills / line fan /
-  96-triangle sunburst / 64×64 sprite gallery), `snake` (slot 2: 20×15 timer-paced turns, LCG
-  apple, exit = score), `plasma` (slot 3: the shader is compiled at build time to spark and
-  uploaded through the driver, full-screen 640×480 SHADE with `u0 = tick << 8`) and `vtext` (slot
-  4: `/README` paginated on the fbcon) all load from `build/disk.img` as pid-1 children.
-- **Spark pipeline**: `OS/build.sh` runs `vrun lang build OS/apps/shader.vl --target=spark` (69
-  instructions / 276 B) and generates `build/gen/plasma_bytes.vl` (a `\xNN` byte string +
-  `PLASMA_SHADER_LEN`), which `plasma.vl` imports; the app uploads it with syscall 19. The
-  generator fails closed on empty/short spark output.
-- **Disk**: seven files (`/shell`, `/paint`, `/snake`, `/plasma`, `/vtext`, `/gputest`, `/README`),
-  213 sectors. Shell help names the app set; bare names and `run <app>` both work.
-- **Smoke**: OS §10's S7b script + one app run (`help\nls\ncat /README\nrun vtext\nq\nexit\n`),
-  committed with its transcript fragments; `cargo test -p vrun --test smoke` = 2 passed.
-- Gate 9/9 on the final tree (paint 29.3 M, snake 27.5 M, plasma 27.0 M, vtext 35.1 M steps, all
-  exit 0); workspace 525 passed + 1 ignored; 3/3 byte-identical determinism for all four apps;
-  @vision PASS on all four required PNGs (plus the two extra paint scenes). Panel: R1/R2/Q1
-  APPROVED, Q2 evidence findings closed and re-gated.
-- **Next:** S8 — the wasm32 exhibit (`docs/sessions/S8-showcase.md`). Fresh session.
+- **S8 complete: the machine boots in a browser.** `Showcase/vshow` is the same `vcpu` + `vdev` +
+  `vgpu` machine compiled to `wasm32-unknown-unknown` behind a raw C ABI (twelve function exports,
+  zero imports, no wasm-bindgen; `build/kernel.vbin` + `build/disk.img` embedded with
+  `include_bytes!`). `Showcase/web/` is a plain static page: a 1:1 640 × 480 pixelated canvas (the
+  machine's VRAM), UART terminal, instruction-trace pane, Boot/Reset/Run buttons, keyboard
+  passthrough, inline SVG architecture docs. No CDN, no framework, no network after load.
+- **Parity**: vshow's loop mirrors `vrun`'s (timer sync from `Machine::instr_count`, WFI
+  fast-forward, budget rule, synchronous GPU drain). Native and wasm runs of
+  `help\nls\ncat /README\nexit\n` produce byte-identical transcripts (sha256 `6217341e…`) and the
+  same fetched count (`220,884,459`).
+- **Gates**: DoD 9/9 on the final tree; workspace 531 passed + 1 ignored; smoke PASS (12 exports,
+  halt 0, prompt/README, 34,744 off-background pixels, 2/2 determinism); clippy clean (host +
+  wasm); clean-checkout build green; screenshots inspected **PASS** (automated Playwright);
+  panel R1/R2/Q1/Q2 **APPROVED**.
+- **Next:** S9 — buffer/hardening (`docs/sessions/S9-buffer.md`). Fresh session.
 
 ## Recent decisions
 
@@ -33,61 +30,39 @@
 - (S4b) Aggregates are memory-only; copy-on-assign via `__memcpy`; typed loads/stores.
 - (S5) vgpu is two devices (`Vram` + `Gpu`); `Bus::split_mut` is the runner hook; SUBMIT drains
   synchronously; spark work never advances MTIME.
-- (S6a) Trap frame = 33 words (`x0`–`x31` + `mepc`) matching OS §3 `saved_frame[33]`; the stub
-  always restores a PCB frame (the interrupted one is copied first) or idles on null.
-- (S6a) Kernel preludes are `include_str!`-embedded (`rt0-kernel.s`, `OS/boot/trap.s`, `mem.s`);
-  `trap_entry` must never sit at address 0 (`mtvec == 0` = no handler).
-- (S6a) Heap header = `{size_and_magic (0xA5 top byte | 24-bit size incl. header), next}`; min
-  block 12 B; split when the remainder ≥ 12; free coalesces next then previous; magic mismatch
-  panics.
-- (S6b) Completed syscalls write `frame[4]` and advance `frame[32]` by 4; `read_key`/`wait` block
-  with `mepc` on the `ecall` and re-execute on wake; `sleep` completes eagerly + a deadline.
-- (S6b) Wait kind/deadline are two 8-entry heap arrays beside the frozen PCB; wake by kind on
-  keyboard IRQ / child exit / timer deadline (wrap-safe compare).
-- (S6b) `exit` frees the slot (zombies do not occupy it) and leaves the PCB ZOMBIE for `wait`;
-  `wait` requires `parent == caller`, else `-ECHILD`.
-- (S6b) `ps` writes ABI §3's 32-byte record and the shell self-checks it with a sentinel fill.
-- (S7a) `vdev::Disk` is a synchronous PIO model; a partial image is zero-padded, an empty image is
-  0 sectors (the missing-disk panic), a bad LBA sets the error bit and leaves DATA unchanged.
-- (S7a) `vrun disk pack` writes exactly OS §6 (superblock sector 0, 64×32 B table at 1–4, data from
-  5, sorted names, sector-aligned, zero-padded); `--disk FILE` is a host-file load; no `--disk`
-  means an empty disk.
-- (S7a) `fs_init` validates the superblock and every table entry before the shell exists and panics
-  with `PANIC: disk: missing or empty` / `PANIC: fs: bad …`.
-- (S7a) One 16-entry kernel descriptor table (fds 3–18) with owner pids; `exit` closes the caller's
-  fds; `readdir` returns the full name length, copying up to the caller's buffer length.
-- (S7a) Spawn validates everything before copying, creates the PCB before the payload copy so a
-  full table is `-ENOSPC` with no slot write, and copies the payload last.
-- (S7a) GPU: 128-entry heap ring, monotonic HEAD (`HEAD & 127`), CMD_HEAD then SUBMIT; spark upload
-  through PROG_SEL/LEN/ADDR/DATA; apps stay behind syscalls.
-- (S7a) `gputest` homes the console (syscall 17) before drawing so the shell's trailing lines do
-  not scroll the scene; its red band is a hand-encoded MOVI/PACK/HALT spark program.
-- (S7a) `OS/build.sh` packs `build/fs/{shell,gputest,README}` into `build/disk.img`; the embedded
-  image generator and the demo/crash apps are removed (OS §3 S7a).
-- (S7a) The committed smoke is the S7a stage script; a second smoke test boots four bad disks to pin
-  the spawn/FS panic paths, and both tests hold the build mutex for their whole body.
-- (S7b) plasma's shader is compiled at build time (`--target=spark`, 69 instructions) into
-  `build/gen/plasma_bytes.vl` (a `\xNN` byte string, since v1 has no array literals) and uploaded
-  via syscall 19; `u0 = tick << 8`, three sleep-paced full-screen SHADEs with PRESENT, `q` exits.
-- (S7b) paint's four scenes are one submit each (≤97 records of the 128-entry ring); scene 4
-  repaints the full frame first and keeps its sprites below a header strip so text never overprints.
-- (S7b) snake is turn-based at a timer pace because v1 has no non-blocking key poll; a tail-vacate
-  move is legal, walls/body exit with the score, allocations are freed on every exit path.
-- (S7b) vtext paginates 26 newline rows per page with a `console_clear` before each page; the
-  shipped `/README` wraps at 78 columns so nothing wraps on the 80-column console.
-- (S7b) every app homes the console before drawing (no self-scroll) and prints only a few lines;
-  the four app runs are 27–35 M steps in release.
+- (S6a) Trap frame = 33 words (`x0`–`x31` + `mepc`) matching OS §3 `saved_frame[33]`.
+- (S6b) Syscalls write `frame[4]` and advance `frame[32]` by 4; `read_key`/`wait` re-execute on wake.
+- (S7a) `vdev::Disk` is a synchronous PIO model; `vrun disk pack` writes OS §6; `fs_init` validates
+  before the shell exists; one 16-entry fd table (3–18); GPU ring/upload behind syscalls.
+- (S7b) plasma's shader is compiled at build time to spark and generated into
+  `build/gen/plasma_bytes.vl`; `u0 = tick << 8`; paint/snake/vtext run from the seven-file disk.
+- (S8) `vshow` is a workspace member (`cdylib` + `rlib`) built with `[profile.showcase]` (release +
+  panic=abort); native profiles untouched; the module imports nothing and is 294,080 B.
+- (S8) The ABI is exactly the brief's twelve exports; `memory` + linker symbols are documented as
+  non-ABI; `create(0,0,0,0)` uses the embedded images, non-zero lengths copy from wasm memory.
+- (S8) The step loop is a deliberate line-for-line mirror of `vrun`'s runner (timer sync → state
+  checks → WFI fast-forward → 400 M-step cap → per-call budget → fetch → step → GPU drain); parity
+  is proven by identical transcript sha and fetched count.
+- (S8) Status 0 running / 1 halt-0 / 2 halt-nonzero / 3 trap / 4 deadlock / 5 budget / −1 error;
+  post-terminal step is a no-op. Trace is a 32-entry raw ring formatted on demand (page shows 10).
+- (S8) The page is plain HTML/CSS/JS, 1:1 640 × 480 canvas, no external requests; it pauses stepping
+  after 1 s without console output once the shell appears (page-level only, machine state untouched).
+- (S8) `Showcase/build.sh` performs `OS/build.sh` only when artifacts are absent; stale OS requires
+  a manual `bash OS/build.sh`. `Showcase/dist/` is gitignored.
+- (S8) Screenshots are taken by `Showcase/test/screenshot.py` (Playwright headless Chromium, the
+  automated path) and must be re-inspected after page changes; shas are timing-dependent.
 
 ## In progress
 
-- Nothing. S7b is closed; S8 has not started.
+- Nothing. S8 is closed and committed; S9 has not started.
 
 ## Next up (in order)
 
-1. S8 wasm exhibit (`docs/sessions/S8-showcase.md`): wasm32 raw-C-ABI build + static exhibit
-   (screen, terminal, trace, docs), node smoke, browser PNG inspected.
-2. S9 buffer/hardening (console scroll cost, register allocator, `__memcpy` word path, `wait` pid
-   generation, FS hardening, a non-blocking key poll if needed).
+1. S9 buffer/hardening (`docs/sessions/S9-buffer.md`): console scroll cost (GPU blit/text grid),
+   register allocator, word-wise `__memcpy`, `wait` pid generation, FS hardening, a non-blocking key
+   poll if needed.
+2. Parked S8 follow-ups: native-vs-wasm parity golden (or a shared loop), synthetic `vshow`
+   status-path tests, a stale-OS check in `Showcase/build.sh`.
 
 ## Blockers
 
@@ -100,6 +75,7 @@
 - One session = one brief; cuts only from the ROADMAP ordered list; stop at ~2× a brief.
 - Every session ends with gate → 4-lane panel → handoff/state/CHANGELOG → commit → fresh session.
 - `vcpu` is host-I/O-free and deterministic; `vasm`/`vdev`/`vgpu` are too; `vlang`'s library has no
-  I/O and file handling lives in its bin and `vrun`; the kernel is V-lang + two asm shims.
+  I/O; `vshow` is the only wasm-facing crate and imports nothing.
 - Visual sessions require an inspected screenshot + vision verdict + sha256 in the handoff.
-- Kernel runs need `--disk build/disk.img` (no disk = the deliberate panic path).
+- Kernel runs need `--disk build/disk.img`; the browser exhibit needs `bash OS/build.sh` before
+  `bash Showcase/build.sh` after an app/kernel change.

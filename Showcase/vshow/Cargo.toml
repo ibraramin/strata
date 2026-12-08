@@ -1,0 +1,17 @@
+[package]
+name = "vshow"
+description = "Raw C-ABI wasm32 harness for the VL Stack machine (browser exhibit, S8)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+# `cdylib` is the wasm module; `rlib` lets `cargo test --workspace` compile and run the
+# native tests that pin the embedded-image boot and the export surface.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vcpu = { workspace = true }
+vdev = { workspace = true }
+vgpu = { workspace = true }
+vasm = { workspace = true }

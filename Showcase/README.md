@@ -1,15 +1,152 @@
-# Showcase/ — browser exhibit
+# Showcase/ — the browser exhibit (S8)
 
-- `vshow/` — `cdylib` crate compiled to `wasm32-unknown-unknown` with a **raw C ABI** (no
-  wasm-bindgen, no bundler): create/step/frame/transcript/keys/trace/reset/free exports.
-  Embeds `build/kernel.vbin` + `build/disk.img` at compile time.
-- `web/` — plain HTML/CSS/JS: 640×480 canvas (pixelated), terminal pane, trace pane, demo buttons,
-  architecture docs. Zero external requests.
-- `test/smoke.mjs` — Node smoke gate: instantiate, boot, feed keys, assert `v-os>` transcript,
-  README listing, non-blank framebuffer, non-zero instruction count.
-- `build.sh` — wasm build + asset copy into `Showcase/dist/` + smoke test.
-- Serve: `python3 -m http.server -d Showcase/dist 8000`.
+The whole machine — `vcpu`, `vdev`, `vgpu`, the V-OS kernel and the VBFS disk — compiled to
+`wasm32-unknown-unknown` and driven by a plain HTML page. No framework, no bundler, no
+wasm-bindgen, no CDN, no WASI, no network requests after the page loads. One `.wasm` file plus
+three static assets is the entire deployment.
 
-Rules: the wasm machine must behave identically to the native runner (same step loop, same
-determinism). No CDN, no network, no frameworks. Screenshot evidence is mandatory (project
-AGENTS.md screenshot gate).
+```
+Showcase/
+├── vshow/            cdylib crate: the raw C-ABI wasm module
+├── web/              static page (index.html, style.css, app.js)
+├── test/
+│   ├── smoke.mjs     Node smoke gate (boot, transcript, frame, determinism)
+│   └── screenshot.py Playwright capture + page assertions for the screenshot gate
+└── dist/             build output (gitignored): vshow.wasm + the web assets
+```
+
+## Build and serve (from a clean clone)
+
+```bash
+rustup target add wasm32-unknown-unknown   # once; this is a target, never a toolchain change
+bash OS/build.sh                           # kernel.vbin + six apps + disk.img
+bash Showcase/build.sh                     # wasm build + dist/ + the Node smoke gate
+python3 -m http.server -d Showcase/dist 8000
+# open http://127.0.0.1:8000/
+```
+
+`Showcase/build.sh` runs `OS/build.sh` itself when `build/kernel.vbin` or `build/disk.img` is
+missing, but it does **not** rebuild a stale OS: after changing an app or the kernel, run
+`bash OS/build.sh` first (the wasm crate embeds those two files with `include_bytes!`, so they are a
+compile-time dependency — `cargo` recompiles when they change).
+
+Requirements: Rust 1.92 with the wasm32 target, Node ≥ 20 for the smoke gate, Python 3 +
+`playwright` (with Chromium installed) only for the screenshot step. The page itself needs nothing
+but a static server.
+
+## Raw wasm ABI
+
+The module imports **nothing**. Every function export is a plain C-ABI function over 32-bit wasm
+pointers and integers (a `u64` returns a JavaScript `BigInt`). Readers must re-read pointers after
+every call: they point into wasm linear memory, which can move when the heap grows. The module also
+exports `memory` (the page reads it) and the usual `__data_end` / `__heap_base` linker symbols;
+those are not part of the C ABI.
+
+| Export | Signature | Meaning |
+|---|---|---|
+| `vshow_create` | `(kernel_ptr, disk_ptr, len_kernel, len_disk) -> i32` | Boots a machine from the caller's byte ranges, or from the embedded images per image: a zero kernel length boots the embedded kernel, a zero disk length the embedded disk (the page passes `0, 0, 0, 0`). Returns `0` on success, `-1` on a bad image/boot failure (the diagnostic lands in the transcript buffer). Replaces any existing session. |
+| `vshow_step` | `(budget) -> i32` | Runs at most `budget` machine steps; returns the status code below. `budget == 0` is an observer: current status, no side effects. |
+| `vshow_fb_ptr` | `() -> u32` | Pointer to the 640 × 480 RGBA8 framebuffer bytes (the `Vram` device's pixels). |
+| `vshow_fb_len` | `() -> u32` | Framebuffer length: `1_228_800`, or `0` without a session. |
+| `vshow_transcript_ptr` | `() -> u32` | Pointer to the cumulative UART TX bytes (the fd-1 transcript). |
+| `vshow_transcript_len` | `() -> u32` | Transcript length in bytes. |
+| `vshow_key` | `(byte) -> i32` | Enqueues one keyboard byte (the device drops it when its 256-byte queue is full). Returns the queue length or `-1`. |
+| `vshow_instr_count` | `() -> u64` | Instruction words fetched since `vshow_create` (`Machine::instr_count`, the number `vrun` prints as `fetched`). |
+| `vshow_trace_ptr` | `() -> u32` | Pointer to the formatted last-32 trace lines (UTF-8; same columns as `vrun --trace`). |
+| `vshow_trace_len` | `() -> u32` | Trace text length in bytes. |
+| `vshow_reset` | `() -> i32` | Recreates the machine from the embedded images (fresh RAM, VRAM, disk, buffers). |
+| `vshow_free` | `() -> void` | Drops the session and buffers. Safe to call twice. |
+
+Status codes (shared by `vshow_step` and `vshow_create`):
+
+| Code | Meaning |
+|---|---|
+| `0` | running — the slice budget was consumed, call again |
+| `1` | halted with status 0 (clean shutdown) |
+| `2` | halted with a non-zero status |
+| `3` | unhandled trap |
+| `4` | deadlock: WFI with no interrupt source that can wake it (ISA §8) |
+| `5` | the session's instruction budget (`MAX_STEPS = 400_000_000`) was reached |
+| `-1` | no session, boot failure or internal error |
+
+## Why no wasm-bindgen
+
+The machine is a pure, deterministic step function over memory, so the boundary is a handful of
+integers — no strings, objects, closures or async. `wasm-bindgen` would add a generated JS glue
+layer, a build-time dependency on `wasm-bindgen-cli` matching the crate version, and a toolchain
+that changes between releases, all for twelve functions. The raw ABI keeps `vshow.wasm` a normal,
+inspectable wasm module (`WebAssembly.instantiate(bytes, {})`) and the page's JS a few dozen lines
+that copy byte ranges out of `memory.buffer`. It also means the module can be driven from Node with
+no shims at all — which is exactly what the smoke gate does.
+
+## Machine parity with the native runner
+
+`Showcase/vshow/src/lib.rs::Show::run_slice` mirrors `Tools/vrun/src/runner.rs` operation for
+operation: MTIME is synced from `Machine::instr_count()` before every step, the halted /
+unhandled-trap / WFI states are checked in the same order, a suspended machine with `mie` bit 0 and
+an armed+enabled timer is fast-forwarded to its deadline, the step budget is counted before the
+step, the fetch word is read for the trace (the PC always lives in RAM), the CPU step runs, a
+pending GPU `SUBMIT` is drained immediately after the step that wrote it, and the next step's
+retire advances MTIME. `Showcase/vshow/src/machine.rs` mirrors the loader's validation, device
+mapping order and reset state.
+
+Evidence (S8 session, canonical script `help\nls\ncat /README\nexit\n`):
+
+| | native `vrun` | wasm `vshow` |
+|---|---|---|
+| transcript sha256 | `6217341e…daaf` | `6217341e…daaf` (byte-identical) |
+| instructions fetched | `220,884,459` | `220,884,459` |
+| halt | exit 0 | status 1 (halt 0) |
+
+`vshow_instr_count` is the fetched count. `vrun`'s `steps` counter also includes WFI-wake retires,
+which retire without a fetch (`Cpu/README.md` v1 semantics note 9); the canonical run shows
+`steps=220,884,489`, `fetched=220,884,459`. Both machines expose the same fetched count.
+
+## The page
+
+`web/index.html` is a 640 × 480 `<canvas>` plus a terminal and a trace pane, with inline SVG
+architecture docs and no external resources. `web/app.js`:
+
+- instantiates the module once and calls `vshow_create(0, 0, 0, 0)` (embedded images);
+- pumps `vshow_step(500_000)` in `requestAnimationFrame` slices for at most ~28 ms per frame;
+- copies the framebuffer into an `ImageData`, the transcript bytes into the terminal, and the
+  trace text into the trace pane;
+- forwards keystrokes (printable ASCII, Enter, Backspace, Tab, Escape, arrows as `ESC [ A/B/C/D`)
+  to `vshow_key`;
+- **pauses stepping after 1 s without console output** once the shell has appeared, so reading the
+  page does not burn the 400 M-step session budget (any key or button resumes). This is a page-level
+  throttle — the machine state is untouched; the step loop is simply not called. Before the shell
+  prints its prompt the throttle never engages, so boot always runs to completion.
+
+Buttons: **Boot**, **Reset**, **Run paint**, **Run plasma**, **Run snake**. The run buttons queue
+`run <app>\n` on the emulated keyboard, exactly like `vrun --keys`.
+
+## Tests
+
+```bash
+node Showcase/test/smoke.mjs          # the automated gate (requires Showcase/dist/)
+python3 Showcase/test/screenshot.py   # browser boot + screenshots (/var/tmp/opencode/shots/)
+```
+
+`smoke.mjs` instantiates the module with no imports, boots the embedded V-OS, types the canonical
+script on the emulated keyboard, and asserts: the export surface, the halt status, the prompt and
+README in the transcript, non-background text pixels in the framebuffer, a non-zero instruction
+count, a recorded `halt` step in the trace, a clean `goodbye` shutdown, and — with a second
+independent instance — byte-identical transcript and framebuffer plus an identical instruction count
+(ABI §6 determinism).
+
+`screenshot.py` serves `dist/` on an ephemeral loopback port, boots in headless Chromium, types
+`help`, asserts the prompt and help listing, checks the canvas has non-background pixels, captures
+`s8-web.png`, then runs `plasma`, asserts a full-screen shader frame (≥ 64 canvas colours) and
+captures `s8-web-plasma.png`. It fails on any page/console error — the screenshot gate is evidence,
+not decoration.
+
+## Constraints (deliberate)
+
+- No network requests after load: the page fetches only `vshow.wasm` from its own origin.
+- No WASI: the module has zero imports (verified by `WebAssembly.instantiate(bytes, {})` in the
+  smoke gate).
+- The kernel and disk images are compiled in; changing the OS changes the wasm hash.
+- One session per page load: `MAX_STEPS` (400 M) bounds a runaway program, and `Reset` always
+  recovers. The canonical boot-to-`exit` script spends 220,884,459 of it.
+- The trace is a 32-entry ring, formatted on demand; the full native trace remains `vrun --trace`.

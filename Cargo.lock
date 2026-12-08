@@ -43,3 +43,13 @@ dependencies = [
  "vgpu",
  "vlang",
 ]
+
+[[package]]
+name = "vshow"
+version = "0.1.0"
+dependencies = [
+ "vasm",
+ "vcpu",
+ "vdev",
+ "vgpu",
+]

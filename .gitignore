@@ -5,6 +5,7 @@ target/
 # Build output
 build/
 artifacts/
+Showcase/dist/
 
 # Generated binaries / images
 **/*.vbin

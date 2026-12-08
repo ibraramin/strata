@@ -1,0 +1,491 @@
+//! `vshow` — the browser exhibit harness for the VL Stack (`docs/sessions/S8-showcase.md`).
+//!
+//! This crate is the only wasm-shaped surface in the repository. It compiles the **same** machine
+//! (`vcpu` + `vdev` + `vgpu`) that `vrun` drives natively and exposes it with a raw C ABI: no
+//! wasm-bindgen, no imports, no JavaScript glue beyond reading integers and memory out of the wasm
+//! instance. The kernel image and the VBFS disk are embedded at compile time with
+//! `include_bytes!`, so a single `.wasm` file is a complete, self-contained machine (no `fetch` of
+//! the OS, no CDN). `Showcase/build.sh` runs `OS/build.sh` first, which is why the embed paths
+//! under `build/` must exist before this crate compiles.
+//!
+//! **Parity contract.** [`Show::run_slice`] mirrors `Tools/vrun/src/runner.rs` line for line:
+//! MTIME is synced from `Machine::instr_count` before every step, the halted/unhandled-trap/WFI
+//! states are checked in the same order, a suspended machine with an armed+enabled timer (and
+//! `mie` bit 0) is fast-forwarded to its deadline, a GPU `SUBMIT` is drained immediately after the
+//! step that wrote it, and the budget counts machine steps. There is no host time, no thread and no
+//! randomness anywhere in the machinery; `tools`/`web` only ever observe bytes. The S8 evidence
+//! compares a native `vrun` run of the canonical smoke against the wasm module's transcript and
+//! instruction count byte for byte.
+//!
+//! **Status codes** (shared by `vshow_step` and `vshow_create`):
+//!
+//! | Code | Meaning |
+//! |---|---|
+//! | `1` | halted with status 0 (clean shutdown) |
+//! | `2` | halted with non-zero status |
+//! | `3` | unhandled trap |
+//! | `4` | deadlock (WFI with no wake source) |
+//! | `5` | instruction budget exhausted ([`MAX_STEPS`]) |
+//! | `0` | still running (slice exhausted, call again) |
+//! | `-1` | no session, boot failure or internal error |
+//!
+//! A failed `vshow_create` leaves the diagnostic text in the transcript buffer so the page can show
+//! it; `vshow_step` after a terminal status is a no-op that returns the same status.
+
+use core::fmt::Write as _;
+use std::cell::RefCell;
+
+use vcpu::{Machine, State, StepResult, csr};
+use vdev::{KEYBOARD_BASE, Keyboard, TIMER_BASE, TICK_INSTRS_DEFAULT, Timer, UART_BASE, Uart};
+use vgpu::{FB_BASE, FB_SIZE, Vram};
+
+mod machine;
+mod trace;
+
+use trace::{Trace, TraceEntry};
+
+/// The embedded kernel image (`build/kernel.vbin`, built by `bash OS/build.sh`).
+const KERNEL_VBIN: &[u8] = include_bytes!("../../../build/kernel.vbin");
+/// The embedded VBFS disk (`build/disk.img`, built by `bash OS/build.sh`).
+const DISK_IMG: &[u8] = include_bytes!("../../../build/disk.img");
+
+/// Maximum machine steps per session. Matches the 400 M cap the session gates use for `vrun`
+/// (`ABI.md` §5 `--max-instr`); a boot-to-shell session spends ~40 M of it and the canonical smoke
+/// script ~120 M.
+pub const MAX_STEPS: u64 = 400_000_000;
+
+/// Slice-returned status: the requested budget was consumed, the machine is still runnable.
+pub const STATUS_RUNNING: i32 = 0;
+/// Terminal status: the machine HALTed with `a0 == 0`.
+pub const STATUS_HALTED_OK: i32 = 1;
+/// Terminal status: the machine HALTed with a non-zero status word.
+pub const STATUS_HALTED_FAIL: i32 = 2;
+/// Terminal status: an unhandled trap stopped the machine.
+pub const STATUS_UNHANDLED_TRAP: i32 = 3;
+/// Terminal status: WFI with no interrupt source that can wake it (ISA §8 deadlock).
+pub const STATUS_DEADLOCK: i32 = 4;
+/// Terminal status: [`MAX_STEPS`] reached with the machine still running.
+pub const STATUS_BUDGET: i32 = 5;
+/// No session / boot failure / internal error.
+pub const STATUS_ERROR: i32 = -1;
+
+thread_local! {
+    /// The live session; created by `vshow_create`, dropped by `vshow_free`.
+    static SESSION: RefCell<Option<Show>> = const { RefCell::new(None) };
+    /// Boot diagnostics shown in the transcript pane when no session exists.
+    static DIAG: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// One booted machine plus the buffers the page reads: transcript bytes, trace ring, status.
+struct Show {
+    machine: Machine,
+    /// Machine steps taken since `vshow_create` (the run-local counter `vrun --trace` prints).
+    steps: u64,
+    status: i32,
+    /// Cumulative UART TX bytes (the transcript), appended as the UART buffer grows.
+    transcript: Vec<u8>,
+    transcript_seen: usize,
+    trace: Trace,
+    /// Formatted trace text, rebuilt on `vshow_trace_ptr` so stepping never pays for formatting.
+    trace_text: String,
+}
+
+impl Show {
+    fn new(machine: Machine) -> Self {
+        Self {
+            machine,
+            steps: 0,
+            status: STATUS_RUNNING,
+            transcript: Vec::new(),
+            transcript_seen: 0,
+            trace: Trace::new(),
+            trace_text: String::new(),
+        }
+    }
+
+    /// Appends UART bytes produced since the last call (the UART buffer is never drained).
+    fn sync_transcript(&mut self) {
+        if let Some(uart) = self.machine.bus().device_as::<Uart>(UART_BASE) {
+            let all = uart.transcript();
+            if all.len() > self.transcript_seen {
+                self.transcript.extend_from_slice(&all[self.transcript_seen..]);
+                self.transcript_seen = all.len();
+            }
+        }
+    }
+
+    /// Executes `budget` machine steps (or stops earlier at a terminal state / [`MAX_STEPS`]).
+    ///
+    /// This is `vrun`'s loop with the trace writer replaced by a 32-entry ring and the run-end
+    /// report replaced by a status word. The order of operations is load-bearing and identical:
+    /// timer sync → state inspection → WFI fast-forward → step budget → trace fetch → step → GPU
+    /// drain → trace record.
+    fn run_slice(&mut self, budget: u32) -> i32 {
+        if self.status != STATUS_RUNNING || budget == 0 {
+            return self.status;
+        }
+        let mut taken: u64 = 0;
+        loop {
+            // Keep MTIME in step with retired instructions before sampling the line.
+            let retired = self.machine.instr_count();
+            if let Some(timer) = self.machine.bus_mut().device_as_mut::<Timer>(TIMER_BASE) {
+                timer.set_retired(retired);
+            }
+
+            match self.machine.state() {
+                State::Halted { status } => {
+                    self.status = if status == 0 {
+                        STATUS_HALTED_OK
+                    } else {
+                        STATUS_HALTED_FAIL
+                    };
+                    return self.status;
+                }
+                State::UnhandledTrap { .. } => {
+                    self.status = STATUS_UNHANDLED_TRAP;
+                    return self.status;
+                }
+                State::Suspended => {
+                    if !self.machine.wake_condition() {
+                        let mie = self.machine.csr(csr::MIE).unwrap_or(0);
+                        let timer_can_assert = self
+                            .machine
+                            .bus()
+                            .device_as::<Timer>(TIMER_BASE)
+                            .is_some_and(Timer::can_assert);
+                        if mie & 1 != 0 && timer_can_assert {
+                            let moved = {
+                                let Some(timer) =
+                                    self.machine.bus_mut().device_as_mut::<Timer>(TIMER_BASE)
+                                else {
+                                    // Mirrors `vrun`'s "suspended with the timer device missing"
+                                    // deadlock (runner.rs); unreachable because `boot` maps it.
+                                    self.status = STATUS_DEADLOCK;
+                                    return self.status;
+                                };
+                                timer.set_retired(retired);
+                                timer.fast_forward_to_deadline()
+                            };
+                            if moved && self.machine.wake_condition() {
+                                continue;
+                            }
+                        }
+                        self.status = STATUS_DEADLOCK;
+                        return self.status;
+                    }
+                }
+                State::Running => {}
+            }
+
+            if self.steps >= MAX_STEPS {
+                self.status = STATUS_BUDGET;
+                return self.status;
+            }
+            if taken >= u64::from(budget) {
+                return self.status;
+            }
+
+            let pc = self.machine.pc();
+            // `--trace` is an observer in `vrun`; the fetch word is only read (never written back
+            // to the machine), and the PC always lives in RAM.
+            let word = self.machine.bus_mut().fetch32(pc).ok();
+            let result = self.machine.step();
+            self.steps += 1;
+            taken += 1;
+            // A SUBMIT is synchronous (MEMORY-MAP §3): drain right after the CPU step that wrote it.
+            if let Err(error) = machine::drain_gpu(&mut self.machine) {
+                self.push_diag(&error);
+                self.status = STATUS_ERROR;
+                return self.status;
+            }
+            self.trace.push(TraceEntry {
+                steps: self.steps,
+                pc,
+                word,
+                next: self.machine.pc(),
+                tag: step_tag(result),
+            });
+        }
+    }
+
+    /// Rebuilds the formatted trace text (oldest entry first).
+    fn format_trace(&mut self) {
+        self.trace_text.clear();
+        for entry in self.trace.iter() {
+            let word_text = match entry.word {
+                Some(word) => format!("{word:#010x}"),
+                None => String::from("----------"),
+            };
+            let _ = writeln!(
+                self.trace_text,
+                "{:>10} {:#010x} {} -> {:#010x} {}",
+                entry.steps, entry.pc, word_text, entry.next, entry.tag
+            );
+        }
+    }
+
+    fn push_diag(&mut self, text: &str) {
+        self.sync_transcript();
+        self.transcript
+            .extend_from_slice(format!("vshow: {text}\n").as_bytes());
+        self.transcript_seen = self
+            .machine
+            .bus()
+            .device_as::<Uart>(UART_BASE)
+            .map_or(self.transcript_seen, |uart| uart.transcript().len());
+    }
+}
+
+/// `vrun`'s trace tag column, verbatim.
+fn step_tag(result: StepResult) -> &'static str {
+    match result {
+        StepResult::Executed => "exec",
+        StepResult::Trapped => "trap",
+        StepResult::Interrupt => "irq",
+        StepResult::Halted => "halt",
+        StepResult::UnhandledTrap => "unhandled",
+        StepResult::Suspended => "wfi",
+        StepResult::Stopped => "stopped",
+    }
+}
+
+fn with_session<R>(f: impl FnOnce(&mut Show) -> R) -> Option<R> {
+    SESSION.with(|cell| cell.borrow_mut().as_mut().map(f))
+}
+
+fn set_diag(text: &str) {
+    DIAG.with(|diag| {
+        let mut diag = diag.borrow_mut();
+        diag.clear();
+        diag.extend_from_slice(format!("vshow: {text}\n").as_bytes());
+    });
+}
+
+fn create_from(kernel: &[u8], disk: &[u8]) -> i32 {
+    DIAG.with(|diag| diag.borrow_mut().clear());
+    let outcome = (|| {
+        let image = vasm::Image::from_bytes(kernel)
+            .map_err(|error| format!("kernel image: {error}"))?;
+        let machine = machine::boot(&image, TICK_INSTRS_DEFAULT, &[], disk)?;
+        Ok::<Show, String>(Show::new(machine))
+    })();
+    match outcome {
+        Ok(show) => {
+            SESSION.with(|cell| *cell.borrow_mut() = Some(show));
+            STATUS_RUNNING
+        }
+        Err(error) => {
+            SESSION.with(|cell| *cell.borrow_mut() = None);
+            set_diag(&error);
+            STATUS_ERROR
+        }
+    }
+}
+
+/// Copies `len` bytes from a caller-supplied wasm linear-memory pointer.
+///
+/// # Safety
+///
+/// The JavaScript caller must pass a pointer/length pair that is valid in the module's current
+/// linear memory for the duration of the call (the page passes `0, 0` to use the embedded images).
+unsafe fn copy_in(ptr: u32, len: u32) -> Vec<u8> {
+    if len == 0 {
+        return Vec::new();
+    }
+    // SAFETY: upheld by the caller; the slice never outlives this call.
+    unsafe { core::slice::from_raw_parts(ptr as *const u8, len as usize) }.to_vec()
+}
+
+/// Creates the machine from a caller-supplied kernel/disk **or** the embedded images.
+///
+/// Pass `len_kernel == 0` and `len_disk == 0` to boot the compile-time embedded
+/// `build/kernel.vbin` + `build/disk.img` (what the page does). Non-zero lengths copy that many
+/// bytes out of wasm linear memory instead; the kernel is still validated by the loader rules.
+///
+/// Returns [`STATUS_RUNNING`] (0) on success, [`STATUS_ERROR`] (-1) on a bad image or boot failure
+/// (the message lands in the transcript buffer). Any existing session is replaced.
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_create(
+    kernel_ptr: u32,
+    disk_ptr: u32,
+    len_kernel: u32,
+    len_disk: u32,
+) -> i32 {
+    // SAFETY: raw C ABI; the caller upholds the pointer/length contract documented above.
+    let kernel = if len_kernel == 0 {
+        KERNEL_VBIN.to_vec()
+    } else {
+        unsafe { copy_in(kernel_ptr, len_kernel) }
+    };
+    // SAFETY: same contract for the disk image.
+    let disk = if len_disk == 0 {
+        DISK_IMG.to_vec()
+    } else {
+        unsafe { copy_in(disk_ptr, len_disk) }
+    };
+    create_from(&kernel, &disk)
+}
+
+/// Runs up to `budget` machine steps and returns the status code (see the crate docs).
+///
+/// `budget == 0` is an observer: it returns the current status without touching the machine.
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_step(budget: u32) -> i32 {
+    with_session(|show| {
+        let status = show.run_slice(budget);
+        show.sync_transcript();
+        status
+    })
+    .unwrap_or(STATUS_ERROR)
+}
+
+/// Pointer to the live framebuffer bytes (RGBA8, 640 × 480, row-major) in wasm linear memory.
+///
+/// The pointer is valid until the next `vshow_*` call; re-read `vshow_fb_ptr`/`vshow_fb_len` after
+/// every step call. Returns 0 when there is no session.
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_fb_ptr() -> u32 {
+    with_session(|show| {
+        show.machine
+            .bus()
+            .device_as::<Vram>(FB_BASE)
+            .map_or(0, |vram| vram.pixels().as_ptr() as usize as u32)
+    })
+    .unwrap_or(0)
+}
+
+/// Framebuffer length in bytes (1,228,800 for 640 × 480 RGBA8), or 0 without a session.
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_fb_len() -> u32 {
+    with_session(|_| FB_SIZE).unwrap_or(0)
+}
+
+/// Pointer to the cumulative UART transcript bytes (the shell/app output).
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_transcript_ptr() -> u32 {
+    let pointer = with_session(|show| {
+        show.sync_transcript();
+        show.transcript.as_ptr() as usize as u32
+    });
+    pointer.unwrap_or_else(|| DIAG.with(|diag| diag.borrow().as_ptr() as usize as u32))
+}
+
+/// Transcript length in bytes (0 before the first byte, or when boot failed without output).
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_transcript_len() -> u32 {
+    let length = with_session(|show| {
+        show.sync_transcript();
+        u32::try_from(show.transcript.len()).unwrap_or(u32::MAX)
+    });
+    length.unwrap_or_else(|| {
+        DIAG.with(|diag| u32::try_from(diag.borrow().len()).unwrap_or(u32::MAX))
+    })
+}
+
+/// Enqueues one keyboard byte (the device drops it when the 256-byte queue is full).
+///
+/// Returns the queue length after the push, or [`STATUS_ERROR`] without a session.
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_key(byte: u32) -> i32 {
+    with_session(|show| {
+        show.machine
+            .bus_mut()
+            .device_as_mut::<Keyboard>(KEYBOARD_BASE)
+            .map_or(STATUS_ERROR, |keyboard| {
+                keyboard.push(byte as u8);
+                i32::try_from(keyboard.count()).unwrap_or(i32::MAX)
+            })
+    })
+    .unwrap_or(STATUS_ERROR)
+}
+
+/// Instruction words fetched since `vshow_create` (a `u64`; JavaScript sees a BigInt).
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_instr_count() -> u64 {
+    with_session(|show| show.machine.instr_count()).unwrap_or(0)
+}
+
+/// Pointer to the formatted last-[`trace::TRACE_CAP`] trace lines (UTF-8, one line per step,
+/// the same columns `vrun --trace` writes). Rebuilt on call; re-read the length after each call.
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_trace_ptr() -> u32 {
+    with_session(|show| {
+        show.format_trace();
+        show.trace_text.as_ptr() as usize as u32
+    })
+    .unwrap_or(0)
+}
+
+/// Trace text length in bytes (0 before the first step or without a session).
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_trace_len() -> u32 {
+    with_session(|show| {
+        show.format_trace();
+        u32::try_from(show.trace_text.len()).unwrap_or(u32::MAX)
+    })
+    .unwrap_or(0)
+}
+
+/// Recreates the machine from the embedded images (fresh RAM, VRAM, disk and buffers).
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_reset() -> i32 {
+    create_from(KERNEL_VBIN, DISK_IMG)
+}
+
+/// Drops the session and every buffer. Safe to call twice.
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_free() {
+    SESSION.with(|cell| *cell.borrow_mut() = None);
+    DIAG.with(|diag| diag.borrow_mut().clear());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_images_parse_and_boot() {
+        assert_eq!(vshow_create(0, 0, 0, 0), STATUS_RUNNING);
+        assert_eq!(vshow_fb_len(), FB_SIZE);
+        assert_eq!(vshow_instr_count(), 0);
+        assert_eq!(vshow_reset(), STATUS_RUNNING);
+        assert_eq!(vshow_instr_count(), 0);
+        vshow_free();
+    }
+
+    #[test]
+    fn step_runs_the_machine_and_traces() {
+        assert_eq!(vshow_create(0, 0, 0, 0), STATUS_RUNNING);
+        let status = vshow_step(1);
+        assert_eq!(status, STATUS_RUNNING);
+        assert_eq!(vshow_instr_count(), 1);
+        assert!(vshow_fb_ptr() != 0);
+        assert!(vshow_trace_len() > 0);
+        vshow_free();
+    }
+
+    #[test]
+    fn a_bad_kernel_reports_a_diagnostic() {
+        // The raw-pointer argument path is a wasm32 surface (u32 pointers); a host test would
+        // truncate a 48-bit pointer, so drive the boot-failure path through the same internal
+        // entry point `vshow_create` uses.
+        let status = create_from(&[0u8; 16], DISK_IMG);
+        assert_eq!(status, STATUS_ERROR);
+        assert_eq!(vshow_fb_len(), 0);
+        assert!(vshow_transcript_len() > 0);
+        let diagnostic = DIAG.with(|diag| String::from_utf8(diag.borrow().clone()).unwrap());
+        assert!(
+            diagnostic.contains("kernel image"),
+            "unexpected diagnostic: {diagnostic}"
+        );
+        vshow_free();
+    }
+
+    #[test]
+    fn step_without_a_session_is_an_error() {
+        vshow_free();
+        assert_eq!(vshow_step(1), STATUS_ERROR);
+        assert_eq!(vshow_instr_count(), 0);
+        assert_eq!(vshow_key(u32::from(b'h')), STATUS_ERROR);
+    }
+}

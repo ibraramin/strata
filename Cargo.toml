@@ -6,7 +6,7 @@ resolver = "2"
 # S3: Language/vlang → vlang (frontend; S4 adds the backend to the same crate)
 # S5: Gpu                          → vgpu
 # S8: Showcase/vshow               → vshow
-members = ["Cpu", "Drivers", "Gpu", "Language/vasm", "Language/vlang", "Tools/vrun"]
+members = ["Cpu", "Drivers", "Gpu", "Language/vasm", "Language/vlang", "Tools/vrun", "Showcase/vshow"]
 
 [workspace.package]
 edition = "2024"
@@ -21,3 +21,10 @@ vgpu = { path = "Gpu" }
 
 [profile.release]
 lto = "thin"
+
+# The browser exhibit (S8): a wasm-sized release build. `panic = "abort"` keeps the module small
+# and turns a panic into a wasm trap instead of pulling in the unwinder; the native profiles are
+# untouched. `Showcase/build.sh` passes `--profile showcase`.
+[profile.showcase]
+inherits = "release"
+panic = "abort"
