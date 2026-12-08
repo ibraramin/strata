@@ -90,8 +90,8 @@ fn load_cases(directory: &Path) -> Result<Vec<Case>, String> {
 
 /// Reads the optional `<name>.keys` script (same escape syntax as the `--keys` CLI flag).
 ///
-/// The file's trailing newline is dropped (editors add one); a scripted trailing newline must be
-/// written as `\n`, which is the same escape convention as the CLI flag.
+/// The file's trailing whitespace is dropped (editors add a newline); a scripted trailing newline or
+/// space must be written as `\n`/`\x20`, the same escape convention as the CLI flag.
 fn case_keys(case: &Case) -> Result<Vec<u8>, String> {
     match fs::read_to_string(&case.expected_keys) {
         Ok(text) => crate::keys::parse(text.trim_end())

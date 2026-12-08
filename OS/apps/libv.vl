@@ -28,6 +28,15 @@ const SYS_GPU_UPLOAD: u32 = 19;
 const FD_OUT: i32 = 1; // mirrored UART + fbcon (OS §7)
 const FD_ERR: i32 = 2; // fbcon only
 
+// ABI §3 negative error values an app may branch on.
+const ERR_ENOENT: i32 = -1;
+const ERR_EBADF: i32 = -2;
+const ERR_ENOMEM: i32 = -3;
+const ERR_EINVAL: i32 = -4;
+const ERR_EBUSY: i32 = -5;
+const ERR_ENOSPC: i32 = -6;
+const ERR_ECHILD: i32 = -7;
+
 fn sys_exit(status: i32) {
     syscall(SYS_EXIT, status, 0, 0, 0);
 }

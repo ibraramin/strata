@@ -390,7 +390,7 @@ fn spawn_boot_apps() {
         panic("boot: demo spawn failed");
     }
     console_write("spawn: ");
-    console_write_u32(2);
+    console_write_u32(sched_live_count());
     console_write(" apps\n");
     sched_report_all();
 }

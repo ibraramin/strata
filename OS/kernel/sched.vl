@@ -95,8 +95,9 @@ fn sched_init() {
     console_write(" pcbs\n");
 }
 
-// True when a live (not FREE, not ZOMBIE) process owns `slot`. exit() frees non-shell slots, so
-// a zombie no longer occupies its slot (OS.md §3).
+// True when a live (not FREE, not ZOMBIE) process owns `slot`. exit() frees the caller's slot (OS.md
+// §3), so a zombie no longer occupies it; the only process that leaves without exit is the shell,
+// which HALT(0)s the machine instead.
 fn sched_slot_busy(slot: u32) -> bool {
     var i: u32 = 0;
     while i < MAX_PROCS {
@@ -286,6 +287,19 @@ fn sched_report(pid: u32) {
     console_write(" @ ");
     console_write_hex(0x00100000 + pcb[0].slot * 0x00010000);
     console_write("\n");
+}
+
+fn sched_live_count() -> u32 {
+    var count: u32 = 0;
+    var i: u32 = 0;
+    while i < MAX_PROCS {
+        let pcb: *Pcb = (PCBS + i * sizeof(Pcb)) as *Pcb;
+        if pcb[0].state != STATE_FREE {
+            count += 1;
+        }
+        i += 1;
+    }
+    return count;
 }
 
 fn sched_report_all() {

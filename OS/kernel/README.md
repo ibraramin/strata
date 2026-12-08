@@ -153,9 +153,9 @@ are deleted; `apps/libv.vl` is the app runtime now.
 - `read_key` blocking is only exercised by a run whose queue empties *and* refills; a single
   scripted preload drains once. The no-keys case idles (WAITING shell + idle WFI + armed timer)
   until the budget ends the run with exit 1.
-- The boot demo's zombie PCB is never reaped (its parent is the kernel, which does not call
-  `wait`); it holds one of the eight table entries, not heap. S7a's FS loader will make boot
-  spawns transient.
+- The boot demo is parented to the shell, so its ZOMBIE is reaped by `run demo` (join or the
+  pre-spawn reap) rather than by the kernel. If the shell never runs it, the zombie keeps one of the
+  eight PCB entries (not heap) until then; S7a's FS loader makes boot spawns transient.
 - No preemption while the kernel itself runs (interrupts stay disabled inside the handler); kernel
   code is expected to be bounded/panicking, not long-running.
 - No nested-trap guard (see the trap path); a fault inside the handler cannot resume a process.

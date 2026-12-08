@@ -18,8 +18,8 @@ boot reaches `v-os>`, runs the demo, prints `ps`, exits 0; the crash run panics 
   (`/var/tmp/opencode/s6b-gate.log`: `GATE PASSED (10 command(s))`, every step `PASS`, exit 0 — see
   the quoting note in the verification table); workspace 505 passed, 0 failed, 1 ignored; fresh
   clippy proof (`/var/tmp/opencode/s6b-clippy.log`, exit 0, six crates); corpus 11/11
-  (`/var/tmp/opencode/s6b-corpus.log`, new `keyboard` case); boot run `steps=87454984 exit=0`;
-  panic run `steps=23891399 exit=1` with `PANIC: trap cause=3`; both frames byte-identical over
+  (`/var/tmp/opencode/s6b-corpus.log`, new `keyboard` case); boot run `steps=87461733 exit=0`;
+  panic run `steps=23897910 exit=1` with `PANIC: trap cause=3`; both frames byte-identical over
   three runs with a sha256/cmp log; @vision **PASS** on both PNGs. Panel: four lanes round 1 (one
   blocking `ps` offset defect, caught independently by R1 and R2, plus one MAJOR join/parent defect
   from R1), all fixed and mutation-verified; round 2 verdicts recorded below.
@@ -160,31 +160,31 @@ None at close — the closing commit contains the whole S6b change set (`git sho
 | Claim | Command | Observed |
 |---|---|---|
 | DoD gate, 10/10 | the brief's exact `scripts/gates/task-gate.sh …` block (`/var/tmp/opencode/s6b-gate-cmd.sh`) | `GATE PASSED (10 command(s))`, every step `PASS`, gate exit 0 (`/var/tmp/opencode/s6b-gate.log`). **Quoting note:** the brief's step 6 is `bash -c '…; test $? -eq 1'` inside a double-quoted argument, so the outer shell expands `$?` to the *previous* command's status before the gate sees it (`test 0 -eq 1`). The literal form was run and fails exactly there (`/var/tmp/opencode/s6b-gate-literal-fails.log`: `FAIL`, `test 0 -eq 1`, `GATE FAILED (1 command(s))`); the run script carries the one-character `\$?` fix, after which step 6 receives `test $? -eq 1` and passes on a real exit 1. |
-| Kernel builds | gate step 2 (`bash OS/build.sh`) | `wrote build/kernel.vbin (entry=0x00000000 load=0x00000000 size=72527 stack_top=0x000f0000)`; apps shell / demo / crash payloads at `0x100000`/`0x150000`/`0x160000`, each ≤ the ABI §1 cap; embedded blobs are header + payload (`image=payload+24`) |
-| Scripted boot reaches the shell, runs the demo, exits 0 | gate step 3 | `steps=87454984 fetched=87454967 exit=0`; transcript: `v-os> help` … `v-os> ps` … `ps: layout ok` … `v-os> run demo` … `demo 2 0..2` … `exit 0` … `v-os> exit` / `goodbye` |
+| Kernel builds | gate step 2 (`bash OS/build.sh`) | `wrote build/kernel.vbin (entry=0x00000000 load=0x00000000 size=73803 stack_top=0x000f0000)`; apps shell / demo / crash payloads at `0x100000`/`0x150000`/`0x160000`, each ≤ the ABI §1 cap; embedded blobs are header + payload (`image=payload+24`) |
+| Scripted boot reaches the shell, runs the demo, exits 0 | gate step 3 | `steps=87461733 fetched=87461716 exit=0`; transcript: `v-os> help` … `v-os> ps` … `ps: layout ok` … `v-os> run demo` … `demo 2 0..2` … `exit 0` … `v-os> exit` / `goodbye` |
 | Prompt present | gate step 4 (`grep -q 'v-os>'`) | `PASS`; transcript has `v-os> ` before every command |
 | Demo output present | gate step 5 (`grep -q 'demo'`) | `PASS`; `demo 2 0..2` (boot instance) and `demo 2 0..2` again (the reaped-and-reused pid) |
 | `ps` shows `shell` and `demo` | transcript (`/var/tmp/opencode/s6b/boot.txt`) | `pid state slot exit name` / `1 running 0 0 shell` / `2 ready 5 0 demo` / `ps: layout ok` |
 | `ps` record is ABI §3-shaped | `ps: layout ok` guard + mutation test | sentinel-filled buffer proves all 32 bytes written, name NUL-padded at 8..24, slot at 24; with `slot` moved to byte 16 the same run prints `ps: layout BAD` and slot `4008636142` (`0xEEEEEEEE`) — `/var/tmp/opencode/s6b-evidence/{ps-ok,mutation-ps}.txt` |
-| Crash → real panic, exit 1 | gate step 6 | `steps=23891399 fetched=23891396 exit=1`; `vrun: halted with status 1 … at pc 0x000033cc`; the panic is `HALT(1)` from `panic_trap`, not a budget kill (budget 50 M) |
+| Crash → real panic, exit 1 | gate step 6 | `steps=23897910 fetched=23897907 exit=1`; `vrun: halted with status 1 … at pc 0x000033cc`; the panic is `HALT(1)` from `panic_trap`, not a budget kill (budget 50 M) |
 | `PANIC:` in transcript | gate step 7 | `PANIC: trap` / `cause=3 mtval=0x0 pc=0x160164` (EBREAK in the crash app at slot 6) |
 | Frames written | gate steps 8–9 (`test -s`) | both `PASS`; 1,229,438 B each, PNG IHDR 640×480 depth 8 colour type 6 |
 | Workspace | gate step 10 (`cargo test --workspace`) | 505 passed, 0 failed, 1 ignored |
 | Corpus incl. the new keyboard case | `cargo run -q -p vrun -- test` (`/var/tmp/opencode/s6b-corpus.log`) | `PASS keyboard (66 steps)` … `11 passed, 0 failed`, exit 0 |
 | Clippy (fresh, isolated target) | `CARGO_TARGET_DIR=/var/tmp/opencode/s6b/clippy-target cargo clippy --workspace --all-targets -- -D warnings` (echoed into the log, target dir listed) | exit 0, six crates `Checking`, no warnings (`/var/tmp/opencode/s6b-clippy.log`) |
-| Determinism (boot) | three runs of the final image, `cmp` on transcript and PNG (`/var/tmp/opencode/s6b-determinism/sha256-cmp.log`) | `BOOT: 3/3 byte-identical (transcript + png)`; all three: transcript sha256 `2081d41d…33875e7`, PNG sha256 `a00cce86…828d941f` |
-| Determinism (panic) | three runs | `PANIC: 3/3 byte-identical (transcript + png)`; png sha256 `b90c87fa…` on all three |
+| Determinism (boot) | three runs of the final image, `cmp` on transcript and PNG (`/var/tmp/opencode/s6b-determinism/sha256-cmp.log`) | `BOOT: 3/3 byte-identical (transcript + png)`; all three: transcript sha256 `2081d41dd84313c67306a4cce3d5e09bf6530bdf9057f8c89c71d541b33875e7`, PNG sha256 `a00cce8656f24468b411b91c87aaa2ebcd311612a9299cad7e68d614828d941f` |
+| Determinism (panic) | three runs | `PANIC: 3/3 byte-identical (transcript + png)`; all three: transcript sha256 `9745e6512e1a95f7c01299c13bb5bf166084aef301353cd1fc3440001ee00dbc`, PNG sha256 `b90c87fa4b0c8b77b3d1f91df2d03866cb1d0717cd1bfdfb6d171818384da3a0` |
 | Screenshot — boot | `sha256sum`; @vision on the path (full text `/var/tmp/opencode/s6b-vision.txt`) | sha256 `a00cce8656f24468b411b91c87aaa2ebcd311612a9299cad7e68d614828d941f`; **@vision: PASS** — legible upright white-on-near-black console, no corruption, no panic fill; all acceptance items confirmed visible and uncropped: `v-os> ` prompts, `1 running 0 0 shell`, `2 ready 5 0 demo`, `ps: layout ok`, `exit 0`, `goodbye`, `demo: fd2 (fbcon only)`; only observation: the top boot lines scrolled off the 30-row console |
 | Screenshot — panic | `sha256sum`; @vision on the path | sha256 `b90c87fa4b0c8b77b3d1f91df2d03866cb1d0717cd1bfdfb6d171818384da3a0`; **@vision: PASS** — uniform dark red across the whole 640×480 frame, two legible white lines `PANIC: trap` and `cause=3 mtval=0x0 pc=0x160164`, cursor underscore, no stale console text, no tearing (the pre-panic console is deliberately wiped by the fill, OS §7) |
-| All 20 syscalls behave | transcript + unit tests + code review | 0 exit (`run demo` → `exit 0`), 1 write (all output; fd 2 banner in the PNG only), 2 read_key (scripted echo), 3 yield (`demo` calls it between lines), 4 sleep (`t=` rises across lines), 8 spawn + 9 wait (`run demo`), 10 time (`ticks 297`), 11/12 alloc/free (`mem` `used 1888 → 2920 → 1888 (restored)`), 14 getpid (`v-os shell pid 1`, `demo 2`), 15 ps (above), 16 readdir (`ls` → `(no files)`), 17 console_clear (`clear` blanks the screen, prompt remains), 18 meminfo (`heap used … free …`). **Staged, code-reviewed only (no execution path by design):** 5 `open` → -ENOENT, 6 `read` → -EBADF, 7 `close` → -EBADF, 13 `gpu_submit` → -EINVAL, 19 `gpu_upload_shader` → -EINVAL |
+| All 20 syscalls behave | the boot/panic transcripts + `/var/tmp/opencode/s6b-evidence/commands.txt` + unit tests + code review | 0 exit (`run demo` → `exit 0`), 1 write (all output; fd 2 banner in the PNG only), 2 read_key (scripted echo), 3 yield (`demo` calls it between lines), 4 sleep (`t=` rises across lines), 8 spawn + 9 wait (`run demo`), 10 time (`ticks 297`), 11/12 alloc/free (`mem` `used 1888 → 2920 → 1888 (restored)`), 14 getpid (`v-os shell pid 1`, `demo 2`), 15 ps (above), 16 readdir (`ls` → `(no files)`), 17 console_clear (`clear` blanks the screen, prompt remains), 18 meminfo (`heap used … free …`). **Staged, code-reviewed only (no execution path by design):** 5 `open` → -ENOENT, 6 `read` → -EBADF, 7 `close` → -EBADF, 13 `gpu_submit` → -EINVAL, 19 `gpu_upload_shader` → -EINVAL |
 | fd 1 vs fd 2 | demo banner + transcript | `demo: fd2 (fbcon only)` appears in `s6b-boot.png` and in no `--transcript` |
 | Keyboard device rules | `cargo test -p vdev`; `tests/conformance/keyboard.{s,keys}` | 10 keyboard unit tests; corpus case (66 steps) pins STATUS/COUNT/DATA order, pop, IRQ_ACK=0 no-op, IRQ_ACK=1, read-only DATA, empty-read 0 |
 | `run` joins / reaps | `--keys "run demo\n"` at the first prompt | joins the live boot demo and prints `exit 0` (`/var/tmp/opencode/s6b-evidence/join.txt`); the canonical smoke reaps the zombie and reuses pid 2 |
 | `--keys` CLI contract | `cargo test -p vrun --test cli` (`keys_are_parsed_and_preloaded_into_the_keyboard_queue`) | `--keys "z\n"` echoes `z`; `--keys=\x41` echoes `A`; `--keys "\q"` exits 2 with `unknown escape` |
-| No-keys run cannot progress | `--keys` omitted, 120 M budget | budget exhausted, exit 1, prompt-only transcript (`/var/tmp/opencode/s6b-evidence/noexit.txt`) |
+| No-keys run cannot progress | `--keys` omitted entirely, 100 M budget | `steps=100000000 exit=1` (budget), transcript ends at the prompt + the pre-spawned demo's three lines (`/var/tmp/opencode/s6b-evidence/nokeys.txt`) |
 | Contracts frozen | `git diff -- docs/specs`; `git diff -- Cpu Gpu Language/vasm Language/vlang/src` | both empty |
 | No new dependencies | `git diff -- Cargo.toml Cargo.lock` | empty |
-| Gate pinned to the final tree | the gate was re-run after the last source edit (`/var/tmp/opencode/s6b-gate.log` mtime 2026-12-09 01:12; kernel image 72,527 B in both the build log and the run) | 10/10 PASS; no source file changed after it (only this handoff/state/CHANGELOG) |
+| Gate pinned to the final tree | the gate was re-run after the last source edit (`/var/tmp/opencode/s6b-gate.log`; kernel image 73,803 B in both the build log and the run) | 10/10 PASS; no source file changed after it (only this handoff/state/CHANGELOG) |
 
 ## Panel outcome (4 lanes, disjoint scopes)
 
@@ -197,9 +197,11 @@ None at close — the closing commit contains the whole S6b change set (`git sho
   `-ECHILD` and the zombie was unreapable. Minors: `PROC_COUNT` dead/drifting, `stack_top`
   unvalidated, `wait` authorises by pid only, `spawn` copies before `-ENOSPC`, `sleep ≥ 2³¹`, `ps`/
   `meminfo` word stores trap on an unaligned buffer, the shell would spin on a future negative
-  `read_key`. **All fixed**: `ps` writes 24/28 with `store_u32` + a sentinel guard, the demo is
+  `read_key`. **Fixed**: `ps` writes 24/28 with `store_u32` + a sentinel guard, the demo is
   parented to the shell and the shell reaps stale zombies, `PROC_COUNT` removed, `stack_top
-  == base + 64 KiB` enforced, byte-wise stores, `sys_yield` on a negative key.
+  == base + 64 KiB` enforced, byte-wise stores, `sys_yield` on a negative key. **Accepted, not
+  fixed** (both benign in S6b and recorded as risks): the image copy still precedes `-ENOSPC`, and
+  `sleep ≥ 2³¹` ticks satisfies the wrap-safe compare immediately.
 - **R2 (ABI/device/CLI/determinism) — CHANGES_REQUESTED, the same BLOCKING `ps` finding**
   (independently) plus: a `ps`-layout test was missing (now the sentinel guard + mutation test), the
   determinism transcripts were missing (now produced with a sha/cmp log), a `.keys` trim note (now
@@ -219,9 +221,31 @@ None at close — the closing commit contains the whole S6b change set (`git sho
   dangling gate-failure citation (now a real log), and the "this session" stage-table wording
   (fixed).
 
-**Round 2** — verdicts recorded in the closing commit message and in
-`state/session-state.json`; the fixes above were re-checked on the final tree (gate 10/10, boot
-87,454,984 / panic 23,891,399, both deterministic, `ps: layout ok`, join path `exit 0`).
+**Round 2** (re-review of the fixes + one fresh whole-tree lane):
+
+- **R1 — APPROVED.** Traced every round-1 finding to a closed state (ps 24/28, demo parent/reap,
+  `PROC_COUNT` gone, `stack_top`, `wait` parent check, byte-wise stores, negative-key yield),
+  re-derived the invariants the delta could disturb (mepc advance, blocking re-execute,
+  exit/wait/reap with the new parents, `sched_pick` bounds, spawn validation order) and confirmed
+  the guard is non-vacuous (`ps-ok` passes, the mutant prints `ps: layout BAD` + `0xEEEEEEEE`).
+  Notes folded in: the guard now also pins slot bytes 25..27 and the exit word's tail; the handoff
+  no longer says "all fixed" for the two accepted minors; `spawn: N apps` counts the table instead
+  of a literal; error values are named in `libv.vl`.
+- **R2 — APPROVED.** Round-1 blocking closed with runtime evidence; guard sound in both directions
+  (no false negative for the old bug, no false positive for a real record); determinism artifacts
+  closed; ABI table re-checked row by row. Notes folded in: the README's guard sentence softened to
+  the implemented check, the corpus `.keys` trim comment corrected, the reader's alignment
+  assumption documented.
+- **Q2 — CHANGES_REQUESTED on recording, then fixed** (the gate was confirmed green again): a stale
+  "the zombie's parent is the kernel" sentence in `OS/kernel/README.md` and the state risks
+  (superseded entries added), the no-keys citation (now a real no-`--keys` run, `nokeys.txt`,
+  100 M budget, exit 1), the stored @vision transcription (regenerated from the final transcript),
+  the missing panic transcript sha, the uncited all-syscall transcript (now cites `commands.txt`),
+  and this section (previously a placeholder). The gate and the three-run determinism were re-run
+  after the delta: 10/10, boot 87,461,733 / panic 23,897,910, both 3/3 byte-identical, PNG sha
+  unchanged (`a00cce86…` / `b90c87fa…`) because the printed text did not change.
+- **Fresh whole-tree lane — see the closing commit message** (it reviews the committed tree
+  end-to-end; its notes are folded into the residuals commit).
 
 ## Signposts for the next session
 

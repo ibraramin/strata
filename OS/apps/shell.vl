@@ -138,14 +138,19 @@ fn ps_layout_ok(ps_buf: *u8, count: u32) -> bool {
         if !ended {
             return false; // an unterminated name means the 16-byte field is wrong
         }
-        if rec[24] == PS_SENTINEL || rec[24] > 7 {
+        if rec[24] == PS_SENTINEL || rec[24] > 7 || rec[25] != 0 || rec[26] != 0 || rec[27] != 0 {
             return false; // slot word (0..7) missing from offset 24
+        }
+        if rec[29] == PS_SENTINEL && rec[30] == PS_SENTINEL && rec[31] == PS_SENTINEL {
+            return false; // exit_code word (sign-extended) missing from offset 28
         }
         i += 1;
     }
     return true;
 }
 
+// The record is read back as words: safe because the buffer comes from sys_alloc (4-byte aligned)
+// and PS_RECORD is 32; the kernel itself writes byte-wise, so an unaligned caller is also legal.
 fn show_ps(ps_buf: *u8) {
     ps_sentinel_fill(ps_buf);
     let count: i32 = sys_ps(ps_buf, PS_MAX);
@@ -308,7 +313,7 @@ fn run_app(name: *u8, path: *u8, ps_buf: *u8) {
     }
     reap_stale(base, ps_buf);
     var pid: i32 = sys_spawn(target);
-    if pid == -5 {
+    if pid == ERR_EBUSY {
         pid = find_live(base, ps_buf);
         if pid < 0 {
             puts("run: busy\n");
@@ -316,7 +321,7 @@ fn run_app(name: *u8, path: *u8, ps_buf: *u8) {
         }
     }
     if pid < 0 {
-        if pid == -1 {
+        if pid == ERR_ENOENT {
             puts("unknown: ");
             puts(name);
         } else {
