@@ -18,6 +18,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vgpu"
+version = "0.1.0"
+dependencies = [
+ "vcpu",
+]
+
+[[package]]
 name = "vlang"
 version = "0.1.0"
 dependencies = [
@@ -33,5 +40,6 @@ dependencies = [
  "vasm",
  "vcpu",
  "vdev",
+ "vgpu",
  "vlang",
 ]

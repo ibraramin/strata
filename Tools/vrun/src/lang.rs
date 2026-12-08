@@ -4,8 +4,12 @@
 //!
 //! ```text
 //! vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
-//!                 [--emit=asm|ir|ast]
+//!                 [--emit=asm|ir|ast] [--target=cpu|spark]
 //! ```
+//!
+//! `--target=spark` compiles the one `shade` function of a shader source to raw spark bytecode
+//! (`LANGUAGE.md` §9): the output is a `.spark` file of little-endian instruction words — no image
+//! header and no runtime preludes.
 //!
 //! `vlang` is host-I/O-free, so this module owns every file read and write: it loads the root
 //! source, resolves imports relative to the importing file, runs the frontend and backend, prepends
@@ -31,7 +35,16 @@ const RUNTIME_ASM: &str = include_str!("../../../Language/runtime/rt0-halt.s");
 const RUNTIME_MEM: &str = include_str!("../../../Language/runtime/mem.s");
 
 const LANG_USAGE: &str = "usage: vrun lang build <main.vl> -o <out.vbin> [--base ADDR] \
-[--rt0=halt|kernel] [--emit=asm|ir|ast]";
+[--rt0=halt|kernel] [--emit=asm|ir|ast] [--target=cpu|spark]";
+
+/// Which backend a `lang build` runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Target {
+    /// The machine ISA (default): V-lang → IR → vasm → `.vbin`.
+    Cpu,
+    /// The GPU shader dialect: one `shade` function → spark bytecode (`LANGUAGE.md` §9).
+    Spark,
+}
 
 /// Which artifact `--emit` prints instead of building an image.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,6 +75,8 @@ fn command_build(arguments: &[String]) -> Result<(), CliError> {
     let mut output: Option<String> = None;
     let mut base: u32 = 0;
     let mut rt0 = Rt0::Halt;
+    let mut base_seen = false;
+    let mut target = Target::Cpu;
     let mut emit: Option<Emit> = None;
     let mut index = 0;
     while index < arguments.len() {
@@ -82,6 +97,7 @@ fn command_build(arguments: &[String]) -> Result<(), CliError> {
         if argument == "--base" || argument.starts_with("--base=") {
             let value = crate::take_value(arguments, &mut index, "--base")?;
             base = crate::parse_u32("--base", &value)?;
+            base_seen = true;
             continue;
         }
         if argument == "--rt0" || argument.starts_with("--rt0=") {
@@ -115,6 +131,19 @@ fn command_build(arguments: &[String]) -> Result<(), CliError> {
             });
             continue;
         }
+        if argument == "--target" || argument.starts_with("--target=") {
+            let value = crate::take_value(arguments, &mut index, "--target")?;
+            target = match value.as_str() {
+                "cpu" => Target::Cpu,
+                "spark" => Target::Spark,
+                other => {
+                    return Err(CliError::usage(format!(
+                        "`--target` must be `cpu` or `spark`, got `{other}`"
+                    )));
+                }
+            };
+            continue;
+        }
         if argument.starts_with('-') {
             return Err(CliError::usage(format!(
                 "unknown flag `{argument}` for `lang build`"
@@ -130,6 +159,14 @@ fn command_build(arguments: &[String]) -> Result<(), CliError> {
     }
 
     let root = root.ok_or_else(|| CliError::usage("`lang build` needs a source file"))?;
+    if target == Target::Spark {
+        if base_seen {
+            return Err(CliError::usage(
+                "`--base` does not apply to `--target=spark` (a shader has no image address)",
+            ));
+        }
+        return build_spark(&root, output.as_deref(), emit);
+    }
     if emit.is_none() && output.is_none() {
         return Err(CliError::usage(
             "`lang build` needs `-o <out.vbin>` (or pass `--emit=ast|ir|asm` to print instead)",
@@ -210,6 +247,81 @@ fn command_build(arguments: &[String]) -> Result<(), CliError> {
         image.stack_top
     );
     Ok(())
+}
+
+/// `--target=spark`: parse one file and lower its `shade` function to spark bytecode.
+///
+/// Only the parse/load stage of the frontend runs: the spark dialect has its own restricted
+/// checker (`LANGUAGE.md` §9.1), so the CPU entry rules and type rules do not apply.
+fn build_spark(root: &str, output: Option<&str>, emit: Option<Emit>) -> Result<(), CliError> {
+    if output.is_none() && emit.is_none() {
+        return Err(CliError::usage(
+            "`lang build --target=spark` needs `-o <out.spark>` (or `--emit=ast|ir|asm`)",
+        ));
+    }
+    let root_source = read_root(root)?;
+    let mut provider = FsProvider;
+    let mut loaded = vlang::load(vec![root_source], &mut provider);
+    vlang::sort_diagnostics(&mut loaded.diagnostics);
+    if render_diagnostics(&loaded.sources, &loaded.diagnostics) {
+        return Err(CliError::runtime(format!(
+            "compilation failed ({} diagnostic(s))",
+            loaded.diagnostics.len()
+        )));
+    }
+
+    if emit == Some(Emit::Ast) {
+        let text = vlang::dump::dump(&loaded.unit, &loaded.sources);
+        return write_stdout(&text);
+    }
+
+    let program = match vlang::spark::compile(&loaded.unit) {
+        Ok(program) => program,
+        Err(diagnostics) => {
+            render_diagnostics(&loaded.sources, &diagnostics);
+            return Err(CliError::runtime(format!(
+                "spark compilation failed ({} error(s))",
+                diagnostics.len()
+            )));
+        }
+    };
+
+    if let Some(emit) = emit {
+        let text = match emit {
+            Emit::Ast => unreachable!("the AST dump returns before lowering"),
+            Emit::Asm => vlang::spark::disassemble(program.words()),
+            Emit::Ir => {
+                let mut text = String::new();
+                for word in program.words() {
+                    text.push_str(&format!("{word:08x}\n"));
+                }
+                text
+            }
+        };
+        return write_stdout(&text);
+    }
+
+    let output = output.ok_or_else(|| {
+        CliError::usage("`lang build --target=spark` needs `-o <out.spark>`")
+    })?;
+    fs::write(output, program.to_bytes())
+        .map_err(|error| CliError::runtime(format!("cannot write `{output}`: {error}")))?;
+    eprintln!(
+        "vrun: wrote {output} (spark {} instructions, {} bytes)",
+        program.words().len(),
+        program.len_bytes()
+    );
+    Ok(())
+}
+
+/// Prints diagnostics to stderr; returns whether any of them is an error.
+fn render_diagnostics(sources: &vlang::Sources, diagnostics: &[vlang::Diagnostic]) -> bool {
+    let mut has_error = false;
+    for diagnostic in diagnostics {
+        eprintln!("{}", sources.render(diagnostic));
+        has_error |= diagnostic.severity == Severity::Error;
+    }
+    has_error
 }
 
 fn write_stdout(text: &str) -> Result<(), CliError> {

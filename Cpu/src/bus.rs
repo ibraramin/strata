@@ -571,6 +571,38 @@ impl Bus {
         self.device_mut(base)?.as_any_mut().downcast_mut::<T>()
     }
 
+    /// Splits the bus into RAM plus two device borrows, for devices that need both at once.
+    ///
+    /// `base_a` and `base_b` must name two distinct mapped regions; the devices are returned in
+    /// the requested order regardless of address order. This is the runner hook anticipated by
+    /// [`Memory`]: the S5 GPU reads sprite rows from RAM and writes pixels into the framebuffer
+    /// device, so `vrun` needs RAM and both device regions alive for one `process_pending` call
+    /// (`docs/specs/MEMORY-MAP.md` §3–4). It is an additive accessor: no bus behaviour changes.
+    pub fn split_mut(
+        &mut self,
+        base_a: u32,
+        base_b: u32,
+    ) -> Option<(&mut Ram, &mut (dyn Device + '_), &mut (dyn Device + '_))> {
+        let index_a = self.regions.iter().position(|region| region.base == base_a)?;
+        let index_b = self.regions.iter().position(|region| region.base == base_b)?;
+        if index_a == index_b {
+            return None;
+        }
+        let (low_index, high_index) = if index_a < index_b {
+            (index_a, index_b)
+        } else {
+            (index_b, index_a)
+        };
+        let (left, right) = self.regions.split_at_mut(high_index);
+        let low = &mut *left[low_index].dev;
+        let high = &mut *right[0].dev;
+        Some(if index_a < index_b {
+            (&mut self.ram, low, high)
+        } else {
+            (&mut self.ram, high, low)
+        })
+    }
+
     /// OR of every mapped device's asserted interrupt lines.
     pub fn irq_levels(&self) -> u32 {
         self.regions

@@ -6,7 +6,7 @@ resolver = "2"
 # S3: Language/vlang → vlang (frontend; S4 adds the backend to the same crate)
 # S5: Gpu                          → vgpu
 # S8: Showcase/vshow               → vshow
-members = ["Cpu", "Drivers", "Language/vasm", "Language/vlang", "Tools/vrun"]
+members = ["Cpu", "Drivers", "Gpu", "Language/vasm", "Language/vlang", "Tools/vrun"]
 
 [workspace.package]
 edition = "2024"
@@ -17,6 +17,7 @@ license = "MIT OR Apache-2.0"
 vcpu = { path = "Cpu" }
 vasm = { path = "Language/vasm" }
 vdev = { path = "Drivers" }
+vgpu = { path = "Gpu" }
 
 [profile.release]
 lto = "thin"

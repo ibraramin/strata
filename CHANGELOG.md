@@ -5,6 +5,54 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — S5 vGPU, command ring, spark VM and the spark target (2026-12-08)
+
+- New crate `Gpu/` → `vgpu` (host-I/O-free, `forbid(unsafe_code)`, sole dependency `vcpu`): the framebuffer
+  device at `0x0040_0000` (640×480 RGBA, 1,228,800 B) and the GPU register block at `0x0060_0000`
+  (control `0x0000`–`0x0FFF`, four 4 KiB spark slots at `0x1000`–`0x4FFF`), implementing
+  `vcpu::Device` with byte/half/word register access.
+- Command ring: 32-byte records, `TAIL..HEAD` drained in order on `SUBMIT` (synchronous), FRAME_COUNT
+  per PRESENT, reserved ops completed and ignored, ring wraparound, a clamped full-ring policy and a
+  documented invalid-size/unaligned-base rule. Raster ops FILL, LINE (Bresenham), TRI (integer edge
+  functions, top-left rule, winding-normalised, clipped), SPRITE (colour key, all-or-nothing source
+  check) and SHADE (clipped rect, one VM run per pixel).
+- spark VM (`Gpu/src/vm.rs`): frozen 32-bit encoding, all 18 opcodes with 64-bit intermediates, a
+  1024-entry embedded `round(sin(i·2π/1024)·65536)` LUT (`Gpu/src/lut.rs`), integer `isqrt` SQRT and
+  the 16.16→8-bit PACK rounding rule; reserved opcodes halt; the 1024-instruction budget is enforced.
+- `vlang` spark target (`Language/vlang/src/spark/`): parse-only `vlang::load` (new public loader,
+  `analyze` unchanged), a restricted checker for `LANGUAGE.md` §9.1 (one `shade` function, no
+  comparisons/control flow/bitwise/pointers/aggregates/globals/imports/syscall/MMIO), fixed-point
+  literal range checking, register allocation over `r8`–`r27`, `pack` restricted to the returned
+  expression, budget enforcement, span-cited diagnostics, little-endian `Program::to_bytes()` and a
+  stable `disassemble` listing.
+- `vrun lang build --target=spark -o out.spark` (ABI §5): raw spark words, no header or runtime
+  preludes; `--emit=ast|ir|asm` dump the AST, the hex words or the listing; `--base` and
+  `--rt0=kernel` are usage errors for spark.
+- `vrun run --frame-out FILE.png` (ABI §5): the final VRAM is encoded by a dependency-free,
+  byte-stable PNG writer (`Tools/vrun/src/png.rs`: RGBA8, filter 0, stored-deflate zlib, CRC-32 +
+  Adler-32) at run end (HALT, budget or error), and the 64-bit FNV-1a of the framebuffer is printed
+  for golden tests. The GPU is mapped in every boot; `runner` drains a pending `SUBMIT` through
+  `Bus::split_mut` + a RAM/VRAM memory view right after the CPU step that wrote it (spark work never
+  advances MTIME).
+- `Bus::split_mut(base_a, base_b)` in `vcpu`: an additive accessor returning RAM plus two device
+  borrows, for devices that need both at once (the S1 `Memory` doc anticipated it; no bus behaviour
+  changed).
+- Demo `examples/gpu_demo.vl` + `examples/gpu_shader.vl`: a V-lang program loads the 39 compiled
+  spark words through the MMIO window, builds a four-record ring (FILL, SHADE, LINE, PRESENT),
+  submits it and checks FRAME_COUNT; the frame is 640×480 plasma with a yellow diagonal, exit 0.
+- Tests: `cargo test -p vgpu` 46; `cargo test -p vlang --test spark` 14 (+36 fixtures under
+  `tests/spark/`); `Tools/vrun/tests/frames.rs` 4 (compiled words ↔ words embedded in the demo,
+  frame determinism, PNG structure, spark CLI usage); 6 PNG encoder tests; one `vcpu` test for
+  `split_mut`. Workspace: 486 passed, 1 ignored (golden updater).
+- Docs: `Gpu/README.md` (device rules, pinned interpretations, LUT constants), spark section in
+  `Language/vlang/README.md`, GPU/frame section in `Tools/vrun/README.md`. `docs/specs/*` untouched.
+- Panel round-1 fixes: `spark/check.rs` now flags every non-`shade` function wherever it sits
+  (it flagged `functions[1..]`, so `[helper, shade]` blamed `shade`);
+  `division_lowers_to_the_signed_div_opcode` pins the exact eight-word `a / b` vector plus the `SUB`
+  word for `a - b`; the unreachable `--rt0` branch in `vrun lang build` is gone; `Gpu/README.md`
+  states the non-zero-`SUBMIT` rule and the unreadable-record wording, and the spark README notes
+  that `--emit=ast` skips the checker.
+
 ### Added — S4b V-lang aggregates + execution suite (2026-12-08)
 
 - `Language/vlang/src/backend/{ir,emit}.rs`: the backend now lowers arrays, structs and pointers —

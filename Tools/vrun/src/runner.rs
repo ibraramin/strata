@@ -12,6 +12,9 @@ use std::path::PathBuf;
 
 use vcpu::{Machine, State, StepResult, csr};
 use vdev::{TIMER_BASE, Timer, UART_BASE, Uart};
+use vgpu::{FB_BASE, GPU_BASE, Gpu, Vram};
+
+use crate::gpu_mem::GpuMemory;
 
 /// Default step budget for `vrun run` / `vrun test`.
 pub const DEFAULT_MAX_STEPS: u64 = 10_000_000;
@@ -166,6 +169,9 @@ after {steps} steps ({fetched} instructions fetched)"
         };
         let result = machine.step();
         steps += 1;
+        // A SUBMIT is synchronous (MEMORY-MAP §3): the GPU drains the ring right after the CPU
+        // step that wrote it, before the next instruction retires. Spark work never advances MTIME.
+        drain_gpu(machine)?;
         if let Some(writer) = trace.as_mut() {
             let next = machine.pc();
             let word_text = match word {
@@ -197,4 +203,34 @@ after {steps} steps ({fetched} instructions fetched)"
         fetched: machine.instr_count() - start_fetched,
         diagnostic,
     })
+}
+
+/// Executes a pending GPU submit, if the CPU wrote `SUBMIT` on the step just taken.
+///
+/// The framebuffer and the GPU are two device regions (MEMORY-MAP §1), and SPRITE reads RAM, so
+/// the drain borrows RAM plus both regions through `Bus::split_mut` and hands the GPU one
+/// composed memory view. A machine booted without those devices (unit tests) is a no-op.
+fn drain_gpu(machine: &mut Machine) -> Result<(), String> {
+    let pending = machine
+        .bus()
+        .device_as::<Gpu>(GPU_BASE)
+        .is_some_and(Gpu::submit_pending);
+    if !pending {
+        return Ok(());
+    }
+    let (ram, framebuffer, gpu) = machine.bus_mut().split_mut(FB_BASE, GPU_BASE).ok_or_else(|| {
+        String::from("a GPU submit was issued but the framebuffer/GPU devices are not mapped")
+    })?;
+    let Some(vram) = framebuffer.as_any_mut().downcast_mut::<Vram>() else {
+        return Err(String::from(
+            "the region at the framebuffer base does not hold a Vram device",
+        ));
+    };
+    let Some(gpu) = gpu.as_any_mut().downcast_mut::<Gpu>() else {
+        return Err(String::from(
+            "the region at the GPU base does not hold a Gpu device",
+        ));
+    };
+    gpu.process_pending(&mut GpuMemory::new(ram, vram));
+    Ok(())
 }

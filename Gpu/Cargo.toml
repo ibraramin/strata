@@ -1,0 +1,13 @@
+[package]
+name = "vgpu"
+description = "Deterministic GPU device model: VRAM, command ring raster, and the spark fragment VM (VL Stack)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "vgpu"
+path = "src/lib.rs"
+
+[dependencies]
+vcpu.workspace = true

@@ -8,9 +8,9 @@ the CLI is a thin, deterministic driver.
 vrun asm <src.s> -o <out.vbin> [--base ADDR]
 vrun disasm <in.vbin>
 vrun run <in.vbin> [--headless] [--max-instr N] [--tick-instrs N]
-                   [--trace FILE] [--transcript FILE]
+                   [--trace FILE] [--transcript FILE] [--frame-out FILE.png]
 vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
-                [--emit=asm|ir|ast]
+                [--emit=asm|ir|ast] [--target=cpu|spark]
 vrun test
 ```
 
@@ -21,9 +21,12 @@ vrun test
   diagnostics are printed as `file:line:col: message`.
 - **`disasm`** — decodes a `.vbin` and prints `0xADDR: 0xWORD  instruction` per word, using the
   header's `load_addr`. Reserved encodings print as `.word`; trailing payload bytes as `.byte`.
-- **`run`** — validates the image, boots a machine with the timer and UART mapped, runs until
-  HALT/trap/deadlock/budget, writes `--transcript` (every UART TX byte) and echoes those bytes to
-  stdout. `--trace` writes one line per machine step:
+- **`run`** — validates the image, boots a machine with the timer, UART, GPU and framebuffer
+  mapped, runs until HALT/trap/deadlock/budget, writes `--transcript` (every UART TX byte) and
+  echoes those bytes to stdout. `--frame-out` writes the final VRAM as a PNG (ABI §5: at run end,
+  including HALT, budget and error ends) and prints `fnv=0x…` — a 64-bit FNV-1a of the 1,228,800
+  framebuffer bytes, the deterministic frame hash used by the golden tests. `--trace` writes one
+  line per machine step:
   `STEP PC WORD -> NEXT TAG` (`exec`, `trap`, `irq`, `halt`, `unhandled`, `wfi`, `stopped`).
 - **`test`** — runs the `.s` conformance corpus from `tests/conformance` (located by walking up
   from the current directory). A case is `<name>.s` + `<name>.out` (exact transcript, missing =
@@ -37,11 +40,16 @@ vrun test
   `--emit=ast|ir|asm` prints the AST dump, the backend IR, or the exact final assembly unit to
   stdout and writes no image (`-o` then optional); otherwise `-o` is required. `--rt0=kernel` is
   reserved for S6a and rejected with exit 2; successful builds print the header summary like `asm`.
+  `--target=spark` (S5) switches to the GPU shader dialect (`LANGUAGE.md` §9): one `shade`
+  function, parse-only frontend plus the restricted spark checker, raw little-endian instruction
+  words written to `-o <out.spark>` (no header, no runtime preludes). `--emit=asm` prints the spark
+  listing, `--emit=ir` the words in hex, `--emit=ast` the parsed AST. `--base` and `--rt0=kernel`
+  are usage errors for spark.
 
-`disk` reports a usage error until S7a; `lang build --rt0=kernel` is rejected with
-"not implemented yet (S6a)" and `--target` (S5) is rejected as an unknown flag — both exit 2, never
-faked. The frozen flags `--window`, `--frame-out`, `--keys` and `--disk` are accepted by the parser
-and **rejected** with "not implemented yet" rather than silently ignored.
+`disk` reports a usage error until S7a and `lang build --rt0=kernel` is rejected with
+"not implemented yet (S6a)" — both exit 2, never faked. The frozen flags `--window`, `--keys` and
+`--disk` are accepted by the parser and **rejected** with "not implemented yet" rather than
+silently ignored.
 
 ## Exit codes (frozen, ABI §5)
 
@@ -50,6 +58,17 @@ and **rejected** with "not implemented yet" rather than silently ignored.
 | 0 | success: the machine executed `HALT` with `a0 == 0` (and `asm`/`disasm`/`test` succeeded) |
 | 1 | machine/run or tool failure: trap, deadlock, instruction budget, non-zero HALT, unreadable file, assembler diagnostics, bad image header |
 | 2 | CLI usage error: unknown command/flag, missing argument, or a frozen flag this session does not implement |
+
+## GPU and frame capture (S5)
+
+`vgpu` is mapped in every boot: the framebuffer device at `0x0040_0000` (640×480 RGBA, 1,228,800 B)
+and the GPU register block at `0x0060_0000` (control `0x0000`–`0x0FFF`, spark window
+`0x1000`–`0x4FFF`). `SUBMIT` is synchronous (MEMORY-MAP §3): after the step that wrote it, the
+runner borrows RAM plus both GPU regions (`Bus::split_mut`) and calls `process_pending`, which
+drains `TAIL..HEAD` in order — spark work never advances `MTIME`. `--frame-out` reads the
+framebuffer device after the run and encodes a PNG in `src/png.rs`: RGBA8, filter 0, zlib with
+stored deflate blocks — byte-identical for identical pixels, by construction (no compressor
+version or hash seed is involved).
 
 ## Loader rules (ABI §1)
 

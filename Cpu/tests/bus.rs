@@ -252,3 +252,32 @@ fn device_default_halfword_and_word_reads_compose_from_bytes() {
     Device::write8(&mut dev, DEV + 1, 0xFF);
     assert_eq!(dev.read8(DEV + 1), 0xFF);
 }
+
+#[test]
+fn split_mut_hands_out_ram_and_two_devices_in_requested_order() {
+    // S5's GPU runs with RAM (sprite source), the framebuffer device (draw target) and its own
+    // register device borrowed at once. The order is the caller's, not the address order.
+    let mut bus = Bus::new();
+    let fb = DEFAULT_RAM_SIZE;
+    let gpu = 0x0060_0000;
+    bus.map(fb, 0x1000, TestDevice::new(fb, 0x1000)).unwrap();
+    bus.map(gpu, 0x5000, TestDevice::new(gpu, 0x5000)).unwrap();
+
+    let (ram, first, second) = bus.split_mut(fb, gpu).expect("both regions are mapped");
+    ram.write32(0, 0x1234_5678);
+    assert_eq!(ram.read32(0), Some(0x1234_5678));
+    first.write8(fb, 0xAA);
+    second.write8(gpu, 0xBB);
+    assert_eq!(first.read8(fb), 0xAA);
+    assert_eq!(second.read8(gpu), 0xBB);
+    assert_eq!(first.read8(gpu), 0, "the two borrows are distinct devices");
+    assert_eq!(second.read8(fb), 0, "the two borrows are distinct devices");
+
+    // Requested order is preserved when the second base is the lower address.
+    let (_, first, second) = bus.split_mut(gpu, fb).expect("both regions are mapped");
+    assert_eq!(first.read8(gpu), 0xBB, "the first borrow is the first requested");
+    assert_eq!(second.read8(fb), 0xAA, "the second borrow is the second requested");
+
+    assert!(bus.split_mut(fb, fb).is_none(), "one region is not two");
+    assert!(bus.split_mut(fb, 0x7000_0000).is_none(), "unmapped base");
+}

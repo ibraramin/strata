@@ -2,8 +2,8 @@
   "project": "vl-stack",
   "goal": "Self-built computing stack — custom 32-bit RISC CPU, custom GPU with shader VM, own systems language, OS + drivers + apps in that language — packaged as a browser-viewable showcase proving low-level depth.",
   "north_star_ref": "docs/NORTH-STAR.md",
-  "current_phase": "S4b complete (gate 9/9; 4-lane panel R1/R2/Q1 APPROVED, Q2 fixed and re-reviewed + fresh confirmation APPROVED) — V-lang aggregates, pointers, runtime mem.s and the 22-program exec suite; next: S5 GPU/spark.",
-  "active_session": "S4b closed; start S5 in a fresh session",
+  "current_phase": "S5 complete (gate 6/6 on the final tree; frame PNG + @vision PASS; 5-lane panel R1/R2/R3/Q1 APPROVED, Q2 CHANGES_REQUESTED→re-review, fresh confirmation lane) — vGPU (framebuffer device, MMIO control block, command ring, FILL/LINE/TRI/SPRITE/SHADE/PRESENT), the spark VM with an embedded fixed LUT, the vlang spark target, and vrun --frame-out; next: S6a kernel core.",
+  "active_session": "S5 closed; start S6a in a fresh session",
   "decisions": [
     "S0: host toolchain Rust stable 1.92 / edition 2024, cargo workspace",
     "S0: fully custom 32-bit fixed-width RISC ISA, machine-mode only, no FPU/paging/U-mode",
@@ -81,7 +81,20 @@
     "S4b: constant aggregates (const P: Point = Point { … } used at runtime) remain a clean backend diagnostic rather than materialised storage; aggregate returns/casts stay errors",
     "S4b brief erratum: the exec fixtures live at repo-root tests/exec/ so the brief's gate command (lang build tests/exec/base_slot.vl) runs verbatim; the harness itself is the crate test Language/vlang/tests/exec.rs required by cargo test -p vlang --test exec",
     "S4b: `=` assignment evaluates the right-hand side before the target address; compound assignments resolve the target once (read, compute, write), so a side-effecting deref/index base is not evaluated twice (pinned by compound_assignment_evaluates_the_target_once); the contract does not specify target-vs-value order, so this is documented in the README",
-    "S4b: the exec suite also pins the runtime ABI directly — runtime_mem.vl calls __memset/__memcpy via extern fn (low-byte fill, len 0, a0=dst), strings.vl covers __streq prefix/empty cases, and large_copy.vl covers array-typed struct fields (index/copy/&field decay/sizeof) — and a hard-coded FNV-1a of struct_copy.vl asm pins aggregate codegen across processes"
+    "S4b: the exec suite also pins the runtime ABI directly — runtime_mem.vl calls __memset/__memcpy via extern fn (low-byte fill, len 0, a0=dst), strings.vl covers __streq prefix/empty cases, and large_copy.vl covers array-typed struct fields (index/copy/&field decay/sizeof) — and a hard-coded FNV-1a of struct_copy.vl asm pins aggregate codegen across processes",
+    "S5: vgpu ships as two devices — `Vram` (the framebuffer window at 0x0040_0000, 1,228,800 B) and `Gpu` (control + spark window, one 0x5000 region at 0x0060_0000) — because the frozen map leaves a hole (0x0052_C000–0x005F_FFFF) that must still fault: a single FB+hole+regs region would silently accept writes into it",
+    "S5: vcpu gained one additive accessor, `Bus::split_mut(base_a, base_b) -> (&mut Ram, &mut dyn Device, &mut dyn Device)`, so the runner can hand the GPU RAM plus the framebuffer for one drain (anticipated by the S1 `Memory` doc); no bus behaviour changed, +1 bus test (Cpu/tests/bus.rs)",
+    "S5: SUBMIT is completed in the runner immediately after the CPU step that wrote it (MEMORY-MAP §3 synchronous model) through a RAM+VRAM `Memory` view; spark work never advances MTIME and no CPU instruction is charged for it",
+    "S5: ring drain clamps pending to RING_SIZE (executes the last published entries), stops on an unreadable record leaving TAIL on it (no fault) and consumes the pending flag; unaligned RING_BASE writes and RING_SIZE values that are 0/>256/not a power of two are ignored — all documented in Gpu/README.md",
+    "S5: a 16/32-bit store whose first byte is the spark DATA register stores 2/4 consecutive bytes at ADDR (device rule; the contract's canonical form stays the byte write, ADDR never auto-increments) — this is how the demo loads 39 words in 78 stores",
+    "S5: TRI normalises winding (negative signed area swaps two vertices) then applies the frozen top-left rule; SPRITE validates and copies the whole source range via read_bytes before drawing (out-of-range = whole-op no-op, destination untouched); SHADE with LEN==0 or slot>3 is a no-op; reserved ring ops 7..=255 complete and are ignored; reserved spark ops 18..=63 halt",
+    "S5: the sin table is a 1024-entry i32 const in Gpu/src/lut.rs generated once as round(sin(i·2π/1024)·65536); index = round(x·1024/411775) in i64 wrapped &1023, cos = sin(idx+256) — no f64 in shipped paths, so the VM is host-independent",
+    "S5: vlang gained a parse-only public loader `vlang::load` (`analyze` = load + sema + sort; behaviour unchanged) and a self-contained spark checker/lowering in `vlang::spark` (`compile(&unit) -> Program`), so sema and the CPU entry rules never see shader sources",
+    "S5: spark source is i32/u32 only; literals are 16.16 whole numbers (`n` = n.0) and must fit MOVI (−16..=15 in 1/64 steps) — the grammar has no float literals, so fractions are written as divisions (`x / 8 / 4`); `pack(...)` is legal only as the returned expression (args → r28–r30, PACK r31, HALT); each local keeps one register from r8–r27 and exhaustion is a diagnostic",
+    "S5: spark v1 rejects every assignment statement (including `var` reassignment) because LANGUAGE §9.1's allowed list omits assignment; `var` is a declaration only. Revisit only with an ADR if S7b's plasma needs mutation",
+    "S5: `--frame-out` writes a PNG at run end (HALT, budget or error) through a dependency-free encoder in vrun (RGBA8, filter 0, stored-deflate zlib, CRC-32 + Adler-32): the bytes depend only on pixels, and vrun prints the framebuffer's 64-bit FNV-1a for golden tests; PNG encoding lives in vrun with no new crate (task 6's intent, chosen for byte stability)",
+    "S5: examples/gpu_shader.vl is the shader source of truth and examples/gpu_demo.vl embeds its 39 compiled words (the GPU can only receive programs through the MMIO window); Tools/vrun/tests/frames.rs fails if they drift and pins the demo frame FNV 0x1f90_675b_7866_005b",
+    "S5: --window stays a rejected frozen flag (exit 2; S8 owns it); no GPU IRQ/async/vsync/blending/textures/3D was added"
   ],
   "open_risks": [
     "S4b (aggregates) and S6b/S7a (syscalls/FS/driver) remain the critical path; cuts ordered in ROADMAP.md",
@@ -130,13 +143,21 @@
     "S4b: the exec suite pins one non-zero base (0x0015_0000); other slot bases rely on the loader/vasm tests",
     "S4b: reviewer lanes have no shell, so their verdicts are static/log-based; the orchestrator's gate log is the execution evidence",
     "S4b: the runtime symbols __memcpy/__memset/__strlen/__streq are not in the sema reserved list; a V-lang *definition* with one of those names reaches the assembler as a duplicate symbol instead of a sema error (extern declarations must stay legal) — follow-up outside S4b's frozen frontend",
-    "S4b: aggregate assignment to an existing value materialises a temporary before __memcpy (declaration paths fill in place); deliberate, no optimizer in S4b"
+    "S4b: aggregate assignment to an existing value materialises a temporary before __memcpy (declaration paths fill in place); deliberate, no optimizer in S4b",
+    "S5: spark `var` reassignment is rejected in v1 (LANGUAGE §9.1 omits assignment); S7b shaders must use fresh `let`s unless an ADR extends the dialect",
+    "S5: SHADE rasterises through `Memory` byte/word writes (a full-frame shade is ~1.2 M device calls); correct and deterministic but slow — a VRAM-slice fast path is an S9 candidate",
+    "S5: `vrun run` maps the GPU in every boot now; a stray MMIO write to 0x0060_0000 in an old program would succeed instead of faulting (no existing program touches it)",
+    "S5: the spark checker lowers u32 with the same signed instructions, so DIV/MIN/MAX differ above 2^31; documented, not distinguished at run time",
+    "S5: the demo's spark words are compiler output pasted into a .vl file; frames.rs guards drift, but editing the shader requires regenerating the `>>> spark words` block (documented in the shader header)",
+    "S5: PNG files are ~1.23 MB because the encoder uses stored deflate; determinism over size (an S8 exhibit can add a compressed path behind a hash golden)",
+    "S5: the ring clamps overflow instead of faulting; the S7a GPU driver must keep HEAD−TAIL ≤ RING_SIZE",
+    "S5: reviewer lanes have no shell (unchanged since S1), so their verdicts are static/log-based; the orchestrator's gate log is the execution evidence"
   ],
   "blocked_by": [],
   "next_actions": [
-    "Start a fresh session with the S5 kickoff prompt from docs/sessions/S5-gpu-spark.md; read state/handoff/latest.md first",
-    "S5: vgpu + spark target (LANGUAGE §9) — no S5 work was pulled into S4b",
-    "Follow-ups: reserved-name rule for runtime symbols (sema), constant-aggregate materialisation, word-wise __memcpy fast path, optional CLI success-path tests for --emit/-o",
+    "Start a fresh session with the S6a kickoff prompt from docs/sessions/S6a-kernel-core.md; read state/handoff/latest.md first",
+    "S6a: kernel core + trap stub (--rt0=kernel) — no S6a work was pulled into S5",
+    "Follow-ups parked: definition-only reserved rule for __memcpy/__memset/__strlen/__streq (sema), constant-aggregate materialisation, word-wise __memcpy fast path, CLI success-path tests for --emit/-o, register allocator (S9), a VRAM-slice raster fast path (S9)",
     "Founder action: docs/NORTH-STAR.md 'Current stage' still says S1 (founder-owned; do not edit)"
   ],
   "artifacts": [
@@ -280,8 +301,25 @@
     "tests/exec/base_slot.vl",
     "examples/fib.vl",
     "tests/exec/runtime_mem.vl",
-    "tests/exec/** (.vl + .out + .exit companions)"
+    "tests/exec/** (.vl + .out + .exit companions)",
+    "Gpu/Cargo.toml",
+    "Gpu/README.md",
+    "Gpu/src/lib.rs",
+    "Gpu/src/vm.rs",
+    "Gpu/src/lut.rs",
+    "Language/vlang/src/spark/mod.rs",
+    "Language/vlang/src/spark/op.rs",
+    "Language/vlang/src/spark/check.rs",
+    "Language/vlang/src/spark/emit.rs",
+    "Language/vlang/tests/spark.rs",
+    "tests/spark/** (36 fixtures)",
+    "Tools/vrun/src/png.rs",
+    "Tools/vrun/src/gpu_mem.rs",
+    "Tools/vrun/tests/frames.rs",
+    "examples/gpu_demo.vl",
+    "examples/gpu_shader.vl",
+    "/var/tmp/opencode/shots/s5-gpu-demo.png (sha256 a6a405aca732fa839844d73fc54ca28bd74eaade0c4cd1790c82d3ed58481563)"
   ],
   "last_updated": "2026-12-08",
-  "sessions_since_alignment_audit": 7
+  "sessions_since_alignment_audit": 8
 }

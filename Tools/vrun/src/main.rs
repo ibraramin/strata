@@ -4,9 +4,9 @@
 //! vrun asm <src.s> -o <out.vbin> [--base ADDR]
 //! vrun disasm <in.vbin>
 //! vrun run <in.vbin> [--headless] [--max-instr N] [--tick-instrs N]
-//!                    [--trace FILE] [--transcript FILE]
+//!                    [--trace FILE] [--transcript FILE] [--frame-out FILE.png]
 //! vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
-//!                 [--emit=asm|ir|ast]
+//!                 [--emit=asm|ir|ast] [--target=cpu|spark]
 //! vrun test
 //! ```
 //!
@@ -17,8 +17,10 @@
 //! echoed to stdout.
 
 mod corpus;
+mod gpu_mem;
 mod lang;
 mod loader;
+mod png;
 mod resolver;
 mod runner;
 
@@ -28,6 +30,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use vasm::{Image, assemble_named, disassemble_image, format_disassembly};
+use vgpu::{FB_HEIGHT, FB_WIDTH, Vram};
 
 use crate::resolver::FsResolver;
 
@@ -36,9 +39,9 @@ usage:
   vrun asm <src.s> -o <out.vbin> [--base ADDR]
   vrun disasm <in.vbin>
   vrun run <in.vbin> [--headless] [--max-instr N] [--tick-instrs N]
-                     [--trace FILE] [--transcript FILE]
+                     [--trace FILE] [--transcript FILE] [--frame-out FILE.png]
   vrun lang build <main.vl> -o <out.vbin> [--base ADDR] [--rt0=halt|kernel]
-                  [--emit=asm|ir|ast]
+                  [--emit=asm|ir|ast] [--target=cpu|spark]
   vrun test";
 
 struct CliError {
@@ -233,6 +236,7 @@ fn command_run(arguments: &[String]) -> Result<(), CliError> {
     let mut tick_instrs = vdev::TICK_INSTRS_DEFAULT;
     let mut trace: Option<PathBuf> = None;
     let mut transcript: Option<PathBuf> = None;
+    let mut frame_out: Option<PathBuf> = None;
     let mut index = 0;
     while index < arguments.len() {
         let argument = arguments[index].clone();
@@ -274,9 +278,12 @@ fn command_run(arguments: &[String]) -> Result<(), CliError> {
             continue;
         }
         if argument == "--frame-out" || argument.starts_with("--frame-out=") {
-            return Err(CliError::usage(
-                "`--frame-out` is not implemented yet (VRAM lands in S5)",
-            ));
+            frame_out = Some(PathBuf::from(take_value(
+                arguments,
+                &mut index,
+                "--frame-out",
+            )?));
+            continue;
         }
         if argument == "--keys" || argument.starts_with("--keys=") {
             return Err(CliError::usage(
@@ -308,6 +315,10 @@ fn command_run(arguments: &[String]) -> Result<(), CliError> {
         trace,
     };
     let outcome = runner::run(&mut machine, &config).map_err(CliError::runtime)?;
+    // ABI §5: `--frame-out` writes the final VRAM at run end (HALT, budget, or error).
+    if let Some(frame_path) = frame_out {
+        write_frame(&machine, &frame_path)?;
+    }
     if let Some(transcript_path) = transcript {
         fs::write(&transcript_path, &outcome.transcript).map_err(|error| {
             CliError::runtime(format!(
@@ -335,6 +346,40 @@ fn command_run(arguments: &[String]) -> Result<(), CliError> {
         ));
     }
     Ok(())
+}
+
+/// Writes the final framebuffer as a deterministic PNG (S5, ABI §5).
+///
+/// The file bytes depend only on the pixels (see [`crate::png`]), and the VRAM FNV-1a is printed
+/// to stderr so a run's frame can be pinned by a golden test without decoding the PNG.
+fn write_frame(machine: &vcpu::Machine, path: &std::path::Path) -> Result<(), CliError> {
+    let vram = machine
+        .bus()
+        .device_as::<Vram>(vgpu::FB_BASE)
+        .ok_or_else(|| CliError::runtime("the machine has no framebuffer device mapped"))?;
+    let pixels = vram.pixels();
+    let png_bytes = png::encode(FB_WIDTH, FB_HEIGHT, pixels)
+        .map_err(|error| CliError::runtime(format!("cannot encode the frame: {error}")))?;
+    fs::write(path, &png_bytes).map_err(|error| {
+        CliError::runtime(format!("cannot write `{}`: {error}", path.display()))
+    })?;
+    eprintln!(
+        "vrun: wrote {} ({FB_WIDTH}x{FB_HEIGHT} RGBA, {} bytes, fnv={:#018x})",
+        path.display(),
+        png_bytes.len(),
+        fnv1a(pixels)
+    );
+    Ok(())
+}
+
+/// FNV-1a (64-bit) over the framebuffer bytes — the frame-hash evidence of ABI §6.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
 }
 
 fn command_test(arguments: &[String]) -> Result<(), CliError> {

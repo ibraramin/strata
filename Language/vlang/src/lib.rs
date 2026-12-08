@@ -37,6 +37,7 @@ pub mod lexer;
 pub mod parser;
 pub mod sema;
 pub mod source;
+pub mod spark;
 pub mod token;
 
 pub use diag::{Diagnostic, FileId, Note, Severity, Span};
@@ -83,16 +84,22 @@ pub struct FrontendOutput {
     pub checked: sema::Checked,
 }
 
-/// Loads the import graph, parses every file, then runs semantic analysis.
+/// Result of loading and parsing the import graph (no semantic analysis).
+pub struct LoadedUnit {
+    /// Loaded sources (needed to render diagnostics).
+    pub sources: Sources,
+    /// Parsed translation unit in depth-first load order.
+    pub unit: ast::TranslationUnit,
+    /// Lexer and parser diagnostics, unsorted.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// Loads the import graph and parses every file without running semantic analysis.
 ///
-/// Imports are resolved depth-first in source order, deduplicated by canonical key, with cycle and
-/// depth checks. Parsing never aborts the run: every file contributes diagnostics and any items it
-/// could recover.
-pub fn analyze(
-    roots: Vec<SourceText>,
-    provider: &mut dyn SourceProvider,
-    options: &sema::Options,
-) -> FrontendOutput {
+/// This is the parse-only entry point used by the `spark` target
+/// (`vlang.lang::spark`, LANGUAGE.md §9) and by tooling that must see the tree before checking.
+/// Prefer [`analyze`] for CPU programs.
+pub fn load(roots: Vec<SourceText>, provider: &mut dyn SourceProvider) -> LoadedUnit {
     let mut loader = Loader {
         provider,
         sources: Sources::new(),
@@ -103,7 +110,21 @@ pub fn analyze(
     for root in roots {
         loader.load_root(root);
     }
-    let Loader { sources, mut diagnostics, unit, .. } = loader;
+    let Loader { sources, diagnostics, unit, .. } = loader;
+    LoadedUnit { sources, unit, diagnostics }
+}
+
+/// Loads the import graph, parses every file, then runs semantic analysis.
+///
+/// Imports are resolved depth-first in source order, deduplicated by canonical key, with cycle and
+/// depth checks. Parsing never aborts the run: every file contributes diagnostics and any items it
+/// could recover.
+pub fn analyze(
+    roots: Vec<SourceText>,
+    provider: &mut dyn SourceProvider,
+    options: &sema::Options,
+) -> FrontendOutput {
+    let LoadedUnit { sources, unit, mut diagnostics } = load(roots, provider);
     let (sema_diagnostics, checked) = sema::check(&unit, options);
     diagnostics.extend(sema_diagnostics);
     sort_diagnostics(&mut diagnostics);

@@ -1,0 +1,6 @@
+fn shade(x: i32, y: i32, u0: i32, u1: i32, u2: i32, u3: i32) -> u32 {
+    return 0;
+}
+
+fn helper() {
+}

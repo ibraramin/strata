@@ -1,0 +1,22 @@
+// The spark fragment shader behind `examples/gpu_demo.vl` (LANGUAGE.md §9).
+//
+// Everything is 16.16 fixed point: `x`/`y` arrive as `x << 16`, and an integer literal `n` means
+// `n.0`. There are no float literals in the grammar, so fractions are written as divisions:
+// `x / 8 / 4` is `x · (1/32)` in fixed point and doubles as the radian scale for sin/cos.
+// (The MOVI immediate tops out at 16.0, so a larger divisor is composed from divisions.)
+// sin/cos take radians; the ring's uniforms u0/u1 shift the pattern, so the frame is a smooth
+// plasma field whose phase comes from the command record, not from the clock.
+//
+// The compiled instruction words are embedded in `examples/gpu_demo.vl` (the GPU loads programs
+// through the MMIO spark window — MEMORY-MAP §4 — so a V-lang program cannot read a `.spark` file
+// at run time). `Tools/vrun/tests/frames.rs` pins those words to this source.
+
+#[shader]
+fn shade(x: i32, y: i32, u0: i32, u1: i32, u2: i32, u3: i32) -> u32 {
+    let a: i32 = sin(x / 8 / 4 + u0);
+    let b: i32 = cos(y / 8 / 3 + u1);
+    let r: i32 = clamp01(a / 2 + 1 / 2);
+    let g: i32 = clamp01(b / 2 + 1 / 2);
+    let c: i32 = clamp01(a * b / 2 + 1 / 2);
+    return pack(r, g, c);
+}

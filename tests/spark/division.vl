@@ -1,0 +1,6 @@
+fn shade(x: i32, y: i32, u0: i32, u1: i32, u2: i32, u3: i32) -> u32 {
+    let a: i32 = 8;
+    let b: i32 = 2;
+    let q: i32 = a / b;
+    return pack(q, q, q);
+}

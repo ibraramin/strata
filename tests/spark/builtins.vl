@@ -1,0 +1,4 @@
+fn shade(x: i32, y: i32, u0: i32, u1: i32, u2: i32, u3: i32) -> u32 {
+    let a: i32 = sin(x) + cos(y) + sqrt(u0) + min(u1, u2) + max(u2, u3) + abs(x) + floor(y) + frac(u0) + clamp01(u1);
+    return pack(a, a, a);
+}

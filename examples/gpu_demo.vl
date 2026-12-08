@@ -1,0 +1,161 @@
+// examples/gpu_demo.vl — one deterministic frame on the emulated GPU (S5).
+//
+// The program is ordinary V-lang running on vCPU: it loads a spark program into the GPU's slot 0
+// through the MMIO window, builds a four-record command ring in RAM, publishes it with a SUBMIT,
+// and checks that the GPU counted the frame. `vrun run ... --frame-out FILE.png` then captures the
+// framebuffer. Nothing is host-assisted: every pixel is produced by the spark VM on vGPU.
+//
+// Ring records are 32-byte (8 × u32) commands (MEMORY-MAP §3.1): FILL the backdrop, SHADE it with
+// the plasma shader, draw one LINE across the frame, PRESENT.
+
+const GPU_HEAD: u32 = 0x00600008;
+const GPU_RING_BASE: u32 = 0x00600010;
+const GPU_RING_SIZE: u32 = 0x00600014;
+const GPU_FRAME_COUNT: u32 = 0x00600020;
+const GPU_SUBMIT: u32 = 0x00600024;
+
+const SPARK_SEL: u32 = 0x00601000;
+const SPARK_ADDR: u32 = 0x00601004;
+const SPARK_DATA: u32 = 0x00601008;
+const SPARK_LEN: u32 = 0x0060100C;
+
+// Ring in reserved RAM (MEMORY-MAP §1: 0x00180000–0x003FFFFF is zeroed, unused in v1).
+const RING: u32 = 0x00200000;
+
+const CMD_FILL: u32 = 1;
+const CMD_LINE: u32 = 2;
+const CMD_SHADE: u32 = 5;
+const CMD_PRESENT: u32 = 6;
+
+const WIDTH: u32 = 640;
+const HEIGHT: u32 = 480;
+
+#[entry]
+fn main() -> i32 {
+    // --- 1. Load the spark program into slot 0 (little-endian words, MEMORY-MAP §4) -----------
+    // The words are the compiled output of examples/gpu_shader.vl; a 32-bit store to DATA writes
+    // four consecutive program bytes at ADDR, which is why one pair of stores loads one word.
+    mmio_write32(SPARK_SEL, 0);
+    // >>> spark words (generated from examples/gpu_shader.vl)
+    mmio_write32(SPARK_ADDR, 0);
+    mmio_write32(SPARK_DATA, 0x05200200);
+    mmio_write32(SPARK_ADDR, 4);
+    mmio_write32(SPARK_DATA, 0x19204800);
+    mmio_write32(SPARK_ADDR, 8);
+    mmio_write32(SPARK_DATA, 0x05400100);
+    mmio_write32(SPARK_ADDR, 12);
+    mmio_write32(SPARK_DATA, 0x19295000);
+    mmio_write32(SPARK_ADDR, 16);
+    mmio_write32(SPARK_DATA, 0x0D292000);
+    mmio_write32(SPARK_ADDR, 20);
+    mmio_write32(SPARK_DATA, 0x31090000);
+    mmio_write32(SPARK_ADDR, 24);
+    mmio_write32(SPARK_DATA, 0x05400200);
+    mmio_write32(SPARK_ADDR, 28);
+    mmio_write32(SPARK_DATA, 0x19415000);
+    mmio_write32(SPARK_ADDR, 32);
+    mmio_write32(SPARK_DATA, 0x056000C0);
+    mmio_write32(SPARK_ADDR, 36);
+    mmio_write32(SPARK_DATA, 0x194A5800);
+    mmio_write32(SPARK_ADDR, 40);
+    mmio_write32(SPARK_DATA, 0x0D4A2800);
+    mmio_write32(SPARK_ADDR, 44);
+    mmio_write32(SPARK_DATA, 0x352A0000);
+    mmio_write32(SPARK_ADDR, 48);
+    mmio_write32(SPARK_DATA, 0x05600080);
+    mmio_write32(SPARK_ADDR, 52);
+    mmio_write32(SPARK_DATA, 0x19685800);
+    mmio_write32(SPARK_ADDR, 56);
+    mmio_write32(SPARK_DATA, 0x05800040);
+    mmio_write32(SPARK_ADDR, 60);
+    mmio_write32(SPARK_DATA, 0x05A00080);
+    mmio_write32(SPARK_ADDR, 64);
+    mmio_write32(SPARK_DATA, 0x198C6800);
+    mmio_write32(SPARK_ADDR, 68);
+    mmio_write32(SPARK_DATA, 0x0D6B6000);
+    mmio_write32(SPARK_ADDR, 72);
+    mmio_write32(SPARK_DATA, 0x3D4B0000);
+    mmio_write32(SPARK_ADDR, 76);
+    mmio_write32(SPARK_DATA, 0x05800080);
+    mmio_write32(SPARK_ADDR, 80);
+    mmio_write32(SPARK_DATA, 0x19896000);
+    mmio_write32(SPARK_ADDR, 84);
+    mmio_write32(SPARK_DATA, 0x05A00040);
+    mmio_write32(SPARK_ADDR, 88);
+    mmio_write32(SPARK_DATA, 0x05C00080);
+    mmio_write32(SPARK_ADDR, 92);
+    mmio_write32(SPARK_DATA, 0x19AD7000);
+    mmio_write32(SPARK_ADDR, 96);
+    mmio_write32(SPARK_DATA, 0x0D8C6800);
+    mmio_write32(SPARK_ADDR, 100);
+    mmio_write32(SPARK_DATA, 0x3D6C0000);
+    mmio_write32(SPARK_ADDR, 104);
+    mmio_write32(SPARK_DATA, 0x15A84800);
+    mmio_write32(SPARK_ADDR, 108);
+    mmio_write32(SPARK_DATA, 0x05C00080);
+    mmio_write32(SPARK_ADDR, 112);
+    mmio_write32(SPARK_DATA, 0x19AD7000);
+    mmio_write32(SPARK_ADDR, 116);
+    mmio_write32(SPARK_DATA, 0x05C00040);
+    mmio_write32(SPARK_ADDR, 120);
+    mmio_write32(SPARK_DATA, 0x05E00080);
+    mmio_write32(SPARK_ADDR, 124);
+    mmio_write32(SPARK_DATA, 0x19CE7800);
+    mmio_write32(SPARK_ADDR, 128);
+    mmio_write32(SPARK_DATA, 0x0DAD7000);
+    mmio_write32(SPARK_ADDR, 132);
+    mmio_write32(SPARK_DATA, 0x3D8D0000);
+    mmio_write32(SPARK_ADDR, 136);
+    mmio_write32(SPARK_DATA, 0x0B8A0000);
+    mmio_write32(SPARK_ADDR, 140);
+    mmio_write32(SPARK_DATA, 0x0BAB0000);
+    mmio_write32(SPARK_ADDR, 144);
+    mmio_write32(SPARK_DATA, 0x0BCC0000);
+    mmio_write32(SPARK_ADDR, 148);
+    mmio_write32(SPARK_DATA, 0x43E00000);
+    mmio_write32(SPARK_ADDR, 152);
+    mmio_write32(SPARK_DATA, 0x00000000);
+    // <<< spark words
+    mmio_write32(SPARK_LEN, 156);
+
+    // --- 2. Build the ring in RAM -------------------------------------------------------------
+    // FILL: whole frame, near-black violet backdrop.
+    mmio_write32(RING + 0, CMD_FILL);
+    mmio_write32(RING + 4, 0);
+    mmio_write32(RING + 8, WIDTH | (HEIGHT << 16));
+    mmio_write32(RING + 12, 0xFF181018);
+
+    // SHADE: whole frame through program 0; u0/u1 shift the plasma phase, u2/u3 are unused.
+    mmio_write32(RING + 32, CMD_SHADE);
+    mmio_write32(RING + 36, 0);
+    mmio_write32(RING + 40, 0);
+    mmio_write32(RING + 44, WIDTH | (HEIGHT << 16));
+    mmio_write32(RING + 48, 0x00004000);
+    mmio_write32(RING + 52, 0x00008000);
+    mmio_write32(RING + 56, 0);
+    mmio_write32(RING + 60, 0);
+
+    // LINE: a bright diagonal across the plasma (inclusive endpoints, Bresenham).
+    mmio_write32(RING + 64, CMD_LINE);
+    mmio_write32(RING + 68, 0);
+    mmio_write32(RING + 72, (WIDTH - 1) | ((HEIGHT - 1) << 16));
+    mmio_write32(RING + 76, 0xFF00FFFF);
+
+    // PRESENT: count the frame; headless capture takes the VRAM after HALT.
+    mmio_write32(RING + 96, CMD_PRESENT);
+    mmio_write32(RING + 100, 0);
+    mmio_write32(RING + 104, 0);
+    mmio_write32(RING + 108, 0);
+
+    // --- 3. Publish and submit ----------------------------------------------------------------
+    mmio_write32(GPU_RING_BASE, RING);
+    mmio_write32(GPU_RING_SIZE, 4);
+    mmio_write32(GPU_HEAD, 4);
+    mmio_write32(GPU_SUBMIT, 1);
+
+    // The runner drains the ring right after the SUBMIT store; FRAME_COUNT must be 1 by now.
+    if mmio_read32(GPU_FRAME_COUNT) != 1 {
+        return 1;
+    }
+    return 0;
+}

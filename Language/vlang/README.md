@@ -99,6 +99,37 @@ not guessed.
 omitted when the low 12 bits are zero — ADR-0002, ISA §9). The brief's "li via ADDI" line is stale,
 as recorded in the S3 handoff.
 
+## spark target
+
+`vrun lang build shader.vl --target=spark -o prog.spark` compiles one function
+`fn shade(x: i32, y: i32, u0: i32, u1: i32, u2: i32, u3: i32) -> u32` to the spark fragment VM
+(`LANGUAGE.md` §9). The library entry point is `vlang::spark::compile(&unit)` (parse with
+`vlang::load`); `Program::words()` is the instruction list and `Program::to_bytes()` emits it as
+**little-endian** 32-bit words (`4 * len` bytes). `vlang::spark::disassemble` renders a stable
+one-line-per-word listing.
+
+- **Restrictions:** exactly one source file and one `shade` function — no imports, `const`,
+  `static`, `struct` or other functions. The body allows `let`/`var` declarations, `return expr;`
+  and spark-builtin expression statements; expressions are integer literals, names, unary `-`,
+  `+ - * /`, identity casts between `i32`/`u32`, and `sin cos sqrt min max abs floor frac clamp01`.
+  Comparisons, `&& || !`, bitwise ops, shifts, pointers, indexing, fields, struct literals,
+  `sizeof`/`alignof`, `syscall`, MMIO and **all assignment statements** are rejected with a span.
+  `pack(r,g,b)` is only legal as the returned expression: its arguments land in `r28,r29,r30`, then
+  `PACK r31` and `HALT` close the program.
+- **Fixed point / literals:** every value is 16.16; a source literal `n` means `n * 65536`.
+  `MOVI` encodes `sext11(imm) << 10`, i.e. multiples of 1/64, so a literal must satisfy
+  `n * 64 ∈ [-1024, 1023]` (integers `-16..=15`). Larger values must be passed through a uniform.
+- **Registers:** `x→r0`, `y→r1`, `u0–u3→r4–r7` (`r2/r3` are the GPU's `w`/`h`, written by the
+  GPU), the general pool `r8–r27`, `pack` inputs `r28/r29/r30`, pixel output `r31`. Each local keeps
+  one register for the whole function and temporaries use the same pool; exceeding it is a compile
+  error (`out of spark registers`), never a panic.
+- **Limitations:** `u32` uses the same signed spark instructions as `i32`, so `u32` division is
+  bit-identical to `i32` division except for values `>= 2^31`; v1 does not distinguish the two at
+  runtime. Program budget: 1024 instructions (4 KiB).
+- **`--emit=ast`** dumps the parsed tree of any file and exits 0 without running the spark checker
+  (the dump is frontend-only, exactly like the CPU path); `--emit=asm|ir` lower and therefore
+  enforce §9.1.
+
 ## Interpretations (spec silent or ambiguous — recorded per the brief)
 
 These are the v1 readings this implementation enforces. Every behavioural rule is pinned by a
