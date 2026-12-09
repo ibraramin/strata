@@ -26,9 +26,12 @@ python3 -m http.server -d Showcase/dist 8000
 ```
 
 `Showcase/build.sh` runs `OS/build.sh` itself when `build/kernel.vbin` or `build/disk.img` is
-missing, but it does **not** rebuild a stale OS: after changing an app or the kernel, run
-`bash OS/build.sh` first (the wasm crate embeds those two files with `include_bytes!`, so they are a
-compile-time dependency — `cargo` recompiles when they change).
+missing **or stale**: if any non-`.md` input under `OS/`, `Language/runtime/`, `Cpu/`, `Drivers/`,
+`Gpu/`, `Language/vasm/`, `Language/vlang/` or `Tools/vrun/`, or the root `Cargo.toml`/`Cargo.lock`,
+is strictly newer than either artifact, the script rebuilds the OS first (docs-only `.md` edits do
+not trigger a rebuild). Fresh artifacts skip the OS rebuild entirely (the wasm crate embeds those
+two files with `include_bytes!`, so they are a compile-time dependency — `cargo` recompiles when
+they change).
 
 Requirements: Rust 1.92 with the wasm32 target, Node ≥ 20 for the smoke gate, Python 3 +
 `playwright` (with Chromium installed) only for the screenshot step. The page itself needs nothing

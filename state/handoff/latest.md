@@ -1,120 +1,118 @@
-# Handoff — Post-tag — portfolio/demo verification of v0.1.0
+# Handoff — Post-v0.1.0 — stale-OS check in Showcase/build.sh
 
-> Regenerated at the END of the post-tag verification session from
-> `state/handoff/TEMPLATE.md`. It supersedes the S9 handoff as the current entry
-> point; the S9 record itself is preserved in `state/session-state.json`
-> decisions and in git history at `a648f81`. The `v0.1.0` tag is unchanged and
-> still points at `a648f81`; this session's commit is a docs-only correction on
-> top of it.
+> Regenerated at the END of the stale-OS session from `state/handoff/TEMPLATE.md`. It
+> supersedes the post-tag handoff as the current entry point; earlier records are preserved
+> in `state/session-state.json` decisions and git history (`a648f81` = `v0.1.0`, `b633c00`
+> = post-tag docs commit). The `v0.1.0` tag is unchanged.
 
 ## Objective (what this session was asked to deliver)
 
-Founder pick for this session: **"Portfolio/demo only — no code."** Re-prove the
-frozen `v0.1.0` demo end-to-end (S9 DoD gate + screenshot inspection) without
-pulling forward any deferred-hardening or parked-S8 item, contracts frozen,
-`docs/NORTH-STAR.md` untouched. Approved close: verify-only, with a docs-only
-commit only if a docs defect was found — one was (below).
+Founder pick-one for this session (via the kickoff options, **not** pulled forward):
+**"Stale-OS check (Recommended) — smallest build-script guard; prevents stale-OS demo; no
+contract/hash churn."** Approved plan: `Showcase/build.sh` auto-rebuilds the OS when
+artifacts are missing **or stale**; only `Showcase/build.sh` + `Showcase/README.md` change
+in code; contracts frozen; `docs/NORTH-STAR.md` untouched; tag unmoved; close with DoD
+gate → 4-lane panel → handoff/state/CHANGELOG → commit → fresh session.
 
 ## Phase / status
 
-- Phase: Post-tag verification — **GREEN on the tagged tree**. S9 DoD gate
-  re-ran 7/7 on `a648f81` (`/var/tmp/opencode/posttag-gate.log`; final-tree
-  re-run `/var/tmp/opencode/posttag-gate-final.log`), workspace 531 passed /
-  0 failed / 1 ignored, all hashes identical to S9, screenshot gate
-  satisfied by re-inspecting the two S9 PNGs (@vision PASS/PASS).
-- Commit: docs-only post-tag commit (hash assigned at commit; subject
-  `Post-tag: correct stale v0.1.0 tag record after verification`).
-- Contracts touched: **none** — diff is `docs/activeContext.md`,
-  `docs/ROADMAP.md`, `CHANGELOG.md`, `state/session-state.json`,
-  `state/handoff/latest.md` only.
-  `git diff -- docs/specs docs/NORTH-STAR.md` empty; no code, no dependencies.
+- Phase: Post-v0.1.0 stale-OS check — **GREEN**. S9 DoD gate re-ran 7/7 on the changed
+  tree (`/var/tmp/opencode/stale-gate.log`), workspace 531 passed / 0 failed / 1 ignored,
+  all baseline hashes identical, fresh screenshots @vision PASS/PASS.
+- Commit: hash assigned at commit; subject `Stale-OS: auto-rebuild stale OS in Showcase/build.sh`.
+- Contracts touched: **none** — code diff is `Showcase/build.sh` + `Showcase/README.md`
+  only, plus this EOL set (`state/session-state.json`, `state/handoff/latest.md`,
+  `docs/activeContext.md`, `CHANGELOG.md`). `git diff -- docs/specs docs/NORTH-STAR.md`
+  empty; no Rust, no dependencies, no tag move.
 
 ## Decisions made (append-only; also mirrored into state/session-state.json)
 
-- **Portfolio/demo only — no code.** Deferred hardening (console scroll cost,
-  register allocator, word-wise `__memcpy`, `wait` pid generation, FS
-  hardening, non-blocking key poll) and parked S8 items (parity golden/shared
-  loop, synthetic `vshow` status-path tests, stale-OS check) were not pulled
-  forward; each remains gated on an explicit founder pick-one.
-- **Verify-only close, then one docs defect.** The first gate + vision pass
-  was clean, but the parallel panel found the release record stale: docs/state
-  still said "`v0.1.0` tag pending founder approval" after the founder had
-  applied the tag at `a648f81`. Per the approved plan that triggered the
-  docs-only correction in this commit; the tag itself was not moved.
+- **Founder pick-one = stale-OS check.** No other deferred-hardening item (console scroll,
+  register allocator, word-wise `__memcpy`, `wait` pid generation, FS hardening,
+  non-blocking key poll) or parked-S8 item (parity golden/shared loop, synthetic `vshow`
+  status tests) was pulled forward; each remains gated on an explicit founder pick-one.
+- **Design: auto-rebuild on stale (approved over fail-fast / always-rebuild /
+  content-hash stamp).** `Showcase/build.sh:26-40`: missing-artifact branch unchanged; else
+  branch runs `find OS Language/runtime Cpu Drivers Gpu Language/vasm Language/vlang
+  Tools/vrun Cargo.toml Cargo.lock -type f ! -name '*.md' -newer <artifact>` against both
+  artifacts and runs `bash OS/build.sh` on the first hit, logging `stale OS input <path>`.
+  Fresh artifacts skip the rebuild; `*.md` edits never trigger it. **Weakest assumption
+  (accepted in the approved plan):** timestamps track content — a bare `touch`/checkout
+  costs one harmless rebuild; symlinked inputs are invisible to `find -type f` and a
+  backdated touch can false-negative (content-hash stamp is the recorded alternative).
 - **North-star alignment:** counter 3, last audit 2026-12-09 — no audit due.
   `docs/NORTH-STAR.md` still says "Next phase: S1" (founder-owned; untouched).
 
-## Panel outcome (round 1, then re-review)
+## Panel outcome (round 1, then evidence/EOL fixes + re-review)
 
-- **R1 (correctness/determinism) — APPROVED.** Gate log `GATE PASSED (7
-  command(s))`; smoke hashes/counts identical across two runs; 531/0/1 totals.
-- **R2 (contract/security) — CHANGES_REQUESTED (blocking, fixed).** Stale
-  tag-pending record contradicted `.git/refs/tags/v0.1.0` == `a648f81`;
-  its not-verified git items were closed by the orchestrator re-run
-  (`git status --porcelain` empty, `git diff -- docs/specs
-  docs/NORTH-STAR.md` empty, `git diff --check` exit 0, HEAD == tag).
-- **Q1 (verbatim scope) — round 1 CHANGES_REQUESTED → re-review APPROVED.**
-  Round 1 mistook the historical S9 handoff for this session; on the git
-  evidence (no tracked changes this session before the docs fix, HEAD == tag)
-  the re-review approved.
-- **Q2 (acceptance/evidence) — CHANGES_REQUESTED (blocking).** Cited only the
-  pre-commit S9 logs for the clean-tree claim; closed by the current-tree
-  evidence above plus the post-commit `git status --porcelain` check at close.
-- **Re-review round:** R2 found one more stale spot (`docs/ROADMAP.md` status
-  header) → fixed → **R2 APPROVED**. Q2's only remaining gap is the
-  post-commit clean-tree check (supplied after this commit; see closing
-  report). The fresh confirmation lane found two stale `session-state.json`
-  entries and a 4-vs-5-file inconsistency in this handoff → both fixed →
-  **fresh APPROVED**. Final families: reviewer APPROVED (R1/R2/fresh),
-  requirements APPROVED (Q1; Q2 pending only the post-commit status evidence).
+- **R1 (correctness) — APPROVED.** Branch ordering, `-newer` strictness against both
+  artifacts, `*.md` exclusion, and `set -euo pipefail` safety verified at
+  `Showcase/build.sh:26-40`; notes only (symlinks invisible to `-type f`; logged filename
+  is find's first hit).
+- **R2 (contract/determinism) — APPROVED.** Tag unmoved at `a648f81`, frozen contracts
+  intact, no forbidden strings/deps/network, gate hashes/size match baseline.
+- **Q1 (verbatim scope) — round 1 CHANGES_REQUESTED → fixed.** Gaps were close-out items:
+  EOL docs still described the check as parked (regenerated in this commit) and no commit
+  yet (this commit). Scope itself verified: exactly the picked item, no creep.
+- **Q2 (acceptance/evidence) — round 1 CHANGES_REQUESTED → fixed.** Gaps were durability:
+  fixer scenario runs were prose-only and the gate's `s9-clean-*.png` vs this session's
+  `stale-check-*.png` vision records were unmapped. Closed by orchestrator-logged re-runs
+  (`/var/tmp/opencode/stale-*.log`, verification table below) mapping both screenshot sets.
+- **Re-review round: Q1 APPROVED, Q2 APPROVED, fresh confirmation lane APPROVED** — zero
+  unresolved blocking findings; ≥1 APPROVE per family (reviewer: R1/R2/fresh;
+  requirements: Q1/Q2). The commit follows immediately per the approved close order.
 
-## Open risks / known debt (unchanged; none pulled into this session)
+## Open risks / known debt
 
-- **Deferred hardening (founder pick-one required):** console scroll cost,
-  register allocator, word-wise `__memcpy`, `wait` pid generation, FS
-  hardening, non-blocking key poll (needs ADR).
-- **Parked S8 follow-ups:** native↔wasm parity golden / shared runner loop,
-  synthetic `vshow` status-path tests (2/3/4/5), stale-OS check in
-  `Showcase/build.sh`.
-- **Stale-OS hazard (unchanged):** run `bash OS/build.sh` before
-  `bash Showcase/build.sh` after any app/kernel change; never commit
-  `Showcase/dist/`.
+- **Remaining founder pick-one items (unchanged):** console scroll cost, register
+  allocator, word-wise `__memcpy`, `wait` pid generation, FS hardening, non-blocking key
+  poll (needs ADR); parked S8: native↔wasm parity golden/shared runner loop, synthetic
+  `vshow` status-path tests (2/3/4/5). The stale-OS item is **done** — removed from the
+  parked list in state/activeContext.
+- **Stale-check residual (accepted):** timestamp-based detection — symlinked source files
+  are missed by `find -type f`; a backdated `touch` can false-negative. Running
+  `bash OS/build.sh` first remains valid at any time. Never commit `Showcase/dist/`.
 
 ## Blockers
 
-- None. Founder-owned nit only: `docs/NORTH-STAR.md` "Current stage" still
-  says S1 (agents must not edit it).
+- None. Founder-owned nit only: `docs/NORTH-STAR.md` "Current stage" still says S1
+  (agents must not edit it).
 
 ## Next actions (ordered; first is the next session kickoff)
 
-1. Start a fresh session; if code work is wanted, founder picks ONE item from
-   the deferred/parked lists above (non-blocking key poll needs an ADR first).
-2. Demo use: `docs/DEMO.md` (60-second runbook); build order
-   `bash OS/build.sh && bash Showcase/build.sh`.
+1. Start a fresh session; if code work is wanted, founder picks ONE item from the
+   remaining lists above (non-blocking key poll needs an ADR first).
+2. Demo use: `docs/DEMO.md`; build with `bash OS/build.sh && bash Showcase/build.sh`
+   (the second command now also heals a stale OS by itself).
 
 ## Uncommitted files
 
-None at close — this docs-only commit contains the whole correction; verified
-with `git status --porcelain` after committing.
+None at close — this commit contains the whole change; verified with
+`git status --porcelain` after committing.
 
 ## Verification table (claim → command → observed)
 
 | Claim | Command | Observed |
 |---|---|---|
-| Tagged tree green, identical totals | S9 DoD gate via `scripts/gates/task-gate.sh` (exact 7 commands from `docs/sessions/S9-buffer.md`) | `GATE PASSED (7 command(s))`, exit 0 (`/var/tmp/opencode/posttag-gate.log`; final-tree re-run `posttag-gate-final.log`) |
-| Determinism identical to S9 | `node Showcase/test/smoke.mjs` (gate 4) | PASS — `instructions=220884459 transcript=6217341e7a311a881fdcfac3af52e7d8256025464ede08f6371f6e7f1befdaaf framebuffer=03b7ea3b6ac0d57df2b9883623216f1f7735ad5a364aacff04034976fdd6b96b`, 2/2 byte-identical |
-| Workspace totals | summed `test result:` lines in gate log | 531 passed / 0 failed / 1 ignored (30 lines) |
-| Wasm unchanged | `sha256sum Showcase/dist/vshow.wasm` | 294,080 B, sha256 `d1c1d4312dde869159a9e3aa859be33982a18d6072b570408c7c671b3081cbfb` — identical to S9 |
-| Boot screenshot (visual) | @vision on `/var/tmp/opencode/shots/s9-clean-boot.png` | **PASS** — "Canvas shows booted V-OS text including `spawn: shell pid 1 from /shell`, `v-os> help` … and a trailing `v-os> _` prompt"; layout intact, no overlap/errors; sha256 `34ee6e3acdf2f028ca973aeeb28ad0613826f1fe7b642fe1eaea4b462563e05d` |
-| Plasma screenshot (visual) | @vision on `/var/tmp/opencode/shots/s9-clean-web.png` | **PASS** — "Plasma swirl visibly fills the canvas rectangle edge-to-edge … `plasma: frame 3 shaded`"; no blank/black margin, no errors; sha256 `40f2bdede6b0bf4b9e244ad9c04114ece8306f758a857cbcd6df88fa3028f028` |
-| Tag/state integrity | `git rev-parse HEAD refs/tags/v0.1.0`; `git status --porcelain`; `git diff -- docs/specs docs/NORTH-STAR.md` | HEAD == `v0.1.0` == `a648f817fc5cc4cb460515d424ac27b06c08e1be` before this docs commit; status clean; specs/NORTH-STAR diff empty |
-| Docs-only correction | `git diff --stat` | only `CHANGELOG.md`, `docs/activeContext.md`, `docs/ROADMAP.md`, `state/session-state.json`, `state/handoff/latest.md` |
+| Syntax valid | `bash -n Showcase/build.sh` | exit 0 (`/var/tmp/opencode/stale-bashn.log`) |
+| Stale app input triggers OS rebuild | `touch OS/apps/shell.vl; bash Showcase/build.sh` | `stale OS input OS/apps/shell.vl; running bash OS/build.sh`, smoke PASS (`/var/tmp/opencode/stale-app.log`) |
+| Fresh artifacts skip rebuild | immediate re-run of `bash Showcase/build.sh` | 0 stale lines / 0 missing lines / 0 OS-rebuild sections, smoke PASS (`/var/tmp/opencode/stale-fresh.log`) |
+| Stale runtime input triggers rebuild | `touch Language/runtime/mem.s; bash Showcase/build.sh` | `stale OS input Language/runtime/mem.s; running bash OS/build.sh`, smoke PASS (`/var/tmp/opencode/stale-runtime.log`) |
+| Missing artifact regression | `mv build/disk.img aside; bash Showcase/build.sh` | `build/ artifacts missing; running bash OS/build.sh`, smoke PASS (`/var/tmp/opencode/stale-missing.log`) |
+| Full S9 DoD gate green | `scripts/gates/task-gate.sh` with the exact 7 commands from `docs/sessions/S9-buffer.md` | `GATE PASSED (7 command(s))`, exit 0 (`/var/tmp/opencode/stale-gate.log`) |
+| Workspace totals unchanged | summed `test result:` lines in gate log | 531 passed / 0 failed / 1 ignored (30 lines) |
+| Determinism + wasm unchanged | gate smoke (×2) + `sha256sum Showcase/dist/vshow.wasm` | transcript `6217341e…daaf`, framebuffer `03b7ea3b…76fdd6b96b`, fetched 220,884,459, 2/2 byte-identical; wasm 294,080 B sha256 `d1c1d4312dde869159a9e3aa859be33982a18d6072b570408c7c671b3081cbfb` (`/var/tmp/opencode/stale-hashes.log`) |
+| Gate screenshots exist (s9-clean set) | gate commands 5–6 `test -s /var/tmp/opencode/shots/s9-clean-{boot,web}.png` | PASS in gate log; those exact PNGs were @vision PASS in the post-tag session (shas `34ee6e3a…` / `40f2bdede…`, post-tag handoff) |
+| Boot screenshot (visual, this session) | `python3 Showcase/test/screenshot.py --out /var/tmp/opencode/shots/stale-check-boot.png` + @vision | **PASS** — "Canvas shows V-OS boot text including `spawn: shell pid 1 from /shell` … prompt and help listing … ending at `v-os> _`; no overlap or error text"; sha256 `a645fd0cf54da68ff6b2ef8d0d4ea19f795817d612a72b8518bb347d8f888f32` (`/var/tmp/opencode/stale-screenshot.log`) |
+| Plasma screenshot (visual, this session) | `screenshot.py --plasma-out /var/tmp/opencode/shots/stale-check-web.png` + @vision | **PASS** — "filled edge-to-edge with a colorful plasma/swirl pattern … `plasma: frame 3 shaded`"; sha256 `cab42c48f5d52db306999cf16c969bf064a240226b6f9af807fd3f8f942defa1` |
+| Scope/tag/contract integrity | `git status --porcelain`; `git diff --stat`; `git rev-parse refs/tags/v0.1.0` | only `Showcase/build.sh`, `Showcase/README.md` + EOL docs; tag still `a648f817fc5cc4cb460515d424ac27b06c08e1be`; specs/NORTH-STAR diff empty |
 
 ## Signposts for the next session
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md`.
 - Do not: move the `v0.1.0` tag, change frozen contracts, edit
-  `docs/NORTH-STAR.md`, or pull the deferred/parked lists forward without a
+  `docs/NORTH-STAR.md`, or pull the remaining deferred/parked lists forward without a
   founder pick-one.
-- Exhibit build: `bash OS/build.sh && bash Showcase/build.sh`;
-  `Showcase/dist/` is a build artifact, never commit it. Demo: `docs/DEMO.md`.
+- Exhibit build: `bash OS/build.sh && bash Showcase/build.sh` (Showcase now heals a
+  stale OS itself); `Showcase/dist/` is a build artifact, never commit it. Demo:
+  `docs/DEMO.md`.

@@ -5,6 +5,19 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — stale-OS check in `Showcase/build.sh` (2026-12-09)
+
+- **`Showcase/build.sh` rebuilds a stale OS automatically**: besides the existing
+  missing-artifact rebuild, it now runs `bash OS/build.sh` when any non-`.md` input under
+  `OS/`, `Language/runtime/`, `Cpu/`, `Drivers/`, `Gpu/`, `Language/vasm/`, `Language/vlang/`,
+  `Tools/vrun/` or the root `Cargo.toml`/`Cargo.lock` is strictly newer than
+  `build/kernel.vbin` or `build/disk.img` (first stale input logged). Fresh artifacts skip
+  the rebuild; docs-only edits never trigger it; running `bash OS/build.sh` first remains
+  valid. Verified with logged touch/fresh/missing scenarios (all Node smoke PASS), the S9
+  DoD gate re-run 7/7 (531 passed / 0 failed / 1 ignored), wasm sha256 unchanged
+  (`d1c1d431…`), and fresh boot/plasma screenshots inspected PASS. No Rust, spec, or
+  contract change; the `v0.1.0` tag is unmoved (`a648f81`).
+
 ### Fixed — post-tag verification record (2026-12-09)
 
 - **Stale release state corrected**: docs/state still said "`v0.1.0` tag pending

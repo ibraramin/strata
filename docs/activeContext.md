@@ -2,6 +2,15 @@
 
 ## Current
 
+- **Post-v0.1.0 stale-OS check landed (2026-12-09):** founder pick-one implemented —
+  `Showcase/build.sh` now runs `bash OS/build.sh` itself when the artifacts are missing **or
+  stale** (any non-`.md` input under `OS/`, `Language/runtime/`, `Cpu/`, `Drivers/`, `Gpu/`,
+  `Language/vasm/`, `Language/vlang/`, `Tools/vrun/` or root `Cargo.toml`/`Cargo.lock` strictly
+  newer than `build/kernel.vbin`/`build/disk.img`, via `find -newer`, first hit logged); fresh
+  artifacts skip the rebuild and docs-only edits never trigger it. Verified with logged
+  scenarios (touch app, touch runtime, fresh re-run, missing disk — all smoke PASS), S9 gate
+  7/7, workspace 531/0/1, wasm/smoke hashes identical to baseline, fresh
+  `stale-check-boot.png`/`stale-check-web.png` @vision PASS. Tag `v0.1.0` still at `a648f81`.
 - **S9 complete: project frozen and tagged `v0.1.0` at `a648f81`** (founder applied
   the tag after the S9 commit). Post-tag portfolio/demo verification (2026-12-09):
   the S9 DoD gate re-ran 7/7 on the tagged tree with hashes identical to S9, and the
@@ -58,8 +67,10 @@
   post-terminal step is a no-op. Trace is a 32-entry raw ring formatted on demand (page shows 10).
 - (S8) The page is plain HTML/CSS/JS, 1:1 640 × 480 canvas, no external requests; it pauses stepping
   after 1 s without console output once the shell appears (page-level only, machine state untouched).
-- (S8) `Showcase/build.sh` performs `OS/build.sh` only when artifacts are absent; stale OS requires
-  a manual `bash OS/build.sh`. `Showcase/dist/` is gitignored.
+- (S8, updated post-v0.1.0) `Showcase/build.sh` performs `OS/build.sh` when artifacts are absent
+  **or stale** (non-`.md` OS-build input strictly newer than an artifact); running
+  `bash OS/build.sh` first remains valid and simply makes the Showcase build take the fresh
+  path. `Showcase/dist/` is gitignored.
 - (S8) Screenshots are taken by `Showcase/test/screenshot.py` (Playwright headless Chromium, the
   automated path) and must be re-inspected after page changes; shas are timing-dependent.
 - (S9) Hardening only: no failures/flakes found, so no code changed — the S9
@@ -71,11 +82,15 @@
   verification re-ran the S9 gate green with identical hashes and re-inspected
   both S9 screenshots PASS. Deferred/parked items remain unpulled pending a
   founder pick-one; the tag is not moved.
+- (Stale-OS) Founder pick-one landed: `Showcase/build.sh` auto-rebuilds a missing-or-stale OS
+  (timestamp check, `*.md` excluded, first stale input logged); no wasm/Rust/spec change, all
+  baseline hashes identical. Remaining deferred/parked items still need a founder pick-one.
 
 ## In progress
 
-- Nothing. S9 is complete and tagged `v0.1.0` at `a648f81`. The post-tag
-  verification found only this stale tag-pending record, corrected here.
+- Nothing. S9 is complete and tagged `v0.1.0` at `a648f81`; the post-v0.1.0 stale-OS
+  check is landed and verified (see Current). The post-tag verification found only the
+  stale tag-pending record, corrected in that session.
 
 ## Next up (in order)
 
@@ -85,7 +100,7 @@
    console scroll cost, register allocator, word-wise `__memcpy`, `wait` pid
    generation, FS hardening, non-blocking key poll.
 3. Parked S8 follow-ups: native-vs-wasm parity golden (or a shared loop),
-   synthetic `vshow` status-path tests, a stale-OS check in `Showcase/build.sh`.
+   synthetic `vshow` status-path tests. (The stale-OS check landed post-v0.1.0; see Current.)
 
 ## Blockers
 
@@ -100,5 +115,6 @@
 - `vcpu` is host-I/O-free and deterministic; `vasm`/`vdev`/`vgpu` are too; `vlang`'s library has no
   I/O; `vshow` is the only wasm-facing crate and imports nothing.
 - Visual sessions require an inspected screenshot + vision verdict + sha256 in the handoff.
-- Kernel runs need `--disk build/disk.img`; the browser exhibit needs `bash OS/build.sh` before
-  `bash Showcase/build.sh` after an app/kernel change.
+- Kernel runs need `--disk build/disk.img`; `bash Showcase/build.sh` auto-rebuilds the OS when
+  its inputs are newer than the artifacts (running `bash OS/build.sh` first is still valid and
+  takes the fresh path).
