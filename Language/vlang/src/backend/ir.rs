@@ -1,9 +1,9 @@
 //! Linear IR and the AST → IR lowering pass.
 //!
 //! The IR is deliberately small: a per-function list of operations over virtual registers, with
-//! explicit labels for control flow. Lowering never reuses a virtual register; the emitter gives
-//! every register its own 4-byte frame slot ("spill-all"), so lowering and emission stay
-//! independent and the output is a pure function of the checked unit.
+//! explicit labels for control flow. Lowering never reuses a virtual register, so lowering stays
+//! independent of the post-IR register allocator and the output is a pure function of the checked
+//! unit.
 //!
 //! Aggregates (structs and arrays) are never held in a virtual register: their storage is a frame
 //! allocation ([`LocalSlot`]) or the memory a pointer already designates, and aggregate values are

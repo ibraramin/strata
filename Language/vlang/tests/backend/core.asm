@@ -1,51 +1,51 @@
 classify:
-    addi sp, sp, -84
-    sw ra, 80(sp)
-    sw fp, 76(sp)
-    addi fp, sp, 84
+    addi sp, sp, -40
+    sw ra, 36(sp)
+    sw fp, 32(sp)
+    addi fp, sp, 40
     mv t0, a0
-    sw t0, -44(fp)
-    lw t0, -44(fp)
-    sw t0, -48(fp)
+    mv t3, t0
+    mv t0, t3
+    mv t4, t0
     li t0, 0
-    sw t0, -52(fp)
-    lw t0, -48(fp)
-    lw t1, -52(fp)
+    mv t5, t0
+    mv t0, t4
+    mv t1, t5
     slt t0, t0, t1
-    sw t0, -56(fp)
-    lw t0, -56(fp)
+    mv t6, t0
+    mv t0, t6
     beqz t0, __vl.Lclassify.0
     li t0, 1
-    sw t0, -60(fp)
-    lw t0, -60(fp)
+    mv t4, t0
+    mv t0, t4
     sub t0, r0, t0
-    sw t0, -64(fp)
-    lw t0, -64(fp)
+    mv t5, t0
+    mv t0, t5
     mv a0, t0
     j __vl.Lclassify.ret
     j __vl.Lclassify.1
 __vl.Lclassify.0:
-    lw t0, -44(fp)
-    sw t0, -68(fp)
+    mv t0, t3
+    mv t4, t0
     li t0, 0
-    sw t0, -72(fp)
-    lw t0, -68(fp)
-    lw t1, -72(fp)
+    mv t3, t0
+    mv t0, t4
+    mv t1, t3
     xor t0, t0, t1
     sltiu t0, t0, 1
-    sw t0, -76(fp)
-    lw t0, -76(fp)
+    mv t5, t0
+    mv t0, t5
     beqz t0, __vl.Lclassify.2
     li t0, 0
-    sw t0, -80(fp)
-    lw t0, -80(fp)
+    mv t3, t0
+    mv t0, t3
     mv a0, t0
     j __vl.Lclassify.ret
     j __vl.Lclassify.3
 __vl.Lclassify.2:
     li t0, 1
-    sw t0, -84(fp)
-    lw t0, -84(fp)
+    mv t3, t0
+    mv t0, t3
     mv a0, t0
     j __vl.Lclassify.ret
 __vl.Lclassify.3:
@@ -53,215 +53,215 @@ __vl.Lclassify.1:
     li a0, 0
     j __vl.Lclassify.ret
 __vl.Lclassify.ret:
-    lw ra, 80(sp)
-    lw fp, 76(sp)
-    addi sp, sp, 84
+    lw ra, 36(sp)
+    lw fp, 32(sp)
+    addi sp, sp, 40
     ret
 main:
-    addi sp, sp, -268
-    sw ra, 264(sp)
-    sw fp, 260(sp)
-    addi fp, sp, 268
+    addi sp, sp, -56
+    sw ra, 52(sp)
+    sw fp, 48(sp)
+    addi fp, sp, 56
     li t0, 0
-    sw t0, -44(fp)
-    lw t0, -44(fp)
+    mv t3, t0
+    mv t0, t3
     la t2, ACCUMULATOR
     sw t0, 0(t2)
     li t0, 0
-    sw t0, -52(fp)
-    lw t0, -52(fp)
-    sw t0, -48(fp)
+    mv t3, t0
+    mv t0, t3
+    sw t0, -44(fp)
 __vl.Lmain.0:
-    lw t0, -48(fp)
-    sw t0, -56(fp)
+    lw t0, -44(fp)
+    mv t3, t0
     li t0, 5
-    sw t0, -60(fp)
-    lw t0, -56(fp)
-    lw t1, -60(fp)
+    mv t4, t0
+    mv t0, t3
+    mv t1, t4
     sltu t0, t0, t1
-    sw t0, -64(fp)
-    lw t0, -64(fp)
+    mv t5, t0
+    mv t0, t5
     beqz t0, __vl.Lmain.1
     la t2, ACCUMULATOR
     lw t0, 0(t2)
-    sw t0, -68(fp)
+    mv t3, t0
     li t0, 3
-    sw t0, -72(fp)
-    lw t0, -68(fp)
-    lw t1, -72(fp)
+    mv t4, t0
+    mv t0, t3
+    mv t1, t4
     add t0, t0, t1
-    sw t0, -76(fp)
-    lw t0, -76(fp)
+    mv t5, t0
+    mv t0, t5
     la t2, ACCUMULATOR
     sw t0, 0(t2)
-    lw t0, -48(fp)
-    sw t0, -80(fp)
+    lw t0, -44(fp)
+    mv t3, t0
     li t0, 1
-    sw t0, -84(fp)
-    lw t0, -80(fp)
-    lw t1, -84(fp)
+    mv t4, t0
+    mv t0, t3
+    mv t1, t4
     add t0, t0, t1
-    sw t0, -88(fp)
-    lw t0, -88(fp)
-    sw t0, -48(fp)
+    mv t5, t0
+    mv t0, t5
+    sw t0, -44(fp)
     j __vl.Lmain.0
 __vl.Lmain.1:
     li t0, 0
-    sw t0, -92(fp)
+    mv t3, t0
     li t0, 4
-    sw t0, -96(fp)
-    lw t0, -92(fp)
-    sw t0, -100(fp)
+    mv t4, t0
+    mv t0, t3
+    sw t0, -48(fp)
 __vl.Lmain.2:
-    lw t0, -100(fp)
-    lw t1, -96(fp)
+    lw t0, -48(fp)
+    mv t1, t4
     slt t0, t0, t1
-    sw t0, -104(fp)
-    lw t0, -104(fp)
+    mv t3, t0
+    mv t0, t3
     beqz t0, __vl.Lmain.4
-    lw t0, -100(fp)
-    sw t0, -108(fp)
+    lw t0, -48(fp)
+    mv t3, t0
     li t0, 2
-    sw t0, -112(fp)
-    lw t0, -108(fp)
-    lw t1, -112(fp)
+    mv t5, t0
+    mv t0, t3
+    mv t1, t5
     rem t0, t0, t1
-    sw t0, -116(fp)
+    mv t6, t0
     li t0, 0
-    sw t0, -120(fp)
-    lw t0, -116(fp)
-    lw t1, -120(fp)
+    mv t3, t0
+    mv t0, t6
+    mv t1, t3
     xor t0, t0, t1
     sltiu t0, t0, 1
-    sw t0, -124(fp)
-    lw t0, -124(fp)
+    mv t5, t0
+    mv t0, t5
     beqz t0, __vl.Lmain.5
     j __vl.Lmain.3
 __vl.Lmain.5:
     la t2, ACCUMULATOR
     lw t0, 0(t2)
-    sw t0, -128(fp)
-    lw t0, -100(fp)
-    sw t0, -132(fp)
-    lw t0, -128(fp)
-    lw t1, -132(fp)
+    mv t3, t0
+    lw t0, -48(fp)
+    mv t5, t0
+    mv t0, t3
+    mv t1, t5
     add t0, t0, t1
-    sw t0, -136(fp)
-    lw t0, -136(fp)
+    mv t6, t0
+    mv t0, t6
     la t2, ACCUMULATOR
     sw t0, 0(t2)
 __vl.Lmain.3:
     li t0, 1
-    sw t0, -140(fp)
-    lw t0, -100(fp)
-    lw t1, -140(fp)
+    mv t3, t0
+    lw t0, -48(fp)
+    mv t1, t3
     add t0, t0, t1
-    sw t0, -144(fp)
-    lw t0, -144(fp)
-    sw t0, -100(fp)
+    mv t5, t0
+    mv t0, t5
+    sw t0, -48(fp)
     j __vl.Lmain.2
 __vl.Lmain.4:
     la t2, ACCUMULATOR
     lw t0, 0(t2)
-    sw t0, -152(fp)
+    mv t3, t0
     li t0, 0
-    sw t0, -156(fp)
-    lw t0, -152(fp)
-    lw t1, -156(fp)
+    mv t4, t0
+    mv t0, t3
+    mv t1, t4
     slt t0, t1, t0
-    sw t0, -160(fp)
-    lw t0, -160(fp)
+    mv t5, t0
+    mv t0, t5
     beqz t0, __vl.Lmain.6
     la t0, __vl.str.0
-    sw t0, -168(fp)
+    mv t3, t0
     li t0, 0
-    sw t0, -172(fp)
-    lw t0, -168(fp)
-    lw t1, -172(fp)
+    mv t4, t0
+    mv t0, t3
+    mv t1, t4
     xor t0, t0, t1
     sltu t0, r0, t0
-    sw t0, -176(fp)
-    lw t0, -176(fp)
+    mv t5, t0
+    mv t0, t5
     beqz t0, __vl.Lmain.6
     li t0, 1
-    sw t0, -180(fp)
-    lw t0, -180(fp)
-    sw t0, -164(fp)
+    mv t3, t0
+    mv t0, t3
+    sw t0, -52(fp)
     j __vl.Lmain.7
 __vl.Lmain.6:
     li t0, 0
-    sw t0, -184(fp)
-    lw t0, -184(fp)
-    sw t0, -164(fp)
+    mv t3, t0
+    mv t0, t3
+    sw t0, -52(fp)
 __vl.Lmain.7:
-    lw t0, -164(fp)
+    lw t0, -52(fp)
     sltu t0, r0, t0
-    sw t0, -188(fp)
-    lw t0, -188(fp)
-    sw t0, -148(fp)
-    lw t0, -148(fp)
-    sw t0, -192(fp)
-    lw t0, -192(fp)
+    mv t3, t0
+    mv t0, t3
+    mv t4, t0
+    mv t0, t4
+    mv t3, t0
+    mv t0, t3
     sltu t0, r0, t0
-    sw t0, -196(fp)
-    lw t0, -196(fp)
+    mv t4, t0
+    mv t0, t4
     beqz t0, __vl.Lmain.8
     la t2, ACCUMULATOR
     lw t0, 0(t2)
-    sw t0, -204(fp)
+    mv t3, t0
     li t0, 20
-    sw t0, -208(fp)
-    lw t0, -204(fp)
-    lw t1, -208(fp)
+    mv t4, t0
+    mv t0, t3
+    mv t1, t4
     sub t0, t0, t1
-    sw t0, -212(fp)
-    lw t0, -212(fp)
+    mv t5, t0
+    mv t0, t5
     sw t0, -12(fp)
     lw a0, -12(fp)
     call classify
     mv t0, a0
-    sw t0, -216(fp)
+    mv t3, t0
     li t0, 0
-    sw t0, -220(fp)
-    lw t0, -216(fp)
-    lw t1, -220(fp)
+    mv t4, t0
+    mv t0, t3
+    mv t1, t4
     xor t0, t0, t1
     sltiu t0, t0, 1
-    sw t0, -224(fp)
-    lw t0, -224(fp)
+    mv t5, t0
+    mv t0, t5
     beqz t0, __vl.Lmain.8
     li t0, 1
-    sw t0, -228(fp)
-    lw t0, -228(fp)
-    sw t0, -200(fp)
+    mv t3, t0
+    mv t0, t3
+    sw t0, -56(fp)
     j __vl.Lmain.9
 __vl.Lmain.8:
     li t0, 0
-    sw t0, -232(fp)
-    lw t0, -232(fp)
-    sw t0, -200(fp)
+    mv t3, t0
+    mv t0, t3
+    sw t0, -56(fp)
 __vl.Lmain.9:
-    lw t0, -200(fp)
+    lw t0, -56(fp)
     beqz t0, __vl.Lmain.10
     li t0, 1
-    sw t0, -236(fp)
+    mv t3, t0
     li t0, 2
-    sw t0, -240(fp)
+    mv t4, t0
     li t0, 3
-    sw t0, -244(fp)
+    mv t5, t0
     li t0, 4
-    sw t0, -248(fp)
+    mv t6, t0
     li t0, 5
-    sw t0, -252(fp)
-    lw t0, -236(fp)
+    mv t7, t0
+    mv t0, t3
     sw t0, -12(fp)
-    lw t0, -240(fp)
+    mv t0, t4
     sw t0, -16(fp)
-    lw t0, -244(fp)
+    mv t0, t5
     sw t0, -20(fp)
-    lw t0, -248(fp)
+    mv t0, t6
     sw t0, -24(fp)
-    lw t0, -252(fp)
+    mv t0, t7
     sw t0, -28(fp)
     lw a0, -12(fp)
     lw a1, -16(fp)
@@ -273,104 +273,104 @@ __vl.Lmain.9:
     call mix
     addi sp, sp, 4
     mv t0, a0
-    sw t0, -256(fp)
+    mv t8, t0
     la t2, ACCUMULATOR
     lw t0, 0(t2)
-    sw t0, -260(fp)
-    lw t0, -256(fp)
-    lw t1, -260(fp)
+    mv t3, t0
+    mv t0, t8
+    mv t1, t3
     add t0, t0, t1
-    sw t0, -264(fp)
-    lw t0, -264(fp)
+    mv t4, t0
+    mv t0, t4
     mv a0, t0
     j __vl.Lmain.ret
 __vl.Lmain.10:
     li t0, 0
-    sw t0, -268(fp)
-    lw t0, -268(fp)
+    mv t3, t0
+    mv t0, t3
     mv a0, t0
     j __vl.Lmain.ret
     li a0, 0
     j __vl.Lmain.ret
 __vl.Lmain.ret:
-    lw ra, 264(sp)
-    lw fp, 260(sp)
-    addi sp, sp, 268
+    lw ra, 52(sp)
+    lw fp, 48(sp)
+    addi sp, sp, 56
     ret
 mix:
-    addi sp, sp, -128
-    sw ra, 124(sp)
-    sw fp, 120(sp)
-    addi fp, sp, 128
+    addi sp, sp, -40
+    sw ra, 36(sp)
+    sw fp, 32(sp)
+    addi fp, sp, 40
     mv t0, a0
-    sw t0, -44(fp)
+    mv t3, t0
     mv t0, a1
-    sw t0, -48(fp)
+    mv t4, t0
     mv t0, a2
-    sw t0, -52(fp)
+    mv t5, t0
     mv t0, a3
-    sw t0, -56(fp)
+    mv t6, t0
     lw t0, 0(fp)
-    sw t0, -60(fp)
-    lw t0, -44(fp)
-    sw t0, -64(fp)
-    lw t0, -48(fp)
-    sw t0, -68(fp)
+    mv t7, t0
+    mv t0, t3
+    mv t8, t0
+    mv t0, t4
+    mv t3, t0
     li t0, 2
-    sw t0, -72(fp)
-    lw t0, -68(fp)
-    lw t1, -72(fp)
+    mv t4, t0
+    mv t0, t3
+    mv t1, t4
     mul t0, t0, t1
-    sw t0, -76(fp)
-    lw t0, -64(fp)
-    lw t1, -76(fp)
+    mv t9, t0
+    mv t0, t8
+    mv t1, t9
     add t0, t0, t1
-    sw t0, -80(fp)
-    lw t0, -52(fp)
-    sw t0, -84(fp)
+    mv t3, t0
+    mv t0, t5
+    mv t4, t0
     li t0, 3
-    sw t0, -88(fp)
-    lw t0, -84(fp)
-    lw t1, -88(fp)
+    mv t5, t0
+    mv t0, t4
+    mv t1, t5
     mul t0, t0, t1
-    sw t0, -92(fp)
-    lw t0, -80(fp)
-    lw t1, -92(fp)
+    mv t8, t0
+    mv t0, t3
+    mv t1, t8
     add t0, t0, t1
-    sw t0, -96(fp)
-    lw t0, -56(fp)
-    sw t0, -100(fp)
+    mv t4, t0
+    mv t0, t6
+    mv t3, t0
     li t0, 4
-    sw t0, -104(fp)
-    lw t0, -100(fp)
-    lw t1, -104(fp)
+    mv t5, t0
+    mv t0, t3
+    mv t1, t5
     mul t0, t0, t1
-    sw t0, -108(fp)
-    lw t0, -96(fp)
-    lw t1, -108(fp)
+    mv t6, t0
+    mv t0, t4
+    mv t1, t6
     add t0, t0, t1
-    sw t0, -112(fp)
-    lw t0, -60(fp)
-    sw t0, -116(fp)
+    mv t3, t0
+    mv t0, t7
+    mv t4, t0
     li t0, 5
-    sw t0, -120(fp)
-    lw t0, -116(fp)
-    lw t1, -120(fp)
+    mv t5, t0
+    mv t0, t4
+    mv t1, t5
     mul t0, t0, t1
-    sw t0, -124(fp)
-    lw t0, -112(fp)
-    lw t1, -124(fp)
+    mv t6, t0
+    mv t0, t3
+    mv t1, t6
     add t0, t0, t1
-    sw t0, -128(fp)
-    lw t0, -128(fp)
+    mv t4, t0
+    mv t0, t4
     mv a0, t0
     j __vl.Lmix.ret
     li a0, 0
     j __vl.Lmix.ret
 __vl.Lmix.ret:
-    lw ra, 124(sp)
-    lw fp, 120(sp)
-    addi sp, sp, 128
+    lw ra, 36(sp)
+    lw fp, 32(sp)
+    addi sp, sp, 40
     ret
 .align 4
 ACCUMULATOR:

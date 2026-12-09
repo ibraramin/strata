@@ -9,12 +9,14 @@
 //! register; copies call the `__memcpy` runtime primitive.
 //!
 //! Lowering (`ir`) produces one linear operation list per function over virtual registers;
-//! emission (`emit`) gives every virtual register a 4-byte frame slot and writes plain vasm. Both
-//! passes are deterministic: functions and statics are sorted by name, string literals are sorted
-//! by bytes, and nothing iterates a hash map.
+//! a post-IR allocation pass (`regalloc`) assigns fresh single-definition temporaries to
+//! caller-saved registers and pins everything else to compacted frame slots; emission (`emit`)
+//! then writes plain vasm. All passes are deterministic: functions and statics are sorted by name,
+//! string literals are sorted by bytes, and nothing iterates a hash map.
 
 mod emit;
 mod ir;
+mod regalloc;
 
 use crate::ast::TranslationUnit;
 use crate::diag::Diagnostic;
@@ -34,9 +36,10 @@ pub struct Compiled {
 /// Returns backend diagnostics (with source spans) for constructs outside the S4a core.
 pub fn compile(unit: &TranslationUnit, checked: &Checked) -> Result<Compiled, Vec<Diagnostic>> {
     let program = ir::lower(unit, checked)?;
+    let allocations = regalloc::allocate_program(&program);
     Ok(Compiled {
         ir: ir::dump(&program),
-        asm: emit::emit(&program),
+        asm: emit::emit(&program, &allocations),
     })
 }
 
@@ -251,10 +254,16 @@ fn main() -> i32 {
     }
 
     #[test]
-    fn supports_frames_beyond_the_sixteen_bit_offset_range() {
-        let mut source = String::from("#[entry]\nfn main() -> i32 {\n    let x0: i32 = 1;\n");
+    fn supports_frames_beyond_the_direct_offset_range() {
+        // Each `var` is reassigned once, so every binding vreg is multi-def and pinned to a
+        // spill slot: the compacted frame still exceeds the direct 12-bit offset range
+        // (the conservative -2048..=2047 guard in emit's memory/frame_address).
+        let mut source = String::from("#[entry]\nfn main() -> i32 {\n    var x0: i32 = 1;\n    x0 = x0;\n");
         for index in 1..600 {
-            source.push_str(&format!("    let x{index}: i32 = x{} + 1;\n", index - 1));
+            source.push_str(&format!(
+                "    var x{index}: i32 = x{} + 1;\n    x{index} = x{index};\n",
+                index - 1
+            ));
         }
         source.push_str("    return x599 - 600;\n}\n");
         let compiled = compile_source(&source).expect("large frame compiles");

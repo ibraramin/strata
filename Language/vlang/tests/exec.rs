@@ -233,7 +233,7 @@ fn aggregate_codegen_is_deterministic() {
     // the change is deliberate — regenerate the constant with the observed value.
     assert_eq!(
         fnv1a(first.asm.as_bytes()),
-        0x43b6_1712_9daf_1125,
+        0x1ed6_a93e_90a9_d828,
         "aggregate asm changed; regenerate this pin deliberately"
     );
 }

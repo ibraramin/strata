@@ -1,12 +1,15 @@
 //! Deterministic IR → vasm emission.
 //!
-//! Every virtual register owns one 4-byte frame slot, so emission is a direct walk over the IR:
-//! load operands into `t0`/`t1`, compute, store the result. `t2` is the address scratch for
-//! frame offsets outside the signed 16-bit immediate range and for static symbols.
+//! Hybrid emission over a linear scan ([`super::regalloc`]): allocated temporaries live in
+//! `t3`–`t13` (operands are copied to `t0`/`t1`, results canonicalised in the working register
+//! then copied to the physical register); pinned/spilled vregs keep one compacted 4-byte frame
+//! slot each. `t2` stays the address scratch for frame offsets outside the signed 12-bit
+//! immediate range (the conservative guard in `memory`/`frame_address`) and for static symbols.
 
 use std::fmt::Write;
 
 use super::ir::{BinOp, CmpOp, Function, Label, Op, Program, StaticData, UnOp, VReg};
+use super::regalloc::RegAlloc;
 use crate::sema::types::Type;
 use crate::sema::{ConstValue, StructLayout};
 
@@ -16,13 +19,13 @@ const RA_OFFSET: i64 = -4;
 const FP_OFFSET: i64 = -8;
 /// First of the eight always-reserved argument scratch slots, relative to `fp`.
 const ARG_BASE: i64 = -12;
-/// Frame slot of virtual register 0, relative to `fp`.
+/// Frame slot of spill slot 0, relative to `fp`.
 const VREG_BASE: i64 = -44;
 
-/// Frame size in bytes for `nregs` virtual registers (always a multiple of 4).
-fn frame_size(nregs: u32) -> i64 {
-    // ra (4) + saved fp (4) + 8 argument scratch slots (32) + one slot per vreg.
-    40 + 4 * i64::from(nregs)
+/// Frame size in bytes for `n_spilled` spill slots (always a multiple of 4).
+fn frame_size(n_spilled: u32) -> i64 {
+    // ra (4) + saved fp (4) + 8 argument scratch slots (32) + one slot per spilled vreg.
+    40 + 4 * i64::from(n_spilled)
 }
 
 /// Places aggregate frame allocations below the virtual-register slots.
@@ -30,8 +33,8 @@ fn frame_size(nregs: u32) -> i64 {
 /// Each allocation is aligned so that `fp + offset` satisfies its natural alignment (`fp` is at
 /// least 4-byte aligned), fills downward, and the total frame stays a multiple of 4. With no
 /// allocations the frame is exactly `frame_size(nregs)` (the S4a layout).
-fn local_offsets(function: &Function) -> (Vec<i64>, i64) {
-    let mut base = frame_size(function.nregs);
+fn local_offsets(function: &Function, n_spilled: u32) -> (Vec<i64>, i64) {
+    let mut base = frame_size(n_spilled);
     let mut offsets = Vec::with_capacity(function.locals.len());
     for slot in &function.locals {
         let size = i64::from(slot.size.max(1));
@@ -44,8 +47,12 @@ fn local_offsets(function: &Function) -> (Vec<i64>, i64) {
     (offsets, (base + 3) / 4 * 4)
 }
 
-fn slot_offset(reg: VReg) -> i64 {
-    VREG_BASE - 4 * i64::from(reg)
+/// Offset of a spilled vreg's compacted slot, relative to `fp`.
+fn slot_offset(alloc: &RegAlloc, reg: VReg) -> i64 {
+    match alloc.spill_index(reg) {
+        Some(index) => VREG_BASE - 4 * i64::from(index),
+        None => unreachable!("backend: allocated vreg {reg} has no spill slot"),
+    }
 }
 
 fn arg_offset(index: usize) -> i64 {
@@ -53,17 +60,17 @@ fn arg_offset(index: usize) -> i64 {
 }
 
 /// Renders a whole program: functions sorted by name, then the data section.
-pub(crate) fn emit(program: &Program) -> String {
+pub(crate) fn emit(program: &Program, allocations: &[RegAlloc]) -> String {
     let mut out = String::new();
-    for function in &program.functions {
-        emit_function(&mut out, function);
+    for (function, alloc) in program.functions.iter().zip(allocations) {
+        emit_function(&mut out, function, alloc);
     }
     emit_data(&mut out, program);
     out
 }
 
-fn emit_function(out: &mut String, function: &Function) {
-    let (local_offsets, frame) = local_offsets(function);
+fn emit_function(out: &mut String, function: &Function, alloc: &RegAlloc) {
+    let (local_offsets, frame) = local_offsets(function, alloc.n_spilled);
     let _ = writeln!(out, "{}:", function.name);
 
     add_immediate(out, "sp", "sp", -frame);
@@ -72,7 +79,7 @@ fn emit_function(out: &mut String, function: &Function) {
     add_immediate(out, "fp", "sp", frame);
 
     for op in &function.ops {
-        emit_op(out, function, &local_offsets, op);
+        emit_op(out, function, &local_offsets, alloc, op);
     }
 
     let _ = writeln!(out, "{}:", return_label(&function.name));
@@ -100,7 +107,8 @@ fn add_immediate(out: &mut String, dst: &str, src: &str, delta: i64) {
     }
 }
 
-/// One load/store with an offset that may exceed the signed 16-bit immediate field.
+/// One load/store with an offset that may exceed the signed 12-bit immediate field
+/// (the guard below is conservative against the ISA's imm16).
 fn memory(out: &mut String, op: &str, reg: &str, base: &str, offset: i64) {
     if (-2048..=2047).contains(&offset) {
         let _ = writeln!(out, "    {op} {reg}, {offset}({base})");
@@ -111,7 +119,7 @@ fn memory(out: &mut String, op: &str, reg: &str, base: &str, offset: i64) {
     }
 }
 
-/// `dst = fp + offset`, materializing the offset when it exceeds the signed 16-bit range.
+/// `dst = fp + offset`, materializing the offset when it exceeds the signed 12-bit range.
 fn frame_address(out: &mut String, dst: &str, offset: i64) {
     if (-2048..=2047).contains(&offset) {
         let _ = writeln!(out, "    addi {dst}, fp, {offset}");
@@ -145,12 +153,26 @@ fn store_mnemonic(ty: &Type) -> &'static str {
     }
 }
 
-fn slot_load(out: &mut String, reg: &str, vreg: VReg) {
-    memory(out, "lw", reg, "fp", slot_offset(vreg));
+/// Loads `vreg` into the working register `reg`: `mv` from its physical register when
+/// allocated, else a spill-slot load.
+fn slot_load(out: &mut String, reg: &str, vreg: VReg, alloc: &RegAlloc) {
+    match alloc.phys_name(vreg) {
+        Some(phys) => {
+            let _ = writeln!(out, "    mv {reg}, {phys}");
+        }
+        None => memory(out, "lw", reg, "fp", slot_offset(alloc, vreg)),
+    }
 }
 
-fn slot_store(out: &mut String, reg: &str, vreg: VReg) {
-    memory(out, "sw", reg, "fp", slot_offset(vreg));
+/// Stores the working register `reg` to `vreg`: `mv` to its physical register when allocated
+/// (after canonicalisation in `reg`), else a spill-slot store.
+fn slot_store(out: &mut String, reg: &str, vreg: VReg, alloc: &RegAlloc) {
+    match alloc.phys_name(vreg) {
+        Some(phys) => {
+            let _ = writeln!(out, "    mv {phys}, {reg}");
+        }
+        None => memory(out, "sw", reg, "fp", slot_offset(alloc, vreg)),
+    }
 }
 
 fn arg_load(out: &mut String, reg: &str, index: usize) {
@@ -191,6 +213,7 @@ fn emit_op(
     out: &mut String,
     function: &Function,
     local_offsets: &[i64],
+    alloc: &RegAlloc,
     op: &Op,
 ) {
     match op {
@@ -208,23 +231,23 @@ fn emit_op(
             if !param_ty.is_aggregate() {
                 canonicalize(out, "t0", param_ty);
             }
-            slot_store(out, "t0", *dst);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::Imm { dst, value } => {
             let _ = writeln!(out, "    li t0, {value}");
-            slot_store(out, "t0", *dst);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::ImmLabel { dst, label } => {
             let _ = writeln!(out, "    la t0, {label}");
-            slot_store(out, "t0", *dst);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::Copy { dst, src } => {
-            slot_load(out, "t0", *src);
-            slot_store(out, "t0", *dst);
+            slot_load(out, "t0", *src, alloc);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::AddrSlot { dst, slot } => {
-            frame_address(out, "t0", slot_offset(*slot));
-            slot_store(out, "t0", *dst);
+            frame_address(out, "t0", slot_offset(alloc, *slot));
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::AddrLocal { dst, index } => {
             let offset = match local_offsets.get(*index as usize) {
@@ -234,28 +257,28 @@ fn emit_op(
                 None => unreachable!("backend: Op::AddrLocal index out of range"),
             };
             frame_address(out, "t0", offset);
-            slot_store(out, "t0", *dst);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::Load { dst, addr, ty } => {
-            slot_load(out, "t2", *addr);
+            slot_load(out, "t2", *addr, alloc);
             let _ = writeln!(out, "    {} t0, 0(t2)", load_mnemonic(ty));
             canonicalize(out, "t0", ty);
-            slot_store(out, "t0", *dst);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::Store { addr, src, ty } => {
             // Value first, address last: a large frame's slot load uses `t2` as scratch.
-            slot_load(out, "t0", *src);
-            slot_load(out, "t2", *addr);
+            slot_load(out, "t0", *src, alloc);
+            slot_load(out, "t2", *addr, alloc);
             let _ = writeln!(out, "    {} t0, 0(t2)", store_mnemonic(ty));
         }
         Op::MemCopy { dst, src, size } => {
-            slot_load(out, "a0", *dst);
-            slot_load(out, "a1", *src);
+            slot_load(out, "a0", *dst, alloc);
+            slot_load(out, "a1", *src, alloc);
             let _ = writeln!(out, "    li a2, {size}");
             let _ = writeln!(out, "    call __memcpy");
         }
         Op::Unary { op, dst, src } => {
-            slot_load(out, "t0", *src);
+            slot_load(out, "t0", *src, alloc);
             match op {
                 UnOp::Neg => {
                     let _ = writeln!(out, "    sub t0, r0, t0");
@@ -267,24 +290,24 @@ fn emit_op(
                     let _ = writeln!(out, "    xori t0, t0, -1");
                 }
             }
-            slot_store(out, "t0", *dst);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::Binary { op, dst, lhs, rhs, signed } => {
-            slot_load(out, "t0", *lhs);
-            slot_load(out, "t1", *rhs);
+            slot_load(out, "t0", *lhs, alloc);
+            slot_load(out, "t1", *rhs, alloc);
             let _ = writeln!(out, "    {} t0, t0, t1", binary_mnemonic(*op, *signed));
-            slot_store(out, "t0", *dst);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::Cmp { op, dst, lhs, rhs, signed } => {
-            slot_load(out, "t0", *lhs);
-            slot_load(out, "t1", *rhs);
+            slot_load(out, "t0", *lhs, alloc);
+            slot_load(out, "t1", *rhs, alloc);
             emit_comparison(out, *op, *signed);
-            slot_store(out, "t0", *dst);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::Truncate { dst, src, ty } => {
-            slot_load(out, "t0", *src);
+            slot_load(out, "t0", *src, alloc);
             canonicalize(out, "t0", ty);
-            slot_store(out, "t0", *dst);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::LoadGlobal { dst, name, ty } => {
             let _ = writeln!(out, "    la t2, {name}");
@@ -310,10 +333,10 @@ fn emit_op(
                     let _ = writeln!(out, "    lw t0, 0(t2)");
                 }
             }
-            slot_store(out, "t0", *dst);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::StoreGlobal { name, src, ty } => {
-            slot_load(out, "t0", *src);
+            slot_load(out, "t0", *src, alloc);
             let _ = writeln!(out, "    la t2, {name}");
             let mnemonic = match ty {
                 Type::I8 | Type::U8 | Type::Char | Type::Bool => "sb",
@@ -325,7 +348,7 @@ fn emit_op(
         }
         Op::Call { name, args, dst, ret } => {
             for (index, arg) in args.iter().enumerate() {
-                slot_load(out, "t0", *arg);
+                slot_load(out, "t0", *arg, alloc);
                 arg_store(out, "t0", index);
             }
             for index in 0..args.len().min(4) {
@@ -345,37 +368,37 @@ fn emit_op(
             if let Some(dst) = dst {
                 let _ = writeln!(out, "    mv t0, a0");
                 canonicalize(out, "t0", ret);
-                slot_store(out, "t0", *dst);
+                slot_store(out, "t0", *dst, alloc);
             }
         }
         Op::Syscall { nr, args, dst } => {
-            slot_load(out, "t0", *nr);
+            slot_load(out, "t0", *nr, alloc);
             let _ = writeln!(out, "    mv sn, t0");
             for (index, arg) in args.iter().enumerate().take(4) {
-                slot_load(out, "t0", *arg);
+                slot_load(out, "t0", *arg, alloc);
                 let _ = writeln!(out, "    mv a{index}, t0");
             }
             let _ = writeln!(out, "    ecall");
             let _ = writeln!(out, "    mv t0, a0");
-            slot_store(out, "t0", *dst);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::MmioRead { width, addr, dst } => {
-            slot_load(out, "t2", *addr);
+            slot_load(out, "t2", *addr, alloc);
             let _ = writeln!(out, "    {} t0, 0(t2)", mmio_mnemonic(*width, false));
-            slot_store(out, "t0", *dst);
+            slot_store(out, "t0", *dst, alloc);
         }
         Op::MmioWrite { width, addr, value } => {
             // Load the value first: an out-of-range slot uses `t2` as address scratch, so `t2`
             // must be written last (R1 finding: a large frame could clobber the device address).
-            slot_load(out, "t0", *value);
-            slot_load(out, "t2", *addr);
+            slot_load(out, "t0", *value, alloc);
+            slot_load(out, "t2", *addr, alloc);
             let _ = writeln!(out, "    {} t0, 0(t2)", mmio_mnemonic(*width, true));
         }
         Op::Unreachable => {
             let _ = writeln!(out, "    ebreak");
         }
         Op::Halt { status } => {
-            slot_load(out, "t0", *status);
+            slot_load(out, "t0", *status, alloc);
             let _ = writeln!(out, "    mv a0, t0");
             let _ = writeln!(out, "    halt");
         }
@@ -386,13 +409,13 @@ fn emit_op(
             let _ = writeln!(out, "    j {}", label_name(&function.name, *label));
         }
         Op::BranchIfZero { cond, target } => {
-            slot_load(out, "t0", *cond);
+            slot_load(out, "t0", *cond, alloc);
             let _ = writeln!(out, "    beqz t0, {}", label_name(&function.name, *target));
         }
         Op::Ret { value } => {
             match value {
                 Some(reg) => {
-                    slot_load(out, "t0", *reg);
+                    slot_load(out, "t0", *reg, alloc);
                     let _ = writeln!(out, "    mv a0, t0");
                 }
                 None => {

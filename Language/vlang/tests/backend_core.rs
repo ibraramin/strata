@@ -239,7 +239,7 @@ fn main() -> i32 {
     // ABI §2: args 0-3 travel in a0-a3, each stacked arg is pushed with one 4-byte slot.
     // `seven` pushes 2 (6 - 4); `mix` pushes 0, so the whole program contains exactly 2 pushes.
     assert_eq!(
-        asm.matches("addi sp, sp, -4").count(),
+        asm.lines().filter(|line| line.trim() == "addi sp, sp, -4").count(),
         2,
         "expected exactly n-4 = 2 stack pushes for the 6-arg call"
     );
@@ -665,19 +665,68 @@ fn main() -> i32 {
 
 #[test]
 fn large_frame_mmio_write_targets_the_device() {
-    // R1 regression: a value slot beyond the signed 16-bit immediate range is loaded through `t2`,
-    // so the device address must be materialized *after* the value (emit.rs `Op::MmioWrite`).
+    // R1 regression: when the `MmioWrite` *value* operand is spilled, loading it uses `t2` as
+    // address scratch for offsets outside the signed 12-bit guard range (-2048..=2047), so the
+    // device address must be materialized in `t2` only *after* the value load (emit.rs
+    // `Op::MmioWrite` loads the value first, then the address).
     let mut source = String::from("const UART_TX: u32 = 0x701000;\n#[entry]\nfn main() -> i32 {\n");
+    // Each `var` is reassigned once, so every binding vreg is multi-def and pinned to a spill
+    // slot: the compacted frame exceeds the signed 12-bit guard range.
     for index in 0..520 {
-        source.push_str(&format!("    let x{index}: i32 = {index};\n"));
+        source.push_str(&format!("    var x{index}: i32 = {index};\n    x{index} = x{index};\n"));
     }
-    source.push_str("    mmio_write8(UART_TX, 65);\n    return 0;\n}\n");
+    // Keep thirty single-def `let` bindings live across the MMIO write (all used in the return
+    // sum below). That register pressure spills the value temps defined at the write: `name`
+    // lowering copies the binding `v` to a fresh temp and truncates it for `u8`, and it is that
+    // spilled truncate temp — not the pinned binding `v` itself — that is the `MmioWrite` value
+    // operand. (The loading of `v`'s own slot for the `v = v` copy is a different slot; the
+    // assertions below tie the asserted load to the truncate temp's slot by offset.)
+    for index in 0..30 {
+        source.push_str(&format!("    let a{index}: i32 = 0;\n"));
+    }
+    source.push_str("    var v: u8 = 65;\n    v = v;\n    mmio_write8(UART_TX, v);\n");
+    let sum = (0..30).map(|index| format!("a{index}")).collect::<Vec<_>>().join("+");
+    source.push_str(&format!("    return {sum};\n}}\n"));
 
     let compiled = compile_source(&source).expect("large-frame program compiles");
     assert!(
         compiled.asm.contains("li t2,"),
-        "the frame must exceed the 16-bit offset range for this regression"
+        "the frame must exceed the signed 12-bit guard range (-2048..=2047) for this regression"
     );
+    // Immediately before the store, the spilled value must be loaded through `t2`
+    // (`li t2,<off>; add t2,fp,t2; lw t0,0(t2)`), and only then may the device address be
+    // materialized into `t2` (`mv t2,...`) for `sb t0, 0(t2)`.
+    let asm_lines: Vec<&str> = compiled.asm.lines().collect();
+    let sb_pos = asm_lines
+        .iter()
+        .position(|line| line.trim() == "sb t0, 0(t2)")
+        .expect("the MMIO write must store through t2");
+    assert!(sb_pos >= 7, "the MMIO store must be preceded by the value slot load");
+    let li_offset = |line: &str| -> i64 {
+        line.trim()
+            .strip_prefix("li t2, ")
+            .unwrap_or_else(|| panic!("expected `li t2, <off>`, got `{}`", line.trim()))
+            .parse()
+            .unwrap_or_else(|_| panic!("`li t2` offset must parse: `{}`", line.trim()))
+    };
+    let value_load_offset = li_offset(asm_lines[sb_pos - 4]);
+    assert!(
+        value_load_offset < -2048,
+        "the MmioWrite value slot must lie outside the signed 12-bit guard range, got {value_load_offset}"
+    );
+    assert_eq!(asm_lines[sb_pos - 3].trim(), "add t2, fp, t2");
+    assert_eq!(asm_lines[sb_pos - 2].trim(), "lw t0, 0(t2)");
+    assert!(
+        asm_lines[sb_pos - 1].trim().starts_with("mv t2,"),
+        "the device address must be materialized into t2 after the value load, got `{}`",
+        asm_lines[sb_pos - 1].trim()
+    );
+    // The load asserted above is the `MmioWrite` value load, not `v`'s own copy load: the
+    // truncate temp's store triple (`li`/`add`/`sw t0, 0(t2)`) immediately precedes it and
+    // uses the same slot offset.
+    assert_eq!(asm_lines[sb_pos - 5].trim(), "sw t0, 0(t2)");
+    assert_eq!(asm_lines[sb_pos - 6].trim(), "add t2, fp, t2");
+    assert_eq!(li_offset(asm_lines[sb_pos - 7]), value_load_offset);
     let (status, transcript) = run(&source);
     assert_eq!(status, 0);
     assert_eq!(transcript, b"A", "the write must reach UART TX, not the stack");
@@ -709,7 +758,7 @@ fn main() -> i32 {
     // ABI §2: args 0-3 in a0-a3; args 4-7 are pushed right-to-left, so arg4 ends at 0(sp) and
     // arg7 at 12(sp) on entry to the callee (whose fp equals the caller's post-push sp).
     assert_eq!(
-        asm.matches("addi sp, sp, -4").count(),
+        asm.lines().filter(|line| line.trim() == "addi sp, sp, -4").count(),
         4,
         "an 8-arg call must push exactly n-4 = 4 stack slots"
     );
