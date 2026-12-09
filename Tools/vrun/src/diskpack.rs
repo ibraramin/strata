@@ -55,6 +55,26 @@ fn sector_count_for(len: usize) -> Result<usize, String> {
     Ok(sectors)
 }
 
+/// Pure layout: per-file starting sectors and the total sector count for
+/// files of the given byte lengths, with the `MAX_SECTORS` cap check.
+///
+/// Data starts after the fixed superblock + table (`DATA_SECTOR`).
+fn image_layout(lengths: &[usize]) -> Result<(Vec<usize>, usize), String> {
+    let mut bases = Vec::with_capacity(lengths.len());
+    let mut next_sector = DATA_SECTOR;
+    for &len in lengths {
+        bases.push(next_sector);
+        next_sector += sector_count_for(len)?;
+    }
+    let total_sectors = next_sector;
+    if total_sectors > MAX_SECTORS {
+        return Err(format!(
+            "the image exceeds {MAX_SECTORS} sectors (the kernel's VBFS limit)"
+        ));
+    }
+    Ok((bases, total_sectors))
+}
+
 fn put_u32(image: &mut [u8], offset: usize, value: u32) {
     image[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
 }
@@ -139,18 +159,8 @@ pub fn pack(directory: &Path, output: &Path) -> Result<PackReport, String> {
     validate(&entries)?;
 
     // Assign each file its starting sector; data starts after the fixed superblock + table.
-    let mut bases = Vec::with_capacity(entries.len());
-    let mut next_sector = DATA_SECTOR;
-    for entry in &entries {
-        bases.push(next_sector);
-        next_sector += sector_count_for(entry.bytes.len())?;
-    }
-    let total_sectors = next_sector;
-    if total_sectors > MAX_SECTORS {
-        return Err(format!(
-            "the image exceeds {MAX_SECTORS} sectors (the kernel's VBFS limit)"
-        ));
-    }
+    let lengths: Vec<usize> = entries.iter().map(|entry| entry.bytes.len()).collect();
+    let (bases, total_sectors) = image_layout(&lengths)?;
     let image_len = total_sectors
         .checked_mul(SECTOR)
         .ok_or_else(|| String::from("the image size overflows the host address space"))?;
@@ -209,5 +219,30 @@ mod tests {
         assert_eq!(sector_count_for(1).unwrap(), 1);
         assert_eq!(sector_count_for(512).unwrap(), 1);
         assert_eq!(sector_count_for(513).unwrap(), 2);
+    }
+
+    #[test]
+    fn image_layout_accepts_exactly_max_sectors() {
+        // Fabricated lengths only: data sectors + DATA_SECTOR == MAX_SECTORS.
+        let lengths = [(MAX_SECTORS - DATA_SECTOR) * SECTOR];
+        let (bases, total) = image_layout(&lengths).unwrap();
+        assert_eq!(bases, [DATA_SECTOR]);
+        assert_eq!(total, MAX_SECTORS);
+    }
+
+    #[test]
+    fn image_layout_rejects_over_max_sectors() {
+        // One length of MAX_SECTORS*512, and a total of exactly MAX_SECTORS+1,
+        // both exceed the cap (error string preserved from pack()).
+        let expected =
+            format!("the image exceeds {MAX_SECTORS} sectors (the kernel's VBFS limit)");
+        assert_eq!(
+            image_layout(&[MAX_SECTORS * SECTOR]).unwrap_err(),
+            expected
+        );
+        assert_eq!(
+            image_layout(&[(MAX_SECTORS - DATA_SECTOR + 1) * SECTOR]).unwrap_err(),
+            expected
+        );
     }
 }

@@ -125,8 +125,8 @@ impl Disk {
         self.error
     }
 
-    fn offset(addr: u32) -> u32 {
-        addr.wrapping_sub(DISK_BASE)
+    fn offset(&self, addr: u32) -> u32 {
+        addr.wrapping_sub(self.base)
     }
 
     fn in_data_window(offset: u32) -> Option<usize> {
@@ -177,7 +177,7 @@ impl Disk {
     }
 
     fn read_register(&self, addr: u32) -> u32 {
-        match Self::offset(addr) & !3 {
+        match self.offset(addr) & !3 {
             LBA => self.lba,
             STATUS => {
                 let mut value = STATUS_READY;
@@ -192,7 +192,7 @@ impl Disk {
     }
 
     fn write_register(&mut self, addr: u32, value: u32) {
-        match Self::offset(addr) & !3 {
+        match self.offset(addr) & !3 {
             LBA => self.lba = value,
             CMD => self.command(value),
             _ => {}
@@ -212,7 +212,7 @@ impl core::fmt::Debug for Disk {
 
 impl Device for Disk {
     fn read8(&mut self, addr: u32) -> u8 {
-        let offset = Self::offset(addr);
+        let offset = self.offset(addr);
         if let Some(index) = Self::in_data_window(offset) {
             return self.window[index];
         }
@@ -221,7 +221,7 @@ impl Device for Disk {
     }
 
     fn write8(&mut self, addr: u32, value: u8) {
-        let offset = Self::offset(addr);
+        let offset = self.offset(addr);
         if let Some(index) = Self::in_data_window(offset) {
             self.window[index] = value;
             return;
@@ -234,7 +234,7 @@ impl Device for Disk {
     }
 
     fn read16(&mut self, addr: u32) -> u16 {
-        let offset = Self::offset(addr);
+        let offset = self.offset(addr);
         if let Some(index) = Self::in_data_window(offset) {
             if let Some(bytes) = self.window.get(index..index + 2) {
                 return u16::from_le_bytes([bytes[0], bytes[1]]);
@@ -246,7 +246,7 @@ impl Device for Disk {
     }
 
     fn write16(&mut self, addr: u32, value: u16) {
-        let offset = Self::offset(addr);
+        let offset = self.offset(addr);
         if let Some(index) = Self::in_data_window(offset) {
             if let Some(bytes) = self.window.get_mut(index..index + 2) {
                 bytes.copy_from_slice(&value.to_le_bytes());
@@ -262,7 +262,7 @@ impl Device for Disk {
     }
 
     fn read32(&mut self, addr: u32) -> u32 {
-        let offset = Self::offset(addr);
+        let offset = self.offset(addr);
         if let Some(index) = Self::in_data_window(offset) {
             if let Some(bytes) = self.window.get(index..index + 4) {
                 return u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
@@ -273,7 +273,7 @@ impl Device for Disk {
     }
 
     fn write32(&mut self, addr: u32, value: u32) {
-        let offset = Self::offset(addr);
+        let offset = self.offset(addr);
         if let Some(index) = Self::in_data_window(offset) {
             if let Some(bytes) = self.window.get_mut(index..index + 4) {
                 bytes.copy_from_slice(&value.to_le_bytes());
@@ -472,6 +472,58 @@ mod tests {
         assert_ne!(
             original.sector(1).expect("sector 1 exists"),
             clone.sector(1).expect("sector 1 exists")
+        );
+    }
+
+    #[test]
+    fn a_custom_base_is_used_for_all_registers() {
+        let custom_base: u32 = 0x0070_4000;
+        let mut disk = Disk::with_image(custom_base, &image());
+        assert_eq!(disk.base(), custom_base);
+
+        // Drive LBA/CMD/DATA via the custom base (32-bit accesses only).
+        disk.write32(custom_base + LBA, 1);
+        disk.write32(custom_base + CMD, CMD_READ);
+        assert!(!disk.error());
+        let expected = disk.sector(1).expect("sector 1 exists").to_vec();
+        assert_eq!(disk.window(), expected.as_slice());
+        assert_eq!(
+            disk.read32(custom_base + DATA),
+            u32::from_le_bytes([expected[0], expected[1], expected[2], expected[3]])
+        );
+        assert_eq!(disk.read32(custom_base + LBA), 1);
+        assert_eq!(disk.read32(custom_base + SECTOR_COUNT), 3);
+
+        disk.write32(custom_base + DATA, 0xDEAD_BEEF);
+        disk.write32(custom_base + CMD, CMD_WRITE);
+        assert!(!disk.error());
+        let sector1 = disk.sector(1).expect("sector 1 exists");
+        assert_eq!(
+            u32::from_le_bytes([sector1[0], sector1[1], sector1[2], sector1[3]]),
+            0xDEAD_BEEF
+        );
+        disk.write32(custom_base + CMD, CMD_READ);
+        let window_after = disk.window().to_vec();
+
+        // The same offsets at DISK_BASE do not alias the custom-base device:
+        // reads there see none of the state set via custom_base ...
+        assert_eq!(disk.read32(DISK_BASE + LBA), 0);
+        assert_eq!(disk.read32(DISK_BASE + SECTOR_COUNT), 0);
+        assert_eq!(disk.read32(DISK_BASE + DATA), 0);
+        // ... and writes there change nothing set via custom_base.
+        disk.write32(DISK_BASE + LBA, 2);
+        disk.write32(DISK_BASE + CMD, CMD_READ);
+        assert_eq!(
+            disk.read32(custom_base + LBA),
+            1,
+            "a write via DISK_BASE must not change the LBA set via custom_base"
+        );
+        assert_eq!(disk.window(), window_after.as_slice());
+        assert!(!disk.error());
+        let sector1 = disk.sector(1).expect("sector 1 exists");
+        assert_eq!(
+            u32::from_le_bytes([sector1[0], sector1[1], sector1[2], sector1[3]]),
+            0xDEAD_BEEF
         );
     }
 }
