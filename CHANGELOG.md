@@ -5,6 +5,29 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — two-class register allocation: callee-saved `s0`–`s5` for barrier-crossing intervals (2026-12-09)
+
+- **The temp-only allocator is now two-class** (`Language/vlang/src/backend/regalloc.rs`, emitter
+  in `backend/emit.rs`): a single-definition temporary whose live interval spans a
+  Call/Syscall/MemCopy barrier takes callee-saved `s0`–`s5` (s-only — it spills rather than
+  taking a caller-saved register the barrier would clobber); a non-crossing temporary prefers
+  `t3`–`t13` and overflows into `s0`–`s5` only under pressure. Multi-def and `AddrSlot` pins
+  stay spilled regardless. A function saves exactly its assigned `s` registers after frame
+  setup and restores them on the return epilogue, in slots below the spill slots so
+  `ra`/`fp`/arg/spill offsets do not move (`frame = 40 + 4·n_spilled + 4·n_saved_s +
+  aggregates`; no contract change — ABI §2 already designated `s0`–`s5` callee-saved).
+  `core.ir` is byte-unchanged and the `core.asm` golden regenerated via the updater is
+  byte-identical; the `struct_copy` asm FNV was re-pinned. New backend tests pin
+  crossing→`s`, short→`t`, exact save/restore sets, and the multi-def/`AddrSlot` spill pins;
+  making crossing intervals s-ineligible or dropping the save/restore emission each fail
+  their test, and the large-frame MMIO test still passes (its spilled truncate temp is
+  loaded through `t2` before the device address; an emit-order swap fails it). Drift
+  founder-accepted (option A) before the parity re-pin: per-function save/restore slots grow
+  the kernel by +856 B and every app image by +192…+496 B (disk 218 → 220 sectors), so the
+  canonical transcript differs in the `disk:` count and `ls` sizes only (`eeaaa1ff…`),
+  fetched +217,733 (38,249,750), both runners re-pinned. Wasm module now 307,836 B
+  (`ddb4b836…`). The `v0.1.0` tag is unmoved.
+
 ### Added — non-blocking `poll_key` syscall 20 + snake self-advance (2026-12-09)
 
 - **ADR-0003 appends syscall 20, `poll_key`** (`OS/kernel/syscall.vl`, `errors.vl`, `libv.vl`;

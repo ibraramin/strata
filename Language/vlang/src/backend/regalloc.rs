@@ -3,17 +3,22 @@
 //! Runs at the [`super::compile`] seam, after IR lowering/dumping and before emission, so the IR
 //! text and goldens are untouched. Allocation is deliberately narrow:
 //!
-//! - Only single-definition virtual registers may be allocated, and only to the caller-saved
-//!   physical registers `t3`–`t13`. `t0`–`t2` stay the emission scratch protocol, and `a*`, `s*`,
-//!   `sn`/`t14` are never assigned here (`s0`–`s5` allocation is a deferred follow-up).
-//! - The following are pinned to (compacted) spill slots:
+//! - Only single-definition virtual registers may be allocated. `t0`–`t2` stay the emission
+//!   scratch protocol, and `a*`, `sn`/`t14` are never assigned here. Allocation is two-class:
+//!   an interval that spans a `Call`/`Syscall`/`MemCopy` barrier (the interval defined *by*
+//!   such an op's own result does not count) prefers the callee-saved `s0`–`s5` pool, and is
+//!   s-only: if no `s` register is free it spills rather than taking a caller-saved register
+//!   the barrier would clobber. A non-crossing interval prefers the caller-saved `t3`–`t13`
+//!   pool first and overflows into `s0`–`s5` only under pressure, so short intervals never
+//!   burn callee-saved registers (whose save/restore slots are per-function costs).
+//! - The following are pinned to (compacted) spill slots regardless of barriers:
 //!   - multi-definition vregs (including scalar binding vregs reassigned through `Copy`), and
 //!     vregs with no definition;
 //!   - any `AddrSlot` target: its address is materialised as `fp + slot`, and writes through
-//!     that pointer bypass the vreg, so the value must live in memory;
-//!   - any vreg whose live interval spans a `Call`/`Syscall`/`MemCopy` op (the interval defined
-//!     *by* such an op's own result does not count): those ops clobber caller-saved registers.
+//!     that pointer bypass the vreg, so the value must live in memory.
 //! - Candidates that lose the linear scan to register pressure also fall back to a spill slot.
+//!   Functions assigned any `s` register record that set (ascending) in [`RegAlloc::used_s`]
+//!   so the emitter can save/restore exactly those registers.
 //!
 //! Liveness is a backward dataflow over basic blocks built from the flat op list
 //! (`Label`/`Jump`/`BranchIfZero`/`Ret`). The scan is order-stable: intervals are processed by
@@ -24,10 +29,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::ir::{Function, Op, Program, VReg};
 
-/// Physical registers available to the allocator, lowest first.
-const ALLOCATABLE: [&str; 11] = [
+/// Caller-saved physical registers, lowest first: the first pool for non-crossing intervals.
+const T_POOL: [&str; 11] = [
     "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", "t11", "t12", "t13",
 ];
+/// Callee-saved physical registers (ABI §2), lowest first: the first (and only) pool for
+/// barrier-crossing intervals, and the overflow pool for non-crossing ones.
+const S_POOL: [&str; 6] = ["s0", "s1", "s2", "s3", "s4", "s5"];
 
 /// Allocation result for one function: a physical register name per allocated vreg, or a compact
 /// spill-slot index per pinned/spilled vreg. Exactly one of the two is set per vreg.
@@ -37,6 +45,9 @@ pub(crate) struct RegAlloc {
     spill_index: Vec<Option<u32>>,
     /// Number of spill slots (pinned + pressure-spilled vregs).
     pub(crate) n_spilled: u32,
+    /// Callee-saved registers actually assigned in this function, ascending (`s0` first).
+    /// The emitter saves/restores exactly these.
+    pub(crate) used_s: Vec<&'static str>,
 }
 
 impl RegAlloc {
@@ -325,9 +336,11 @@ pub(crate) fn allocate(function: &Function) -> RegAlloc {
         }
     }
 
-    // Pin candidates whose interval spans a barrier op (a barrier that defines the vreg itself
-    // does not count: the result is materialised after the call returns).
-    let mut eligible: Vec<(usize, u32, usize)> = Vec::new(); // (start, vreg, end)
+    // Classify candidates by whether their interval spans a barrier op (a barrier that defines
+    // the vreg itself does not count: the result is materialised after the call returns).
+    // Crossing intervals are s-only (a `t` register would be clobbered by the barrier);
+    // non-crossing intervals prefer `t` and only overflow into `s` under pressure.
+    let mut eligible: Vec<(usize, u32, usize, bool)> = Vec::new(); // (start, vreg, end, crosses)
     for reg in 0..nregs {
         let Some((start, end)) = intervals[reg] else {
             continue;
@@ -335,32 +348,56 @@ pub(crate) fn allocate(function: &Function) -> RegAlloc {
         let spans_barrier = barriers
             .iter()
             .any(|&(pos, dst)| start < pos && pos < end && dst != Some(reg as VReg));
-        if !spans_barrier {
-            eligible.push((start, reg as u32, end));
-        }
+        eligible.push((start, reg as u32, end, spans_barrier));
     }
     eligible.sort();
 
-    // Linear scan: lowest free register first; pressure spill leaves the vreg unassigned.
+    // Two-class linear scan: crossing -> s only (else spill); non-crossing -> t, then s.
+    // Pressure spill leaves the vreg unassigned, as before.
     let mut phys: Vec<Option<&'static str>> = vec![None; nregs];
-    let mut free: BTreeSet<usize> = (0..ALLOCATABLE.len()).collect();
-    let mut active: Vec<(usize, usize)> = Vec::new(); // (end, phys index)
-    for (start, reg, end) in eligible {
-        active.retain(|&(active_end, phys_index)| {
+    let mut free_t: BTreeSet<usize> = (0..T_POOL.len()).collect();
+    let mut free_s: BTreeSet<usize> = (0..S_POOL.len()).collect();
+    let mut active: Vec<(usize, bool, usize)> = Vec::new(); // (end, is_s_pool, index in pool)
+    for (start, reg, end, crosses) in eligible {
+        active.retain(|&(active_end, is_s, index)| {
             if active_end < start {
-                free.insert(phys_index);
+                if is_s {
+                    free_s.insert(index);
+                } else {
+                    free_t.insert(index);
+                }
                 false
             } else {
                 true
             }
         });
-        let Some(&choice) = free.iter().next() else {
+        let choice: Option<(bool, usize)> = if crosses {
+            free_s.iter().next().map(|&index| (true, index))
+        } else {
+            free_t
+                .iter()
+                .next()
+                .map(|&index| (false, index))
+                .or_else(|| free_s.iter().next().map(|&index| (true, index)))
+        };
+        let Some((is_s, index)) = choice else {
             continue;
         };
-        free.remove(&choice);
-        phys[reg as usize] = Some(ALLOCATABLE[choice]);
-        active.push((end, choice));
+        if is_s {
+            free_s.remove(&index);
+            phys[reg as usize] = Some(S_POOL[index]);
+        } else {
+            free_t.remove(&index);
+            phys[reg as usize] = Some(T_POOL[index]);
+        }
+        active.push((end, is_s, index));
     }
+
+    let used_s: Vec<&'static str> = S_POOL
+        .iter()
+        .copied()
+        .filter(|name| phys.iter().any(|assigned| *assigned == Some(*name)))
+        .collect();
 
     // Compact spill slots over every unassigned vreg, in vreg order.
     let mut spill_index: Vec<Option<u32>> = vec![None; nregs];
@@ -376,5 +413,6 @@ pub(crate) fn allocate(function: &Function) -> RegAlloc {
         phys,
         spill_index,
         n_spilled: next_spill,
+        used_s,
     }
 }

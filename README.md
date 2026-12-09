@@ -51,7 +51,7 @@ backend + spark), `vgpu`, `vdev` (UART/timer/keyboard/disk), `vrun`
 `wasm32-unknown-unknown` as `Showcase/vshow` — a raw C-ABI module with no imports that boots V-OS
 to a shell on a static page (screen, UART terminal, instruction trace, architecture docs). The
 native CLI and the wasm module agree byte for byte: the canonical smoke transcript sha256 is
-identical and both fetch 38,032,017 instructions. S9 closed the buffer session with a
+identical and both fetch 38,249,750 instructions. S9 closed the buffer session with a
 clean-clone proof and the 60-second demo runbook in `docs/DEMO.md`; no known cut-list items
 were taken — every never-cut metric is met.
 

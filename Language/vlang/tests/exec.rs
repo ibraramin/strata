@@ -231,9 +231,12 @@ fn aggregate_codegen_is_deterministic() {
     assert!(first.asm.contains("call __memcpy"), "fixture must exercise aggregate copies");
     // Cross-process/regression pin: the aggregate codegen output is byte-stable. If this changes,
     // the change is deliberate — regenerate the constant with the observed value.
+    // (Re-pinned for two-class allocation: temps live across `__memcpy` calls now take
+    // callee-saved `s` registers instead of spill slots. Value observed identically in two
+    // independent test processes.)
     assert_eq!(
         fnv1a(first.asm.as_bytes()),
-        0x1ed6_a93e_90a9_d828,
+        0xdfb0_ebb6_8398_9b6d,
         "aggregate asm changed; regenerate this pin deliberately"
     );
 }

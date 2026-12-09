@@ -676,7 +676,8 @@ fn large_frame_mmio_write_targets_the_device() {
         source.push_str(&format!("    var x{index}: i32 = {index};\n    x{index} = x{index};\n"));
     }
     // Keep thirty single-def `let` bindings live across the MMIO write (all used in the return
-    // sum below). That register pressure spills the value temps defined at the write: `name`
+    // sum below). That still exceeds the whole two-class pool (11 `t` + 6 `s` for
+    // non-crossing intervals), so the pressure spills the value temps defined at the write: `name`
     // lowering copies the binding `v` to a fresh temp and truncates it for `u8`, and it is that
     // spilled truncate temp — not the pinned binding `v` itself — that is the `MmioWrite` value
     // operand. (The loading of `v`'s own slot for the `v = v` copy is a different slot; the
@@ -850,6 +851,169 @@ fn main() -> i32 {
     let (status, transcript) = run(source);
     assert_eq!(status, 0);
     assert!(transcript.is_empty());
+}
+
+#[test]
+fn barrier_crossing_temp_gets_callee_saved_register() {
+    // The `40` temp is defined before `call id` and used after it (the `+`), so its interval
+    // crosses the call: it must take an `s` register, not a caller-saved `t` and not a spill.
+    let source = r#"
+fn id(x: i32) -> i32 { return x; }
+#[entry]
+fn main() -> i32 { let y: i32 = 40 + id(2); return y; }
+"#;
+    let compiled = compile_source(source).expect("crossing program compiles");
+    let asm = &compiled.asm;
+    assert!(
+        asm.contains("mv s0, t0"),
+        "the barrier-crossing temp must be materialised into s0:\n{asm}"
+    );
+    assert!(
+        asm.contains("mv t0, s0"),
+        "the barrier-crossing temp must be read back from s0 after the call:\n{asm}"
+    );
+    let (status, transcript) = run(source);
+    assert_eq!(status, 42);
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn non_crossing_temp_prefers_caller_saved_register() {
+    // No barrier is crossed, so the `t` pool suffices and no callee-saved register (with its
+    // per-function save/restore cost) may be burned.
+    let source = r#"
+#[entry]
+fn main() -> i32 { let y: i32 = 40 + 2; return y; }
+"#;
+    let compiled = compile_source(source).expect("short program compiles");
+    let asm = &compiled.asm;
+    assert!(asm.contains("mv t3, t0"), "short temps use t3 first:\n{asm}");
+    for reg in ["s0", "s1", "s2", "s3", "s4", "s5"] {
+        assert!(
+            !asm.contains(reg),
+            "no s register may be assigned when the t pool suffices (found {reg}):\n{asm}"
+        );
+    }
+    let (status, transcript) = run(source);
+    assert_eq!(status, 42);
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn assigned_s_registers_are_saved_and_restored_exactly() {
+    // Two temps are live across the second call: the first `id` result (s0) and the `20`
+    // temp (s1). The prologue must save exactly {s0, s1} (below the spill slots: here
+    // n_spilled = 0, so fp-44/fp-48) and the single return epilogue must restore exactly
+    // those, before the `ra` restore.
+    let source = r#"
+fn id(x: i32) -> i32 { return x; }
+#[entry]
+fn main() -> i32 { let y: i32 = id(2) + (20 + id(3)); return y; }
+"#;
+    let compiled = compile_source(source).expect("two-crossing program compiles");
+    let asm = &compiled.asm;
+    for reg in ["s0", "s1"] {
+        assert_eq!(
+            asm.matches(&format!("sw {reg}, ")).count(),
+            1,
+            "exactly one prologue save for {reg}:\n{asm}"
+        );
+        assert_eq!(
+            asm.matches(&format!("lw {reg}, ")).count(),
+            1,
+            "exactly one epilogue restore for {reg}:\n{asm}"
+        );
+    }
+    assert!(asm.contains("sw s0, -44(fp)"), "s0 save slot:\n{asm}");
+    assert!(asm.contains("sw s1, -48(fp)"), "s1 save slot:\n{asm}");
+    assert!(asm.contains("lw s0, -44(fp)"), "s0 restore slot:\n{asm}");
+    assert!(asm.contains("lw s1, -48(fp)"), "s1 restore slot:\n{asm}");
+    for reg in ["s2", "s3", "s4", "s5"] {
+        assert!(!asm.contains(reg), "unassigned {reg} must not appear:\n{asm}");
+    }
+    let save_pos = asm.find("sw s0,").expect("prologue save present");
+    let body_pos = asm.find("li t0,").expect("body present");
+    assert!(
+        save_pos < body_pos,
+        "the s saves must follow frame setup and precede the body:\n{asm}"
+    );
+    let ret_label = asm.find("__vl.Lmain.ret:").expect("return label present");
+    let restore_pos = asm.find("lw s1,").expect("epilogue restore present");
+    let ra_restore = asm[ret_label..]
+        .find("lw ra,")
+        .map(|offset| ret_label + offset)
+        .expect("ra restore present");
+    assert!(
+        ret_label < restore_pos && restore_pos < ra_restore,
+        "s restores belong on the return epilogue, before the ra restore:\n{asm}"
+    );
+    let (status, transcript) = run(source);
+    assert_eq!(status, 25);
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn multi_def_and_addr_slot_crossing_barrier_stay_spilled() {
+    // Multi-def pin: the binding vreg for `x` is defined twice (init + reassignment), so it
+    // stays in spill slot 0 (fp-44) even though an interval derived from it crosses the
+    // call. The single-def snapshot copy feeding the `+` is a distinct vreg and may take
+    // s0; the binding vreg itself must be stored to / loaded from its slot.
+    let multi_def = r#"
+fn id(x: i32) -> i32 { return x; }
+#[entry]
+fn main() -> i32 { var x: i32 = 40; let y: i32 = x + id(2); x = x + 1; return y + x; }
+"#;
+    let compiled = compile_source(multi_def).expect("multi-def program compiles");
+    let main_ir = compiled
+        .ir
+        .split("fn main")
+        .nth(1)
+        .expect("IR contains main");
+    assert_eq!(
+        main_ir.matches("\n  v0 =").count(),
+        2,
+        "the premise is a two-definition binding vreg:\n{}",
+        compiled.ir
+    );
+    assert_eq!(
+        compiled.asm.matches("sw t0, -44(fp)").count(),
+        2,
+        "both definitions of the multi-def binding must land in its spill slot:\n{}",
+        compiled.asm
+    );
+    assert!(
+        compiled.asm.contains("lw t0, -44(fp)"),
+        "the multi-def binding must be reloaded from its spill slot:\n{}",
+        compiled.asm
+    );
+    let (status, _) = run(multi_def);
+    assert_eq!(status, 83);
+
+    // AddrSlot pin: `&x` materialises the address of `x`'s pinned slot (v0), so that vreg's
+    // value must live in memory at that slot even though its snapshot copy crosses the call.
+    let addr_slot = r#"
+fn id(x: i32) -> i32 { return x; }
+#[entry]
+fn main() -> i32 { var x: i32 = 40; let p: *i32 = &x; let y: i32 = x + id(2); return y + *p; }
+"#;
+    let compiled = compile_source(addr_slot).expect("addr-slot program compiles");
+    assert!(
+        compiled.ir.contains("addr.slot v0"),
+        "the premise is an AddrSlot target on the binding vreg:\n{}",
+        compiled.ir
+    );
+    assert!(
+        compiled.asm.contains("addi t0, fp, -44"),
+        "the AddrSlot target address must be its own spill slot:\n{}",
+        compiled.asm
+    );
+    assert!(
+        compiled.asm.contains("sw t0, -44(fp)"),
+        "the AddrSlot target value must be stored to its spill slot:\n{}",
+        compiled.asm
+    );
+    let (status, _) = run(addr_slot);
+    assert_eq!(status, 82);
 }
 
 #[test]

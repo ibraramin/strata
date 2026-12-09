@@ -1,10 +1,14 @@
 //! Deterministic IR → vasm emission.
 //!
 //! Hybrid emission over a linear scan ([`super::regalloc`]): allocated temporaries live in
-//! `t3`–`t13` (operands are copied to `t0`/`t1`, results canonicalised in the working register
-//! then copied to the physical register); pinned/spilled vregs keep one compacted 4-byte frame
-//! slot each. `t2` stays the address scratch for frame offsets outside the signed 12-bit
-//! immediate range (the conservative guard in `memory`/`frame_address`) and for static symbols.
+//! `t3`–`t13`, or in callee-saved `s0`–`s5` when their interval crosses a barrier (or `t`
+//! pressure overflows) (operands are copied to `t0`/`t1`, results canonicalised in the working
+//! register then copied to the physical register); pinned/spilled vregs keep one compacted
+//! 4-byte frame slot each. A function assigned any `s` registers saves exactly those after
+//! frame setup and restores them on the return-label epilogue (before `ra`/`fp` restore), in
+//! slots below the spill slots so existing fixed offsets do not move. `t2` stays the address
+//! scratch for frame offsets outside the signed 12-bit immediate range (the conservative
+//! guard in `memory`/`frame_address`) and for static symbols.
 
 use std::fmt::Write;
 
@@ -22,19 +26,21 @@ const ARG_BASE: i64 = -12;
 /// Frame slot of spill slot 0, relative to `fp`.
 const VREG_BASE: i64 = -44;
 
-/// Frame size in bytes for `n_spilled` spill slots (always a multiple of 4).
-fn frame_size(n_spilled: u32) -> i64 {
-    // ra (4) + saved fp (4) + 8 argument scratch slots (32) + one slot per spilled vreg.
-    40 + 4 * i64::from(n_spilled)
+/// Frame size in bytes for `n_spilled` spill slots plus `n_saved_s` callee-saved registers
+/// (always a multiple of 4).
+fn frame_size(n_spilled: u32, n_saved_s: u32) -> i64 {
+    // ra (4) + saved fp (4) + 8 argument scratch slots (32) + one slot per spilled vreg
+    // + one slot per saved callee-saved register (below the spill slots).
+    40 + 4 * i64::from(n_spilled) + 4 * i64::from(n_saved_s)
 }
 
 /// Places aggregate frame allocations below the virtual-register slots.
 ///
 /// Each allocation is aligned so that `fp + offset` satisfies its natural alignment (`fp` is at
 /// least 4-byte aligned), fills downward, and the total frame stays a multiple of 4. With no
-/// allocations the frame is exactly `frame_size(nregs)` (the S4a layout).
-fn local_offsets(function: &Function, n_spilled: u32) -> (Vec<i64>, i64) {
-    let mut base = frame_size(n_spilled);
+/// allocations the frame is exactly `frame_size(n_spilled, n_saved_s)` (the S4a layout when both are 0).
+fn local_offsets(function: &Function, alloc: &RegAlloc) -> (Vec<i64>, i64) {
+    let mut base = frame_size(alloc.n_spilled, alloc.used_s.len() as u32);
     let mut offsets = Vec::with_capacity(function.locals.len());
     for slot in &function.locals {
         let size = i64::from(slot.size.max(1));
@@ -45,6 +51,13 @@ fn local_offsets(function: &Function, n_spilled: u32) -> (Vec<i64>, i64) {
         base = end;
     }
     (offsets, (base + 3) / 4 * 4)
+}
+
+/// Offset of the `index`-th saved callee-saved register, relative to `fp`. Saved-`s` slots
+/// sit below the spill slots (after the arg-scratch region), so `ra`/`fp`/arg/spill offsets
+/// never move when a function starts using `s` registers.
+fn saved_s_offset(alloc: &RegAlloc, index: usize) -> i64 {
+    VREG_BASE - 4 * i64::from(alloc.n_spilled) - 4 * index as i64
 }
 
 /// Offset of a spilled vreg's compacted slot, relative to `fp`.
@@ -70,19 +83,27 @@ pub(crate) fn emit(program: &Program, allocations: &[RegAlloc]) -> String {
 }
 
 fn emit_function(out: &mut String, function: &Function, alloc: &RegAlloc) {
-    let (local_offsets, frame) = local_offsets(function, alloc.n_spilled);
+    let (local_offsets, frame) = local_offsets(function, alloc);
     let _ = writeln!(out, "{}:", function.name);
 
     add_immediate(out, "sp", "sp", -frame);
     memory(out, "sw", "ra", "sp", frame + RA_OFFSET);
     memory(out, "sw", "fp", "sp", frame + FP_OFFSET);
     add_immediate(out, "fp", "sp", frame);
+    // Callee-saved discipline (ABI §2): save exactly the assigned `s` registers. Halt/
+    // Unreachable exits bypass this function's epilogue as before and need no restore.
+    for (index, reg) in alloc.used_s.iter().enumerate() {
+        memory(out, "sw", reg, "fp", saved_s_offset(alloc, index));
+    }
 
     for op in &function.ops {
         emit_op(out, function, &local_offsets, alloc, op);
     }
 
     let _ = writeln!(out, "{}:", return_label(&function.name));
+    for (index, reg) in alloc.used_s.iter().enumerate() {
+        memory(out, "lw", reg, "fp", saved_s_offset(alloc, index));
+    }
     memory(out, "lw", "ra", "sp", frame + RA_OFFSET);
     memory(out, "lw", "fp", "sp", frame + FP_OFFSET);
     add_immediate(out, "sp", "sp", frame);
