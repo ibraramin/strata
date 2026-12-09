@@ -2,6 +2,16 @@
 
 ## Current
 
+- **Post-v0.1.0 focused `vmachine` `step_once` unit tests landed (2026-12-09):** founder
+  pick-one (the parity-session R1 follow-up) implemented test-only — 9 in-crate
+  `#[cfg(test)]` tests appended to `Vm/src/lib.rs` (+277 lines, single hunk, zero shipped-code
+  change) pinning WFI fast-forward, budget precedence (incl. wakeable-Suspended fast-forwards
+  before `SliceExhausted` returns), and GPU drain-error via a hand-built GPU-only bus;
+  `TimerMissing` documented unreachable-by-construction (no fake test). Mutations M1–M3 each
+  killed and undone; S9 gate 7/7, workspace 544/0/2, transcript `6217341e…`/framebuffer
+  `03b7ea3b…`/fetched `37880076` identical, wasm unchanged 296,658 B sha `b1c80b94…`; fresh
+  `step-tests-*.png` @vision PASS/PASS. Panel R1/R2/Q1/Q2 APPROVED, zero blocking (R1
+  suggestions recorded as follow-ups). Tag `v0.1.0` still at `a648f81`.
 - **Post-v0.1.0 parity golden + shared `vmachine` core landed (2026-12-09):** founder pick-one
   implemented golden-first — native `parity_golden` and the Node smoke now pin identical
   transcript/framebuffer FNV-1a constants and fetched/instr count 37,880,076 on the same
@@ -127,13 +137,20 @@
   GPU-error handling, status/exit mapping) kept in vrun/vshow; constants unchanged
   post-extraction. R1 suggestion (recorded, not blocking): focused `step_once` unit tests
   for WFI/budget-precedence/GPU-drain-error outcomes.
+- (Step tests) Founder pick-one landed: that R1 suggestion is now implemented — 9 tests in
+  `Vm/src/lib.rs` `#[cfg(test)]` pin `step_once` WFI fast-forward/deadlock, budget precedence
+  (state beats budget; wakeable-Suspended fast-forwards before `SliceExhausted` returns), and
+  GPU drain-error (hand-built GPU-only bus, exact record/message, submit stays pending);
+  mutations M1–M3 killed. New R1 suggestions recorded as follow-ups: mtval/pc both 0 in the
+  ebreak test, loop-top timer sync unpinned, no masked-`mie` case.
 
 ## In progress
 
 - Nothing. S9 is complete and tagged `v0.1.0` at `a648f81`; the post-v0.1.0 stale-OS
-  check, `vshow` status-path tests, console-scroll optimisation and parity golden +
-  shared `vmachine` core are landed and verified (see Current). The post-tag verification
-  found only the stale tag-pending record, corrected in that session.
+  check, `vshow` status-path tests, console-scroll optimisation, parity golden +
+  shared `vmachine` core and focused `step_once` unit tests are landed and verified
+  (see Current). The post-tag verification found only the stale tag-pending record,
+  corrected in that session.
 
 ## Next up (in order)
 

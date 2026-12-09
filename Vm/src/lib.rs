@@ -479,3 +479,280 @@ pub fn step_once(machine: &mut Machine, want_fetch: bool, budget: Budget) -> Ste
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vcpu::Device as _;
+
+    // Note: `DeadlockKind::TimerMissing` is unreachable by construction and deliberately has
+    // no test here: the fast-forward branch is entered only when `timer_can_assert` (which
+    // requires `device_as::<Timer>(TIMER_BASE)` to be `Some`) already held, so the timer
+    // device cannot be missing when that branch re-borrows it.
+
+    /// Tick size handed to `boot`: large enough that retiring the single `wfi` word does not
+    /// itself reach the deadline, so only the fast-forward can move `MTIME` there.
+    const TICK_INSTRS: u64 = 50_000;
+    /// Small future `MTIMECMP_LO` deadline used by the wakeable-`WFI` setups.
+    const DEADLINE: u32 = 10;
+    /// Timer register offsets (MEMORY-MAP §5), mirrored from the device model.
+    const TIMER_MTIMECMP_LO: u32 = 0x08;
+    const TIMER_CTRL: u32 = 0x10;
+
+    fn boot_source(source: &str) -> Machine {
+        let image = vasm::assemble(source, 0).expect("synthetic program assembles");
+        boot(&image, TICK_INSTRS, &[], &[]).expect("synthetic program boots")
+    }
+
+    fn arm_timer(machine: &mut Machine, deadline: u32) {
+        let timer = machine
+            .bus_mut()
+            .device_as_mut::<Timer>(TIMER_BASE)
+            .expect("boot maps a timer");
+        timer.write32(TIMER_BASE + TIMER_CTRL, 1);
+        timer.write32(TIMER_BASE + TIMER_MTIMECMP_LO, deadline);
+    }
+
+    fn timer_mtime(machine: &Machine) -> u64 {
+        machine
+            .bus()
+            .device_as::<Timer>(TIMER_BASE)
+            .expect("boot maps a timer")
+            .mtime()
+    }
+
+    /// Steps with `Budget::Available` until the machine suspends in `WFI`.
+    fn step_until_suspended(machine: &mut Machine) {
+        let mut suspended = false;
+        let mut last = None;
+        for _ in 0..16 {
+            let outcome = step_once(machine, false, Budget::Available);
+            suspended = matches!(
+                outcome,
+                StepOutcome::Stepped(StepRecord {
+                    result: StepResult::Suspended,
+                    ..
+                })
+            );
+            last = Some(outcome);
+            if suspended {
+                break;
+            }
+        }
+        assert!(
+            suspended,
+            "machine did not suspend within 16 steps; last outcome {last:?}"
+        );
+        assert_eq!(machine.state(), State::Suspended);
+    }
+
+    /// Boots a bare `wfi` program and steps it into `Suspended`; when `armed`, the timer is
+    /// enabled with a future deadline and `mie` bit 0 set *before* stepping (the wakeable
+    /// setup shared by the fast-forward and budget-precedence pins).
+    fn suspended_wfi(armed: bool) -> Machine {
+        let mut machine = boot_source("_start:\n    wfi\n");
+        if armed {
+            arm_timer(&mut machine, DEADLINE);
+            assert!(machine.set_csr(csr::MIE, 1));
+        }
+        step_until_suspended(&mut machine);
+        machine
+    }
+
+    #[test]
+    fn wfi_fast_forward_wakes_at_deadline_without_retiring() {
+        let mut machine = suspended_wfi(true);
+        let wfi_pc = machine.pc();
+        let count_before = machine.instr_count();
+        assert_eq!(timer_mtime(&machine), 0, "deadline is still in the future");
+
+        let outcome = step_once(&mut machine, false, Budget::Available);
+
+        assert_eq!(
+            outcome,
+            StepOutcome::Stepped(StepRecord {
+                pc: wfi_pc,
+                word: None,
+                next: wfi_pc + 4,
+                result: StepResult::Executed,
+            })
+        );
+        assert_eq!(timer_mtime(&machine), u64::from(DEADLINE));
+        assert_eq!(machine.instr_count(), count_before);
+        assert_eq!(machine.state(), State::Running);
+    }
+
+    #[test]
+    fn bare_wfi_deadlocks_at_step_once() {
+        let mut machine = suspended_wfi(false);
+        let count_before = machine.instr_count();
+
+        let outcome = step_once(&mut machine, false, Budget::Available);
+
+        assert_eq!(outcome, StepOutcome::Deadlock(DeadlockKind::Suspended));
+        assert_eq!(machine.state(), State::Suspended);
+        assert_eq!(machine.instr_count(), count_before);
+    }
+
+    #[test]
+    fn budget_session_exhausted_on_running_machine_does_not_step() {
+        let mut machine = boot_source("_start:\n    li a0, 0\n    halt\n");
+        let pc_before = machine.pc();
+
+        let outcome = step_once(&mut machine, false, Budget::SessionExhausted);
+
+        assert_eq!(outcome, StepOutcome::BudgetExhausted);
+        assert_eq!(machine.instr_count(), 0);
+        assert_eq!(machine.pc(), pc_before);
+    }
+
+    #[test]
+    fn budget_slice_exhausted_on_running_machine_does_not_step() {
+        let mut machine = boot_source("_start:\n    li a0, 0\n    halt\n");
+        let pc_before = machine.pc();
+
+        let outcome = step_once(&mut machine, false, Budget::SliceExhausted);
+
+        assert_eq!(outcome, StepOutcome::SliceExhausted);
+        assert_eq!(machine.instr_count(), 0);
+        assert_eq!(machine.pc(), pc_before);
+    }
+
+    #[test]
+    fn halted_state_beats_session_budget() {
+        let mut machine = boot_source("_start:\n    li a0, 7\n    halt\n");
+        for _ in 0..16 {
+            match step_once(&mut machine, false, Budget::Available) {
+                StepOutcome::Stepped(record) if record.result == StepResult::Halted => break,
+                StepOutcome::Stepped(_) => {}
+                other => panic!("expected Stepped steps to halt, got {other:?}"),
+            }
+        }
+        assert_eq!(machine.state(), State::Halted { status: 7 });
+        let count_before = machine.instr_count();
+
+        let outcome = step_once(&mut machine, false, Budget::SessionExhausted);
+
+        assert_eq!(outcome, StepOutcome::Halted { status: 7 });
+        assert_eq!(machine.instr_count(), count_before);
+    }
+
+    #[test]
+    fn unhandled_trap_state_beats_slice_budget() {
+        let mut machine = boot_source("_start:\n    ebreak\n");
+        // One available step executes the `ebreak` into the unhandled-trap state.
+        let first = step_once(&mut machine, false, Budget::Available);
+        assert_eq!(
+            first,
+            StepOutcome::Stepped(StepRecord {
+                pc: 0,
+                word: None,
+                next: 0,
+                result: StepResult::UnhandledTrap,
+            })
+        );
+        let count_before = machine.instr_count();
+
+        let outcome = step_once(&mut machine, false, Budget::SliceExhausted);
+
+        // Cause 3 is `CAUSE_BREAKPOINT` (`Cpu/src/csr.rs`); `ebreak` traps with `mtval == 0`.
+        assert_eq!(
+            outcome,
+            StepOutcome::UnhandledTrap {
+                cause: 3,
+                mtval: 0,
+                pc: 0,
+            }
+        );
+        assert_eq!(machine.instr_count(), count_before);
+    }
+
+    #[test]
+    fn deadlocked_suspended_beats_session_budget() {
+        let mut machine = suspended_wfi(false);
+        let count_before = machine.instr_count();
+
+        let outcome = step_once(&mut machine, false, Budget::SessionExhausted);
+
+        assert_eq!(outcome, StepOutcome::Deadlock(DeadlockKind::Suspended));
+        assert_eq!(machine.state(), State::Suspended);
+        assert_eq!(machine.instr_count(), count_before);
+    }
+
+    #[test]
+    fn wakeable_suspended_fast_forwards_before_slice_budget_returns() {
+        let mut machine = suspended_wfi(true);
+        let wfi_pc = machine.pc();
+        let count_before = machine.instr_count();
+        assert_eq!(timer_mtime(&machine), 0);
+
+        let outcome = step_once(&mut machine, false, Budget::SliceExhausted);
+
+        // The slice budget wins the return value, but the state handling (and its timer
+        // fast-forward side effect) has already happened by the time it is consulted.
+        assert_eq!(outcome, StepOutcome::SliceExhausted);
+        assert_eq!(timer_mtime(&machine), u64::from(DEADLINE));
+        assert_eq!(machine.state(), State::Suspended);
+        assert_eq!(machine.pc(), wfi_pc);
+        assert_eq!(machine.instr_count(), count_before);
+    }
+
+    #[test]
+    fn gpu_submit_without_framebuffer_is_drain_error_and_stays_pending() {
+        // Hand-build a machine with only the GPU mapped (no framebuffer `Vram`), so
+        // `drain_gpu`'s `split_mut(FB_BASE, GPU_BASE)` must fail after the `SUBMIT` store.
+        let image = vasm::assemble(
+            "_start:\n    li t0, 0x00600024\n    li t1, 1\n    sw t1, 0(t0)\n    halt\n",
+            0,
+        )
+        .expect("synthetic program assembles");
+        let sw_pc = vasm::disassemble_image(&image)
+            .into_iter()
+            .find(|line| line.text.starts_with("sw "))
+            .expect("program stores to SUBMIT")
+            .addr;
+
+        let mut bus = Bus::new();
+        bus.map(GPU_BASE, GPU_SIZE, Gpu::new())
+            .expect("GPU maps alone");
+        let mut machine = Machine::new(bus);
+        assert!(machine
+            .bus_mut()
+            .ram_mut()
+            .load(image.load_addr, &image.payload));
+        machine.set_pc(image.entry);
+        machine.set_gpr(2, image.stack_top);
+
+        let mut outcome = None;
+        for _ in 0..16 {
+            match step_once(&mut machine, false, Budget::Available) {
+                StepOutcome::Stepped(_) => {}
+                other => {
+                    outcome = Some(other);
+                    break;
+                }
+            }
+        }
+        let outcome = outcome.expect("the SUBMIT store ends stepping with a drain error");
+
+        assert_eq!(
+            outcome,
+            StepOutcome::GpuDrainError {
+                record: StepRecord {
+                    pc: sw_pc,
+                    word: None,
+                    next: sw_pc + 4,
+                    result: StepResult::Executed,
+                },
+                message: String::from(
+                    "a GPU submit was issued but the framebuffer/GPU devices are not mapped",
+                ),
+            }
+        );
+        let gpu = machine
+            .bus()
+            .device_as::<Gpu>(GPU_BASE)
+            .expect("GPU is mapped");
+        assert!(gpu.submit_pending(), "the failed drain never ran");
+    }
+}

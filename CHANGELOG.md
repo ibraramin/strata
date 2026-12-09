@@ -5,6 +5,23 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — focused `vmachine` `step_once` unit tests (2026-12-09)
+
+- **The shared runner core's WFI fast-forward, budget precedence, and GPU-drain-error
+  outcomes are now unit-pinned** (`Vm/src/lib.rs` `#[cfg(test)]` module only, +277 lines,
+  zero shipped-code change — the parity session's R1 follow-up): 9 tests cover the WFI
+  fast-forward (deadline reached only via `fast_forward_to_deadline`, `instr_count`
+  unchanged), bare-WFI deadlock, budget precedence in both directions (halted/unhandled/
+  deadlocked states beat exhausted budgets, while a wakeable suspended machine fast-forwards
+  *before* `SliceExhausted` returns), and the GPU drain-error path via a hand-built GPU-only
+  bus (exact record and message, submit stays pending). `DeadlockKind::TimerMissing` is
+  documented unreachable by construction rather than fake-tested. Three mutation spot-checks
+  (budget-first, skip fast-forward, swallow drain error) each fail the targeted tests and
+  were undone. Workspace 544 passed / 0 failed / 2 ignored; S9 DoD gate re-run 7/7 with
+  transcript/framebuffer hashes and fetched count identical to baseline; wasm module
+  unchanged (296,658 B, `b1c80b94…`); fresh boot/plasma screenshots inspected PASS. No spec,
+  contract, or shipped-code change; the `v0.1.0` tag is unmoved (`a648f81`).
+
 ### Changed — native↔wasm parity golden + shared `vmachine` runner core (2026-12-09)
 
 - **The duplicated vrun/vshow loader, GPU-memory view, GPU drain, and step loop are now one
