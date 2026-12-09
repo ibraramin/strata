@@ -504,6 +504,11 @@ mod tests {
         boot(&image, TICK_INSTRS, &[], &[]).expect("synthetic program boots")
     }
 
+    fn boot_source_with_tick_instrs(source: &str, tick_instrs: u64) -> Machine {
+        let image = vasm::assemble(source, 0).expect("synthetic program assembles");
+        boot(&image, tick_instrs, &[], &[]).expect("synthetic program boots")
+    }
+
     fn arm_timer(machine: &mut Machine, deadline: u32) {
         let timer = machine
             .bus_mut()
@@ -668,6 +673,107 @@ mod tests {
     }
 
     #[test]
+    fn unhandled_trap_distinguishes_mtval_from_pc_after_preceding_instruction() {
+        // A preceding instruction puts `ebreak` at pc 4, so the trap pc (4) differs from
+        // `mtval` (0: `raise(Cause::Breakpoint, 0, pc)` in `Cpu/src/machine.rs`). Unlike the
+        // pc-0 case above, a swap of the `mtval`/`pc` fields in `step_once` would fail here.
+        let mut machine = boot_source("_start:\n    li a0, 0\n    ebreak\n");
+        let first = step_once(&mut machine, false, Budget::Available);
+        assert_eq!(
+            first,
+            StepOutcome::Stepped(StepRecord {
+                pc: 0,
+                word: None,
+                next: 4,
+                result: StepResult::Executed,
+            })
+        );
+        let second = step_once(&mut machine, false, Budget::Available);
+        assert_eq!(
+            second,
+            StepOutcome::Stepped(StepRecord {
+                pc: 4,
+                word: None,
+                next: 4,
+                result: StepResult::UnhandledTrap,
+            })
+        );
+        let count_before = machine.instr_count();
+
+        let outcome = step_once(&mut machine, false, Budget::SliceExhausted);
+
+        assert_eq!(
+            outcome,
+            StepOutcome::UnhandledTrap {
+                cause: 3,
+                mtval: 0,
+                pc: 4,
+            }
+        );
+        assert_eq!(machine.instr_count(), count_before);
+    }
+
+    #[test]
+    fn loop_top_timer_sync_advances_mtime_before_wfi() {
+        // With `tick_instrs = 1` one retired instruction is one tick. The `li` retires
+        // (instr_count 1); the loop-top sync at the start of the next `step_once` must
+        // advance MTIME to 1 *before* the `wfi` is executed into Suspended. Deleting that
+        // sync leaves the timer's retired count at 0 here (no fast-forward has run yet).
+        let mut machine =
+            boot_source_with_tick_instrs("_start:\n    li a0, 0\n    wfi\n", 1);
+        arm_timer(&mut machine, DEADLINE);
+        assert_eq!(timer_mtime(&machine), 0);
+
+        let first = step_once(&mut machine, false, Budget::Available);
+        assert_eq!(
+            first,
+            StepOutcome::Stepped(StepRecord {
+                pc: 0,
+                word: None,
+                next: 4,
+                result: StepResult::Executed,
+            })
+        );
+        assert_eq!(machine.instr_count(), 1);
+
+        let second = step_once(&mut machine, false, Budget::Available);
+        assert_eq!(
+            second,
+            StepOutcome::Stepped(StepRecord {
+                pc: 4,
+                word: None,
+                next: 4,
+                result: StepResult::Suspended,
+            })
+        );
+        assert_eq!(machine.state(), State::Suspended);
+        assert_eq!(
+            timer_mtime(&machine),
+            1,
+            "loop-top sync must advance MTIME from the one pre-WFI instruction"
+        );
+    }
+
+    #[test]
+    fn masked_mie_timer_deadlocks_without_fast_forward() {
+        // Timer armed+enabled but `mie` bit 0 clear: no fast-forward may run, so the
+        // suspended machine deadlocks with MTIME unchanged.
+        let mut machine = boot_source("_start:\n    wfi\n");
+        arm_timer(&mut machine, DEADLINE);
+        assert_eq!(machine.csr(csr::MIE).unwrap_or(0), 0, "mie bit 0 stays clear");
+        step_until_suspended(&mut machine);
+        let count_before = machine.instr_count();
+        assert_eq!(timer_mtime(&machine), 0);
+
+        let outcome = step_once(&mut machine, false, Budget::Available);
+
+        assert_eq!(outcome, StepOutcome::Deadlock(DeadlockKind::Suspended));
+        assert_eq!(machine.state(), State::Suspended);
+        assert_eq!(timer_mtime(&machine), 0, "masked mie must not fast-forward MTIME");
+        assert_eq!(machine.instr_count(), count_before);
+    }
+
+    #[test]
     fn deadlocked_suspended_beats_session_budget() {
         let mut machine = suspended_wfi(false);
         let count_before = machine.instr_count();
@@ -753,6 +859,9 @@ mod tests {
             .bus()
             .device_as::<Gpu>(GPU_BASE)
             .expect("GPU is mapped");
-        assert!(gpu.submit_pending(), "the failed drain never ran");
+        assert!(
+            gpu.submit_pending(),
+            "the failed drain must leave the submit pending"
+        );
     }
 }

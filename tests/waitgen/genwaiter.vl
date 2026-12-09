@@ -4,6 +4,9 @@ import "../../OS/apps/libv.vl";
 
 #[entry]
 fn main() -> void {
+    puts("pid=");
+    put_i32(sys_getpid());
+    putc(10);
     puts("wait3=");
     put_i32(sys_wait(3));
     putc(10);

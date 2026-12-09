@@ -973,6 +973,10 @@ fn wait_pid_reuse_cannot_collect_stale_child() {
         "transcript is missing the parent-spawned pid marker\ntranscript:\n{transcript}"
     );
     assert!(
+        transcript.contains("pid=2"),
+        "genwaiter must report the reused pid 2 via sys_getpid\ntranscript:\n{transcript}"
+    );
+    assert!(
         transcript.contains("wait3=-7"),
         "waiter reusing a dead parent's pid must get -ECHILD\ntranscript:\n{transcript}"
     );

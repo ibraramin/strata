@@ -12,7 +12,14 @@
 ;   __memcpy  a0 = dst, a1 = src, a2 = len   -> a0 = dst
 ;             Copy `len` bytes from src to dst (word fast path above, byte fallback otherwise).
 ;             No overlap handling (callers copy between distinct aggregate slots; this is not
-;             memmove). `len == 0` is a no-op that still returns dst.
+;             memmove, and overlapping buffers are unsupported). `len == 0` is a no-op that
+;             still returns dst.
+;
+;             MMIO caveat: the aligned word path uses `lw`/`sw` and the byte fallback loads/
+;             stores one byte at a time, so using `__memcpy` on MMIO/device addresses changes
+;             the access width and count a device observes (and can trip side effects per
+;             access). There is no in-tree MMIO caller -- e.g. the kernel `ps` copy is
+;             RAM-to-RAM -- so treat `__memcpy` as a plain-RAM primitive.
 ;
 ;   __memset  a0 = dst, a1 = fill byte, a2 = len -> a0 = dst
 ;             Store the low byte of a1 into `len` consecutive bytes at dst.

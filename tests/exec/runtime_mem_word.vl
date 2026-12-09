@@ -1,7 +1,16 @@
 // __memcpy word fast path: len>=4 with both pointers 4-byte aligned copies words then a byte
 // tail; every other case (len<4, either pointer unaligned, len==0) takes the byte loop. The
-// 32-byte dst buffer is refilled with a 0xEE sentinel before each case, so bytes before/after
-// the copied region prove the copy touches exactly `len` bytes.
+// dst buffer has a 16-byte leading guard region (sentinel-filled, immediately before the
+// 32-byte dst region) and is refilled with a 0xEE sentinel before each case, so the guard,
+// the bytes between the guard and dst_off, and the trailing bytes after the copied region
+// prove the copy touches exactly `len` bytes even when dst_off == 0 (where a guard inside
+// the old 32-byte buffer alone would have been vacuous).
+// Residual (src over-read): a read-only over-read past src+len mutates nothing the dst
+// sentinels can observe, and a src-side sentinel cannot detect it either. The exec.rs
+// harness maps only RAM+Timer+UART, so there is no cheap fault-based placement for src
+// (its RAM is one large region; a read past the src aggregate lands in ordinary RAM, not
+// a guard page) without rebuilding that harness. An over-read that also *wrote* extra
+// bytes past dst+len would still be caught by the trailing sentinel.
 const UART_TX: u32 = 0x701000;
 const ZERO_SRC: u32 = 0x002F0000;
 
@@ -31,11 +40,17 @@ fn fill_bytes(p: *u8, n: u32, v: u8) {
     }
 }
 
-// One __memcpy(dst+dst_off, src+src_off, len) case against the 32-byte buffers:
-// dst must be sentinel-filled by the caller, src holds a distinct byte pattern.
+const DST_GUARD: u32 = 16;
+const DST_LEN: u32 = 32;
+const DST_TOTAL: u32 = 48;
+
+// One __memcpy(dst_buf+DST_GUARD+dst_off, src+src_off, len) case: `dst` is the buffer base
+// (16-byte leading guard followed by the 32-byte dst region), refilled sentinel by this fn;
+// src holds a distinct byte pattern. The leading guard is checked on every case, including
+// dst_off == 0, as are the dst_off bytes before the copy and the trailing sentinel bytes.
 fn run_case(dst: *u8, src: *u8, dst_off: u32, src_off: u32, len: u32) -> bool {
-    fill_bytes(dst, 32, 238);
-    let d: *u8 = add_off(dst, dst_off);
+    fill_bytes(dst, DST_TOTAL, 238);
+    let d: *u8 = add_off(dst, DST_GUARD + dst_off);
     let s: *u8 = add_off(src, src_off);
     let ret: *u8 = __memcpy(d, s, len);
     if ret != d {
@@ -49,14 +64,14 @@ fn run_case(dst: *u8, src: *u8, dst_off: u32, src_off: u32, len: u32) -> bool {
         i += 1;
     }
     var j: u32 = 0;
-    while j < dst_off {
+    while j < DST_GUARD + dst_off {
         if dst[j] != 238 {
             return false;
         }
         j += 1;
     }
-    j = dst_off + len;
-    while j < 32 {
+    j = DST_GUARD + dst_off + len;
+    while j < DST_TOTAL {
         if dst[j] != 238 {
             return false;
         }
@@ -68,11 +83,15 @@ fn run_case(dst: *u8, src: *u8, dst_off: u32, src_off: u32, len: u32) -> bool {
 #[entry]
 fn main() -> i32 {
     let zero: *[u32;8] = ZERO_SRC as *[u32;8];
-    var dst_words: [u32;8] = *zero;
+    let zero12: *[u32;12] = ZERO_SRC as *[u32;12];
+    var dst_words: [u32;12] = *zero12;
     var src_words: [u32;8] = *zero;
-    let dst32: *u32 = &dst_words;
+    let dst32buf: *u32 = &dst_words;
     let src32: *u32 = &src_words;
-    let dst: *u8 = dst32 as u32 as *u8;
+    // dst sits 16 bytes into the buffer (past the leading guard); 16 is a multiple of 4,
+    // so dst keeps the buffer's 4-byte alignment relied on by the offset cases below.
+    let dst_buf: *u8 = dst32buf as u32 as *u8;
+    let dst: *u8 = add_off(dst_buf, DST_GUARD);
     let src: *u8 = src32 as u32 as *u8;
     let dst_addr: u32 = dst as u32;
     let src_addr: u32 = src as u32;
@@ -100,7 +119,7 @@ fn main() -> i32 {
     while d_off < 4 {
         s_off = 0;
         while s_off < 4 {
-            if !run_case(dst, src, d_off, s_off, 0) {
+            if !run_case(dst_buf, src, d_off, s_off, 0) {
                 return code;
             }
             code += 1;
@@ -125,7 +144,7 @@ fn main() -> i32 {
         } else {
             len = 7;
         }
-        if !run_case(dst, src, 0, 0, len) {
+        if !run_case(dst_buf, src, 0, 0, len) {
             return code;
         }
         code += 1;
@@ -149,7 +168,7 @@ fn main() -> i32 {
         while d_off < 4 {
             s_off = 0;
             while s_off < 4 {
-                if !run_case(dst, src, d_off, s_off, len) {
+                if !run_case(dst_buf, src, d_off, s_off, len) {
                     return code;
                 }
                 code += 1;
@@ -160,9 +179,9 @@ fn main() -> i32 {
         idx += 1;
     }
 
-    // Aligned word-pattern copy: a full word plus a 2-byte tail; the sentinel bytes before
-    // and beyond len in dst must be untouched.
-    fill_bytes(dst, 32, 238);
+    // Aligned word-pattern copy: a full word plus a 2-byte tail; the leading guard before
+    // dst and the sentinel bytes beyond len must be untouched.
+    fill_bytes(dst_buf, DST_TOTAL, 238);
     src32[0] = 0xA1B2C3D4;
     src32[1] = 0xE5F60718;
     let copied: *u8 = __memcpy(dst, src, 6);
@@ -170,6 +189,7 @@ fn main() -> i32 {
         return code;
     }
     code += 1;
+    let dst32: *u32 = dst as u32 as *u32;
     if dst32[0] != src32[0] {
         return code;
     }
@@ -182,8 +202,15 @@ fn main() -> i32 {
         i += 1;
     }
     code += 1;
+    i = 0;
+    while i < DST_GUARD {
+        if dst_buf[i] != 238 {
+            return code;
+        }
+        i += 1;
+    }
     i = 6;
-    while i < 32 {
+    while i < DST_LEN {
         if dst[i] != 238 {
             return code;
         }

@@ -40,7 +40,7 @@ collide with V-lang identifiers.
 
 | Symbol | Arguments | Return | Semantics |
 |---|---|---|---|
-| `__memcpy` | `a0` = dst, `a1` = src, `a2` = len | `a0` = dst | Copy `len` bytes from src to dst (word fast path when `len >= 4` and both pointers are 4-byte aligned, byte fallback otherwise; no overlap handling). |
+| `__memcpy` | `a0` = dst, `a1` = src, `a2` = len | `a0` = dst | Copy `len` bytes from src to dst (word fast path when `len >= 4` and both pointers are 4-byte aligned, byte fallback otherwise; overlapping buffers unsupported — not memmove). |
 | `__memset` | `a0` = dst, `a1` = fill byte, `a2` = len | `a0` = dst | Store the low byte of `a1` into `len` bytes at dst. |
 | `__strlen` | `a0` = NUL-terminated `*u8` | `a0` = length | Byte length excluding the terminating NUL. |
 | `__streq` | `a0`, `a1` = NUL-terminated strings | `a0` = 1 / 0 | 1 if byte-equal including the NUL, else 0. |
@@ -60,7 +60,14 @@ pointers by 4 while `len >= 4`, then falls through to the byte loop for the tail
 case (`len < 4` or either pointer unaligned) runs the byte loop only, so no unaligned word
 access is ever issued (misaligned word accesses trap, ISA causes 4/6) — odd lengths and
 unaligned pointers are still copied correctly, and overlapping regions remain unsupported
-(this is not memmove). `__memset`, `__strlen` and `__streq` are byte-granular.
+(this is not memmove, and overlapping buffers are unsupported). `__memset`, `__strlen` and
+`__streq` are byte-granular.
+
+**MMIO caveat.** The aligned word path uses `lw`/`sw` while the byte fallback accesses one
+byte at a time, so pointing `__memcpy` at MMIO/device addresses changes the access width and
+count a device observes (and can trigger per-access side effects). There is no in-tree MMIO
+caller — the kernel `ps` copy, for example, is RAM-to-RAM — so treat `__memcpy` as a
+plain-RAM primitive.
 
 ## Stack top / `--base`
 
