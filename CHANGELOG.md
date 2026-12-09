@@ -5,6 +5,50 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — temp-only register allocator (2026-12-09)
+
+- **The V-lang backend now allocates single-definition temporaries to registers**
+  (`Language/vlang/src/backend/regalloc.rs`, post-IR liveness + linear scan at the
+  `compile()` seam): caller-saved `t3–t13` only, with multi-def bindings, address-taken
+  (`AddrSlot`) values and Call/Syscall/MemCopy-crossing intervals pinned as spills; spill
+  slots compact (`frame = 40 + 4·n_spilled + aggregates`), arg-scratch/`LocalSlot` layout
+  unchanged, `s0–s5` allocation deferred. `core.ir` is byte-unchanged, `core.asm` was
+  regenerated via the golden updater, and all 23 exec fixtures pass unchanged; dropping
+  either pin class fails fixtures as expected. Machine observables are neutral by
+  construction (`mv`↔`lw/sw` is 1-for-1 — transcript `579cf002…`, fetched 37,933,892 and
+  framebuffer FNV identical), so no parity re-pin was needed. The large-frame MMIO
+  regression test pins value-before-address ordering against a pressure-spilled truncate
+  temp (emit-order mutation fails it). Panel R1/R2/Q1/Q2 + fresh APPROVED. Wasm module now
+  303,574 B (`2828cc20…`); workspace 546 passed / 0 failed / 2 ignored; S9 gate 7/7.
+
+### Changed — FS hardening validation (2026-12-09)
+
+- **`fs_init` now rejects ambiguous VBFS images** (`OS/kernel/fs.vl`, additive inside the
+  frozen OS §6 layout): duplicate file names, overlapping data extents, `/` in names,
+  non-zero bytes after the name NUL, non-zero reserved words (superblock and entry) and
+  unknown flag bits each panic `PANIC: fs: …` before the shell spawns. `vrun disk pack`
+  now rejects images over the kernel's 2^20-sector limit, so packer-valid means bootable.
+  Eight new bad-disk smoke negatives assert exit 1 plus the exact panic string and each
+  check is delete-mutation-pinned (the packer cap by a sparse-file mutation). A valid disk
+  is unaffected: canonical transcript byte-identical (`579cf002…`), fetched +19,202
+  (37,933,892) founder-accepted before the fetched-only parity re-pin. Panel
+  R1/R2/Q1/Q2 + fresh APPROVED. Recorded follow-ups: spawn-copy panic after PCB creation,
+  `Disk::offset` instance base, kernel `.`/`..` names. The `v0.1.0` tag is unmoved.
+
+### Changed — word-wise `__memcpy` (2026-12-09)
+
+- **`__memcpy` gained an aligned word fast path** (`Language/runtime/mem.s`):
+  when `len >= 4` and both pointers are 4-byte aligned it copies with `lw`/`sw`, then falls
+  through to the unchanged byte loop for the tail; every other case (short or unaligned)
+  uses the byte loop only, so no misaligned word access is ever issued. `len == 0`, return
+  value and the no-overlap contract are unchanged. A new `runtime_mem_word` exec fixture
+  covers len 0–9 aligned/unaligned/mixed copies with neighbour sentinels, and a
+  guard-inversion mutation is pinned to it. Because the runtime is compiled into every
+  app, each app image grew 52 B (disk 213 → 214 sectors; the canonical transcript differs
+  only in the observable `ls` sizes), fetched +31,766 — founder-accepted before the parity
+  goldens were re-pinned (transcript `579cf002…`, fetched 37,914,690 at that point). Panel
+  R1/R2/Q1/Q2 + fresh APPROVED. The `v0.1.0` tag is unmoved (`a648f81`).
+
 ### Changed — `wait` pid generation (2026-12-09)
 
 - **`sys_wait` now authorises by process incarnation, not bare pid** (`OS/kernel/sched.vl` +
