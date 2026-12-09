@@ -1017,6 +1017,200 @@ fn main() -> i32 { var x: i32 = 40; let p: *i32 = &x; let y: i32 = x + id(2); re
 }
 
 #[test]
+fn crossing_spills_when_s_pool_exhausted() {
+    // Seven single-def temps are simultaneously live across the last `id` call: 10, id(1),
+    // 20, id(2), 30, id(3) and the 40 temp (all defined before that call, all used after it
+    // in the right-nested sum). The s pool has only six registers, so the first six temps
+    // take s0..s5 and the seventh (40) must spill: empirically spill slot 0 at -44(fp),
+    // which also shifts the s saves to -48..-68(fp) (n_spilled = 1).
+    let source = r#"
+fn id(x: i32) -> i32 { return x; }
+#[entry]
+fn main() -> i32 { let y: i32 = 10 + (id(1) + (20 + (id(2) + (30 + (id(3) + (40 + id(4))))))); return y; }
+"#;
+    let compiled = compile_source(source).expect("seven-crossing program compiles");
+    let asm = &compiled.asm;
+    let main_asm = &asm[asm.find("\nmain:\n").expect("main function present") + 1..];
+    for reg in ["s0", "s1", "s2", "s3", "s4", "s5"] {
+        assert_eq!(
+            main_asm
+                .lines()
+                .filter(|line| line.trim() == format!("mv {reg}, t0"))
+                .count(),
+            1,
+            "each of s0..s5 must be materialised exactly once ({reg}):\n{asm}"
+        );
+    }
+    // The 7th crossing temp spills: exactly one store to and one load from its slot. If it
+    // were wrongly given a register, this slot would not exist (and the s saves would sit
+    // at -44(fp) instead), so these assertions fail.
+    assert_eq!(
+        main_asm.matches("sw t0, -44(fp)").count(),
+        1,
+        "the seventh crossing temp must spill-store to slot 0 (-44(fp)) exactly once:\n{asm}"
+    );
+    assert_eq!(
+        main_asm.matches("lw t0, -44(fp)").count(),
+        1,
+        "the seventh crossing temp must spill-load from slot 0 (-44(fp)) exactly once:\n{asm}"
+    );
+    assert!(main_asm.contains("sw s0, -48(fp)"), "s0 save shifted by n_spilled=1:\n{asm}");
+    assert!(main_asm.contains("sw s5, -68(fp)"), "s5 save shifted by n_spilled=1:\n{asm}");
+    // The spill store precedes the last call and its load follows it: it crosses the barrier.
+    let spill_store = main_asm.find("sw t0, -44(fp)").expect("spill store present");
+    let last_call = main_asm.rfind("call id").expect("last call present");
+    let spill_load = main_asm.find("lw t0, -44(fp)").expect("spill load present");
+    assert!(
+        spill_store < last_call && last_call < spill_load,
+        "the spilled crossing temp must be stored before and reloaded after the last call:\n{asm}"
+    );
+    let (status, transcript) = run(source);
+    assert_eq!(status, 110, "10 + 1 + 20 + 2 + 30 + 3 + 40 + 4");
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn non_crossing_overflow_into_s_register_is_not_spilled() {
+    // Twelve single-def locals are all live until the final sum. The short const/sum temps
+    // take t3 (reused), the first ten bindings take t4..t13, and the remaining two bindings
+    // overflow into s0/s1 rather than spilling: empirically n_spilled = 0 for main, so the
+    // s saves sit at -44(fp) (s0) and -48(fp) (s1).
+    let mut source = String::from("#[entry]\nfn main() -> i32 {\n");
+    for index in 0..12 {
+        source.push_str(&format!("    let a{index}: i32 = {};\n", index + 1));
+    }
+    let sum = (0..12).map(|index| format!("a{index}")).collect::<Vec<_>>().join("+");
+    source.push_str(&format!("    return {sum};\n}}\n"));
+
+    let compiled = compile_source(&source).expect("twelve-local program compiles");
+    let asm = &compiled.asm;
+    // main is the only function here, so its label opens the asm (no leading newline).
+    let main_asm = asm.strip_prefix("main:\n").expect("main function present");
+    for reg in ["s0", "s1"] {
+        assert_eq!(
+            main_asm
+                .lines()
+                .filter(|line| line.trim() == format!("mv {reg}, t0"))
+                .count(),
+            1,
+            "the overflowed binding must be materialised into {reg} exactly once:\n{asm}"
+        );
+        assert_eq!(
+            main_asm
+                .lines()
+                .filter(|line| line.trim() == format!("mv t0, {reg}"))
+                .count(),
+            1,
+            "the overflowed binding must be read back from {reg} in the final sum:\n{asm}"
+        );
+    }
+    assert_eq!(main_asm.matches("sw s0, ").count(), 1, "one prologue save of s0:\n{asm}");
+    assert!(main_asm.contains("sw s0, -44(fp)"), "s0 save slot (n_spilled = 0):\n{asm}");
+    assert!(main_asm.contains("sw s1, -48(fp)"), "s1 save slot (n_spilled = 0):\n{asm}");
+    assert!(main_asm.contains("lw s0, -44(fp)"), "s0 restore slot (n_spilled = 0):\n{asm}");
+    for reg in ["s2", "s3", "s4", "s5"] {
+        assert!(!main_asm.contains(reg), "unassigned {reg} must not appear:\n{asm}");
+    }
+    // No spill-slot store/load of a t0-held temp anywhere in main: the overflowed temps
+    // live in s registers, not in memory. (Any pressure spill would emit `sw/lw t0, -N(fp)`.)
+    assert!(
+        !main_asm.lines().any(|line| {
+            let trimmed = line.trim();
+            trimmed.starts_with("sw t0, -") || trimmed.starts_with("lw t0, -")
+        }),
+        "no temp may spill when the s-overflow pool has room:\n{asm}"
+    );
+    let (status, transcript) = run(&source);
+    assert_eq!(status, 78, "1 + 2 + ... + 12");
+    assert!(transcript.is_empty());
+}
+
+#[test]
+fn two_ret_function_restores_each_s_register_once_via_shared_epilogue() {
+    // `pick` has two value-returning Ret ops (one per branch) after crossing temps have
+    // taken s registers: empirically the argument copy takes s0, the first id result s1
+    // and the 20 temp s2, with n_spilled = 0 in pick (saves at -44/-48/-52(fp)). Both Ret
+    // paths jump to the single shared epilogue, so each used s register is saved exactly
+    // once and restored exactly once despite the two returns.
+    let make_source = |arg: i32| {
+        format!(
+            r#"
+fn id(x: i32) -> i32 {{ return x; }}
+fn pick(c: i32) -> i32 {{
+    let y: i32 = id(2) + (20 + id(3));
+    if c != 0 {{
+        return y + 1;
+    }} else {{
+        return y + 2;
+    }}
+}}
+#[entry]
+fn main() -> i32 {{ return pick({arg}); }}
+"#
+        )
+    };
+    let compiled = compile_source(&make_source(1)).expect("two-ret program compiles");
+    let asm = &compiled.asm;
+    let pick_ir = compiled
+        .ir
+        .split("fn pick")
+        .nth(1)
+        .expect("IR contains pick");
+    assert_eq!(
+        pick_ir.matches("\n  ret v").count(),
+        2,
+        "the premise is two value-returning Ret ops in pick:\n{}",
+        compiled.ir
+    );
+    let pick_asm = &asm[asm.find("\npick:\n").expect("pick function present") + 1..];
+    for reg in ["s0", "s1", "s2"] {
+        assert_eq!(
+            pick_asm.matches(&format!("sw {reg}, ")).count(),
+            1,
+            "exactly one prologue save for {reg} in pick:\n{asm}"
+        );
+        assert_eq!(
+            pick_asm.matches(&format!("lw {reg}, ")).count(),
+            1,
+            "exactly one epilogue restore for {reg} in pick:\n{asm}"
+        );
+    }
+    assert!(pick_asm.contains("sw s0, -44(fp)"), "s0 save slot in pick:\n{asm}");
+    assert!(pick_asm.contains("sw s1, -48(fp)"), "s1 save slot in pick:\n{asm}");
+    assert!(pick_asm.contains("sw s2, -52(fp)"), "s2 save slot in pick:\n{asm}");
+    for reg in ["s3", "s4", "s5"] {
+        assert!(!pick_asm.contains(reg), "unassigned {reg} must not appear in pick:\n{asm}");
+    }
+    assert!(
+        pick_asm.matches("j __vl.Lpick.ret").count() >= 2,
+        "both Ret paths must jump to the shared return epilogue:\n{asm}"
+    );
+    assert_eq!(
+        pick_asm.matches("__vl.Lpick.ret:").count(),
+        1,
+        "there must be exactly one shared return epilogue label in pick:\n{asm}"
+    );
+    let ret_label = pick_asm.find("__vl.Lpick.ret:").expect("pick return label present");
+    let restore_pos = pick_asm.find("lw s2,").expect("pick epilogue restore present");
+    let ra_restore = pick_asm[ret_label..]
+        .find("lw ra,")
+        .map(|offset| ret_label + offset)
+        .expect("pick ra restore present");
+    assert!(
+        ret_label < restore_pos && restore_pos < ra_restore,
+        "the single s restore block must sit on the shared epilogue, before the ra restore:\n{asm}"
+    );
+    // Both branch paths execute: c != 0 returns y + 1 = 26, c == 0 returns y + 2 = 27,
+    // with y = id(2) + (20 + id(3)) = 25.
+    let (status, transcript) = run(&make_source(1));
+    assert_eq!(status, 26, "the then-branch return must execute");
+    assert!(transcript.is_empty());
+    let (status, transcript) = run(&make_source(0));
+    assert_eq!(status, 27, "the else-branch return must execute");
+    assert!(transcript.is_empty());
+}
+
+#[test]
 fn void_main_returns_zero() {
     let source = r#"
 #[entry]
