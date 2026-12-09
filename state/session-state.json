@@ -2,8 +2,8 @@
   "project": "vl-stack",
   "goal": "Self-built computing stack \u2014 custom 32-bit RISC CPU, custom GPU with shader VM, own systems language, OS + drivers + apps in that language \u2014 packaged as a browser-viewable showcase proving low-level depth.",
   "north_star_ref": "docs/NORTH-STAR.md",
-  "current_phase": "S9 complete (hardening only, no code changes: workspace 531 passed / 0 failed / 1 ignored; clippy clean; OS+Showcase builds green; smoke transcript 6217341e\u2026 / framebuffer 03b7ea3b\u2026 / fetched 220,884,459 \u2014 identical to S8; real git clone of 72d87e0 built from scratch green with native transcript identical; s9-clean-boot.png / s9-clean-web.png @vision PASS; panel R1 round-2/R2/Q1/Q2 + fresh confirmation APPROVED) \u2014 project complete, frozen for v0.1.0 tag on founder approval",
-  "active_session": "S9 closed; awaiting founder approval to tag v0.1.0 on the S9 commit",
+  "current_phase": "S9 complete and tagged v0.1.0 at a648f81 (founder applied the tag after the S9 commit) - post-tag portfolio/demo verification green on the tagged tree (S9 DoD gate re-run 7/7, workspace 531/0/1, smoke transcript 6217341e / framebuffer 03b7ea3b / fetched 220884459 identical to S9, wasm 294080 sha d1c1d431, s9-clean screenshots re-inspected @vision PASS); no code changed; stale tag-pending docs corrected in the post-tag docs-only commit (tag unchanged at a648f81)",
+  "active_session": "Post-tag verification closed; v0.1.0 tagged at a648f81; next session fresh, code only on a founder pick-one from the deferred/parked lists",
   "decisions": [
     "S0: host toolchain Rust stable 1.92 / edition 2024, cargo workspace",
     "S0: fully custom 32-bit fixed-width RISC ISA, machine-mode only, no FPU/paging/U-mode",
@@ -176,7 +176,9 @@
     "S9: docs/DEMO.md is the 60-second runbook (boot \u2192 ls \u2192 paint \u2192 plasma \u2192 snake, narration lines, fallback screenshots + headless equivalent); panel round 1 caught one real inaccuracy \u2014 it attributed the canonical 220,884,459 boot-to-exit total to boot itself \u2014 fixed to separate boot-to-prompt (~52M fetched at the captured prompt+help moment) from the canonical total, plus q-in-Do-column, vtext one-page, and exact screenshot.py --out/--plasma-out re-capture wording",
     "S9: cut list reviewed and left frozen \u2014 nothing was ever cut and every never-cut metric is met (browser boot to shell, V-lang\u2192vasm\u2192vCPU path, GPU FILL/LINE, deterministic tests, clean-clone quickstart), so no cut-list item was applied or restored; ROADMAP status header corrected from stale 'S7b complete, next S8'",
     "S9: CHANGELOG gained a [0.1.0] release section (2026-12-09); the v0.1.0 tag is deliberately NOT applied yet \u2014 it waits for explicit founder approval per the brief, and the agent stops before it",
-    "S9 panel: R1 CHANGES_REQUESTED round 1 (DEMO boot figure) \u2192 fixed \u2192 R1 round-2 APPROVED; R2 APPROVED (its not-verified git items closed by orchestrator re-run: docs-only diff, diff --check exit 0, dist untracked); Q1 APPROVED; Q2 APPROVED (pre-panel evidence package; EOL items completed in the closing ritual); fresh confirmation lane APPROVED \u2014 zero unresolved blocking findings"
+    "S9 panel: R1 CHANGES_REQUESTED round 1 (DEMO boot figure) \u2192 fixed \u2192 R1 round-2 APPROVED; R2 APPROVED (its not-verified git items closed by orchestrator re-run: docs-only diff, diff --check exit 0, dist untracked); Q1 APPROVED; Q2 APPROVED (pre-panel evidence package; EOL items completed in the closing ritual); fresh confirmation lane APPROVED \u2014 zero unresolved blocking findings",
+    "Post-tag: founder applied the v0.1.0 tag at a648f81 (the S9 commit); this session's founder pick was portfolio/demo only - no code, and no deferred-hardening or parked-S8 item was pulled forward (contracts frozen, NORTH-STAR untouched)",
+    "Post-tag verification: the S9 DoD gate re-ran green 7/7 on the tagged tree with hashes identical to S9 (transcript 6217341e, framebuffer 03b7ea3b, fetched 220884459, wasm 294080 sha d1c1d431, workspace 531/0/1); both s9-clean screenshots re-inspected PASS; the only defect found was the stale tag-pending release record, corrected docs-only (tag still points at a648f81)"
   ],
   "open_risks": [
     "S4b (aggregates) and S6b/S7a (syscalls/FS/driver) remain the critical path; cuts ordered in ROADMAP.md",
@@ -287,16 +289,18 @@
     "S8: the wasm embeds build/kernel.vbin + build/disk.img; after changing an app or the kernel, OS/build.sh must run before Showcase/build.sh (build.sh only performs it when the artifacts are absent).",
     "S8: the in-machine 80-column console starts at pixel x=0 (the first glyph column is flush with the canvas edge) and the plasma overlay text is machine-drawn over a bright shader \u2014 pre-existing cosmetic notes, not page bugs.",
     "S8: the page requires a static HTTP server (it fetches vshow.wasm); file:// is not supported.",
-    "S9: the v0.1.0 tag is pending explicit founder approval (brief task 6) \u2014 the only open act; everything else in S9 is complete and committed",
+    "S9 (historical at S9 close, RESOLVED post-S9): the v0.1.0 tag is pending explicit founder approval (brief task 6) \u2014 the only open act; everything else in S9 is complete and committed - RESOLVED: founder subsequently applied the tag at a648f81; see appended post-tag decisions/next_actions",
     "S9: screenshot sha256s are timing-dependent (trace/idle/scroll state at capture; boot shot fetched=52,483,213), so s9-clean-*.png are session evidence, not byte-stable goldens",
     "S9: deferred hardening remains unimplemented by founder decision: console scroll cost, register allocator, word-wise __memcpy, wait pid generation, FS hardening, non-blocking key poll \u2014 plus parked S8 items (parity golden/shared loop, synthetic vshow status tests, stale-OS check)"
   ],
   "blocked_by": [],
   "next_actions": [
-    "Founder approval \u2192 git tag v0.1.0 on the S9 commit ('S9: hardening + demo runbook'); agent has stopped before tagging",
+    "DONE (post-S9): Founder approval \u2192 git tag v0.1.0 on the S9 commit ('S9: hardening + demo runbook'); agent has stopped before tagging - founder has since applied git tag v0.1.0 at a648f81; see appended DONE entry (historical S9 next_action preserved per append-only)",
     "Deferred hardening only on a founder decision (none pulled into S9): console scroll cost, register allocator, word-wise __memcpy, wait pid generation, FS hardening, non-blocking key poll",
     "Parked S8 follow-ups: pin a native-vs-wasm parity golden (or share the loop with vrun), synthetic vshow status-path tests (halt 2 / trap 3 / deadlock 4 / budget 5), a stale-OS check in Showcase/build.sh",
-    "Founder action: docs/NORTH-STAR.md 'Current stage' still says S1 (founder-owned; do not edit)"
+    "Founder action: docs/NORTH-STAR.md 'Current stage' still says S1 (founder-owned; do not edit)",
+    "DONE (post-S9): founder applied git tag v0.1.0 at a648f81 — do not move the tag without a founder decision",
+    "Post-tag portfolio/demo verification complete (gate 7/7 + vision PASS, no code); any follow-up code only on a founder pick-one from the deferred/parked lists above"
   ],
   "artifacts": [
     "docs/NORTH-STAR.md",
@@ -620,7 +624,9 @@
     "/var/tmp/opencode/s9-clean-native.log",
     "/var/tmp/opencode/s9-clean-screenshot.log",
     "/var/tmp/opencode/s9-caller-verify.log",
-    "/var/tmp/opencode/s9-evidence/clean-native-transcript.txt"
+    "/var/tmp/opencode/s9-evidence/clean-native-transcript.txt",
+    "/var/tmp/opencode/posttag-gate.log (post-tag S9 DoD re-run on tagged a648f81: GATE PASSED 7/7)",
+    "/var/tmp/opencode/posttag-gate-final.log (final-tree S9 DoD re-run after the stale-tag docs correction)"
   ],
   "last_updated": "2026-12-09",
   "sessions_since_alignment_audit": 3,

@@ -1,7 +1,8 @@
 # ROADMAP — VL Stack
 
 Status: **S9 complete (buffer/hardening: clean-clone proof, demo runbook, docs
-pass; gate green). Project complete; `v0.1.0` tag pending founder approval.**
+pass; gate green). Project complete and tagged `v0.1.0` at `a648f81`
+(founder-applied after the S9 commit; post-tag verification green).**
 Contract-first:
 every session builds against `docs/specs/` v1.
 

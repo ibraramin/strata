@@ -1,156 +1,120 @@
-# Handoff — S9 — buffer / hardening + demo runbook
+# Handoff — Post-tag — portfolio/demo verification of v0.1.0
 
-> Regenerated at the END of the S9 session from `state/handoff/TEMPLATE.md`. It supersedes the
-> S8 handoff. Project complete; the only open act is the founder-approved `v0.1.0` tag.
+> Regenerated at the END of the post-tag verification session from
+> `state/handoff/TEMPLATE.md`. It supersedes the S9 handoff as the current entry
+> point; the S9 record itself is preserved in `state/session-state.json`
+> decisions and in git history at `a648f81`. The `v0.1.0` tag is unchanged and
+> still points at `a648f81`; this session's commit is a docs-only correction on
+> top of it.
 
 ## Objective (what this session was asked to deliver)
 
-Spend the buffer deliberately (`docs/sessions/S9-buffer.md`): close cut-list gaps, eliminate
-flakes, finish docs, rehearse the demo from a clean clone. **No new features.** If all build
-sessions are green and verified, this session is one short hardening pass, not a rebuild.
+Founder pick for this session: **"Portfolio/demo only — no code."** Re-prove the
+frozen `v0.1.0` demo end-to-end (S9 DoD gate + screenshot inspection) without
+pulling forward any deferred-hardening or parked-S8 item, contracts frozen,
+`docs/NORTH-STAR.md` untouched. Approved close: verify-only, with a docs-only
+commit only if a docs defect was found — one was (below).
 
 ## Phase / status
 
-- Phase: S9 — **GREEN (project complete)**. DoD gate 7/7 with the brief's exact commands on the
-  final tree (`GATE PASSED (7 command(s))`, `/var/tmp/opencode/s9-gate-final.log`, re-run after
-  the panel fixes; the pre-panel run is `/var/tmp/opencode/s9-gate.log`). Workspace **531 passed,
-  0 failed, 1 ignored** — identical to S8, and no real failure or flake was found, so **no code
-  changed**: the S9 diff is docs + state only. Clean-clone build/smoke/screenshots green from a
-  real `git clone`. Panel: R1 round-2 / R2 / Q1 / Q2 APPROVED + fresh confirmation APPROVED.
-  Tag `v0.1.0` deliberately **not yet applied** — brief task 6 requires founder approval first.
-- Commit: `S9: hardening + demo runbook` (hash assigned at commit).
-- Contracts touched: **none** — `git diff -- docs/specs docs/NORTH-STAR.md` is empty, and
-  `git diff` over every code dir (`Cpu Drivers Gpu Language OS Tools Showcase/vshow
-  Showcase/web`) plus `Cargo.toml`/`Cargo.lock` is empty. No new dependencies.
+- Phase: Post-tag verification — **GREEN on the tagged tree**. S9 DoD gate
+  re-ran 7/7 on `a648f81` (`/var/tmp/opencode/posttag-gate.log`; final-tree
+  re-run `/var/tmp/opencode/posttag-gate-final.log`), workspace 531 passed /
+  0 failed / 1 ignored, all hashes identical to S9, screenshot gate
+  satisfied by re-inspecting the two S9 PNGs (@vision PASS/PASS).
+- Commit: docs-only post-tag commit (hash assigned at commit; subject
+  `Post-tag: correct stale v0.1.0 tag record after verification`).
+- Contracts touched: **none** — diff is `docs/activeContext.md`,
+  `docs/ROADMAP.md`, `CHANGELOG.md`, `state/session-state.json`,
+  `state/handoff/latest.md` only.
+  `git diff -- docs/specs docs/NORTH-STAR.md` empty; no code, no dependencies.
 
-## Decisions made (append-only; the full list is in `state/session-state.json`)
+## Decisions made (append-only; also mirrored into state/session-state.json)
 
-- **Hardening only, zero code fixes.** The full suite, clippy (brief form and `--all-targets`),
-  `OS/build.sh`, `Showcase/build.sh` and the Node smoke were all green on the untouched S8 tree
-  with hashes identical to S8 (see Verification). There was therefore nothing to fix; the
-  session's deliverables are the clean-clone proof, screenshots, docs pass and `docs/DEMO.md`.
-- **Clean-clone proof on committed `72d87e0`.** The working tree was clean when the clone ran,
-  so the clone is exactly HEAD and exactly the S9 code (the S9 diff is docs-only, verified).
-  The clone had no `build/`, `target/` or `Showcase/dist/` (fresh clone; those paths are
-  gitignored) and built everything from scratch. One literal deviation: the brief's
-  `rm -rf /var/tmp/s9-clone` prefix was permission-denied by the shell harness; the destination
-  did not exist, so the plain `git clone "$(git rev-parse --show-toplevel)" /var/tmp/s9-clone`
-  yields the identical end state (assessed substantively compliant by Q1 and R1). The exact
-  clone-side screenshot command was
-  `python3 Showcase/test/screenshot.py --out /var/tmp/opencode/shots/s9-clean-boot.png --plasma-out /var/tmp/opencode/shots/s9-clean-web.png`
-  run with cwd `/var/tmp/s9-clone` (the script derives its root from its own path, so it served
-  the clone's `Showcase/dist/`).
-- **`docs/DEMO.md` is the 60-second runbook**: boot → `ls` → paint → plasma → snake with
-  say/show lines, presenter notes (page throttle, focus for keys, always `q` out of a live
-  app), and fallbacks (the clean-clone screenshots, then the headless `vrun` equivalent).
-- **Docs pass**: README status → S9 complete/frozen + crate-map `vshow`/`DEMO.md` pointers;
-  `docs/ROADMAP.md` status header corrected (it still said "S7b complete, next S8");
-  `docs/activeContext.md` final state; CHANGELOG `[0.1.0]` release section. Read-code-first;
-  the one factual error found (in the new runbook) was caught by the panel and fixed, below.
-- **Cut list reviewed and left frozen.** Nothing was ever cut in S1–S8, and every never-cut
-  metric is met (browser boot to shell, V-lang→vasm→vCPU path, GPU FILL/LINE, deterministic
-  tests, clean-clone quickstart). Brief task 5 is optional and there were no dropped items to
-  restore, so all five cut-list items remain recorded and unapplied. Known cut items at close:
-  **none** (see ROADMAP cut list for the frozen ordering).
-- **Tag held for the founder.** `v0.1.0` is not applied; the agent stops after the closing
-  commit and the founder's explicit approval is the trigger (brief task 6).
+- **Portfolio/demo only — no code.** Deferred hardening (console scroll cost,
+  register allocator, word-wise `__memcpy`, `wait` pid generation, FS
+  hardening, non-blocking key poll) and parked S8 items (parity golden/shared
+  loop, synthetic `vshow` status-path tests, stale-OS check) were not pulled
+  forward; each remains gated on an explicit founder pick-one.
+- **Verify-only close, then one docs defect.** The first gate + vision pass
+  was clean, but the parallel panel found the release record stale: docs/state
+  still said "`v0.1.0` tag pending founder approval" after the founder had
+  applied the tag at `a648f81`. Per the approved plan that triggered the
+  docs-only correction in this commit; the tag itself was not moved.
+- **North-star alignment:** counter 3, last audit 2026-12-09 — no audit due.
+  `docs/NORTH-STAR.md` still says "Next phase: S1" (founder-owned; untouched).
 
-## Panel fixes applied (round 1 → round 2)
+## Panel outcome (round 1, then re-review)
 
-- **R1 blocking (fixed, re-approved):** `docs/DEMO.md` attributed the canonical 220,884,459
-  boot-to-`exit` total to boot itself. Corrected to separate boot-to-prompt (~52M fetched at
-  the captured prompt+`help` moment; the boot screenshot itself reads 52,483,213) from the
-  canonical total. Also fixed R1's non-blocking DEMO notes: `q` moved into the Do column for
-  paint/plasma/snake, plasma described as three frames resting for `q` (not indefinitely
-  "animated"), and the vtext note corrected (shipped `/README` is 15 lines < 26-row page, so
-  it rests until `q`; space advances only multi-page files).
-- **R2 non-blocking (fixed):** DEMO fallback now gives the exact `screenshot.py --out …`
-  re-capture command (defaults are the `s8-web*.png` names). R2's not-verified git items
-  (no-shell lane) were closed by the orchestrator re-running them: docs-only diff,
-  `git diff --check` exit 0, `Showcase/dist` untracked (`/var/tmp/opencode/s9-caller-verify.log`).
-- **Q1 non-blocking (fixed):** `docs/activeContext.md` typo "swoked" → "smoked"; the
-  `rm -rf` clone deviation assessed substantively compliant and recorded here.
-- **Q2 non-blocking (closed at EOL):** orchestrator recomputed both screenshot sha256s (below)
-  and landed test totals + full hashes in this table; initial absence of `build/`/`target/`/
-  `dist/` in the clone is by construction (fresh clone + `.gitignore:2,6,8` + from-scratch
-  `Compiling … (/var/tmp/s9-clone/…)` lines), noted here rather than logged.
-- After the fixes the **full DoD gate was re-run on the final tree**: 7/7 PASS, 531/0/1.
-  Screenshots were **not** re-captured after the DEMO fixes (page/code untouched; DEMO is not
-  executed by the gate) — the captured PNGs remain the evidence, shas below.
+- **R1 (correctness/determinism) — APPROVED.** Gate log `GATE PASSED (7
+  command(s))`; smoke hashes/counts identical across two runs; 531/0/1 totals.
+- **R2 (contract/security) — CHANGES_REQUESTED (blocking, fixed).** Stale
+  tag-pending record contradicted `.git/refs/tags/v0.1.0` == `a648f81`;
+  its not-verified git items were closed by the orchestrator re-run
+  (`git status --porcelain` empty, `git diff -- docs/specs
+  docs/NORTH-STAR.md` empty, `git diff --check` exit 0, HEAD == tag).
+- **Q1 (verbatim scope) — round 1 CHANGES_REQUESTED → re-review APPROVED.**
+  Round 1 mistook the historical S9 handoff for this session; on the git
+  evidence (no tracked changes this session before the docs fix, HEAD == tag)
+  the re-review approved.
+- **Q2 (acceptance/evidence) — CHANGES_REQUESTED (blocking).** Cited only the
+  pre-commit S9 logs for the clean-tree claim; closed by the current-tree
+  evidence above plus the post-commit `git status --porcelain` check at close.
+- **Re-review round:** R2 found one more stale spot (`docs/ROADMAP.md` status
+  header) → fixed → **R2 APPROVED**. Q2's only remaining gap is the
+  post-commit clean-tree check (supplied after this commit; see closing
+  report). The fresh confirmation lane found two stale `session-state.json`
+  entries and a 4-vs-5-file inconsistency in this handoff → both fixed →
+  **fresh APPROVED**. Final families: reviewer APPROVED (R1/R2/fresh),
+  requirements APPROVED (Q1; Q2 pending only the post-commit status evidence).
 
-## Open risks / known debt (all pre-existing; none introduced or worsened by S9)
+## Open risks / known debt (unchanged; none pulled into this session)
 
-- **Deferred hardening (by founder decision, not pulled into S9):** console scroll cost
-  (GPU blit/text grid), register allocator, word-wise `__memcpy`, `wait` pid generation, FS
-  hardening, non-blocking key poll.
-- **Parked S8 follow-ups:** native-vs-wasm parity golden (or sharing the loop with `vrun`),
-  synthetic `vshow` status-path tests (2/3/4/5), stale-OS check in `Showcase/build.sh`.
-- **Tag pending:** `v0.1.0` awaits founder approval (the only open act).
-- **Screenshot shas are timing-dependent** (trace/idle/scroll state), so `s9-clean-*.png` are
-  session evidence, not byte-stable goldens.
-- **Stale-OS hazard (unchanged):** the wasm embeds `build/*`; `Showcase/build.sh` only builds
-  the OS when artifacts are absent. Run `bash OS/build.sh` before `bash Showcase/build.sh`
-  after any app/kernel change (documented in README, DEMO.md, Showcase/README).
+- **Deferred hardening (founder pick-one required):** console scroll cost,
+  register allocator, word-wise `__memcpy`, `wait` pid generation, FS
+  hardening, non-blocking key poll (needs ADR).
+- **Parked S8 follow-ups:** native↔wasm parity golden / shared runner loop,
+  synthetic `vshow` status-path tests (2/3/4/5), stale-OS check in
+  `Showcase/build.sh`.
+- **Stale-OS hazard (unchanged):** run `bash OS/build.sh` before
+  `bash Showcase/build.sh` after any app/kernel change; never commit
+  `Showcase/dist/`.
 
 ## Blockers
 
-- None for the work. **Founder actions:** (1) approve `git tag v0.1.0` on this commit;
-  (2) `docs/NORTH-STAR.md` §"Current stage" still says "Next phase: S1" (founder-owned;
-  agents must not edit it).
+- None. Founder-owned nit only: `docs/NORTH-STAR.md` "Current stage" still
+  says S1 (agents must not edit it).
 
 ## Next actions (ordered; first is the next session kickoff)
 
-1. Founder: approve the tag → `git tag v0.1.0` on the S9 commit. (Agent stopped here.)
-2. Only on a founder decision: the deferred hardening list above, each under its own brief.
+1. Start a fresh session; if code work is wanted, founder picks ONE item from
+   the deferred/parked lists above (non-blocking key poll needs an ADR first).
+2. Demo use: `docs/DEMO.md` (60-second runbook); build order
+   `bash OS/build.sh && bash Showcase/build.sh`.
 
 ## Uncommitted files
 
-None at close — the closing commit contains the whole S9 change set (`git show --stat`).
+None at close — this docs-only commit contains the whole correction; verified
+with `git status --porcelain` after committing.
 
 ## Verification table (claim → command → observed)
 
 | Claim | Command | Observed |
 |---|---|---|
-| Workspace green, identical totals to S8 | `cargo test --workspace` (gate 1) | 531 passed, 0 failed, 1 ignored (30 `test result:` lines summed; `/var/tmp/opencode/s9-cargo-test.log`, `TEST_EXIT=0`) |
-| Clippy clean | `cargo clippy --workspace -- -D warnings`; `cargo clippy --workspace --all-targets -- -D warnings` | both exit 0 (`s9-clippy.log`, `s9-clippy-all.log`, `s9-caller-verify.log` records `clippy-all-exit=0`) |
-| OS build unchanged | `bash OS/build.sh` (gate 2) | shader 69 instr/276 B; six apps (shell 26,950 / paint 22,466 / snake 20,314 / plasma 11,154 / vtext 11,104 / gputest 12,286 payloads); `disk.img (7 files, 213 sectors, 109056 bytes)`; kernel 58,617 B (`s9-os-build.log`) |
-| Wasm build unchanged | `bash Showcase/build.sh` (gate 3) | `vshow.wasm` 294,080 B, sha256 `d1c1d4312dde869159a9e3aa859be33982a18d6072b570408c7c671b3081cbfb` (clone build; identical to S8's recorded sha); smoke PASS inside the build |
-| Node smoke (determinism) | `node Showcase/test/smoke.mjs` (gate 4) | PASS — `instructions=220884459 transcript=6217341e7a311a881fdcfac3af52e7d8256025464ede08f6371f6e7f1befdaaf framebuffer=03b7ea3b6ac0d57df2b9883623216f1f7735ad5a364aacff04034976fdd6b96b`; 12 exports, halt 0, 2/2 byte-identical runs (`s9-smoke.log`) |
-| Clean-clone proof | `git clone "$(git rev-parse --show-toplevel)" /var/tmp/s9-clone` at clean `72d87e0`, then in-clone `bash OS/build.sh && bash Showcase/build.sh` | clone log `s9-clone.log`; in-clone builds compile from `/var/tmp/s9-clone/…` from scratch and smoke PASS with identical hashes (`s9-clean-os.log`, `s9-clean-showcase.log`) |
-| Clean-clone native transcript | in-clone `cargo run --release -p vrun -- run build/kernel.vbin --disk build/disk.img --headless --max-instr 400000000 --keys "help\nls\ncat /README\nexit\n" --transcript …` | `steps=220884489 fetched=220884459 exit=0`; transcript sha256 `6217341e7a311a881fdcfac3af52e7d8256025464ede08f6371f6e7f1befdaaf` (1477 B) — byte-identical to the wasm module's (`s9-clean-native.log`, `s9-evidence/clean-native-transcript.txt`) |
-| Browser boot screenshot (from clone) | in-clone `python3 Showcase/test/screenshot.py --out /var/tmp/opencode/shots/s9-clean-boot.png --plasma-out /var/tmp/opencode/shots/s9-clean-web.png` | `screenshot.py: PASS` (canvas colours=2, non-background=19502); sha256 `34ee6e3acdf2f028ca973aeeb28ad0613826f1fe7b642fe1eaea4b462563e05d` (recomputed by orchestrator); **@vision PASS** (`/var/tmp/opencode/s9-vision.txt`): "Canvas is not blank and is not broken or overlapped … `v-os> help` … No errors, dialogs, broken layout, or overlapping panes are visible" (fetched reads 52,483,213 at capture) |
-| Browser plasma screenshot (from clone) | same script → `s9-clean-web.png` | `screenshot.py: PASS` (plasma colours=1176, non-background=305176); sha256 `40f2bdede6b0bf4b9e244ad9c04114ece8306f758a857cbcd6df88fa3028f028` (recomputed); **@vision PASS**: "Canvas is filled edge-to-edge by colorful plasma artwork … `plasma: frame 3 shaded` … No error text, blank canvas, black edge margins, or overlapping layout are visible" |
-| DoD gate 7/7, final tree | the brief's exact block via `scripts/gates/task-gate.sh` | `GATE PASSED (7 command(s))`, every step PASS, exit 0 (`/var/tmp/opencode/s9-gate-final.log`; pre-panel run `s9-gate.log`) |
-| Docs-only diff; contracts frozen | `git status --porcelain`; `git diff --name-only -- docs/specs docs/NORTH-STAR.md Cpu Drivers Gpu Language OS Tools Showcase/vshow Showcase/web Cargo.toml Cargo.lock`; `git diff --check` | only `CHANGELOG.md`, `README.md`, `docs/ROADMAP.md`, `docs/activeContext.md` modified + `docs/DEMO.md` new (plus this EOL state/handoff); code/specs/Cargo diff empty; `git diff --check` exit 0 (`s9-caller-verify.log`) |
-| Cut list | ROADMAP review against never-cut metrics | nothing cut, all never-cut metrics met → cuts frozen/unapplied (recorded here and in CHANGELOG `[0.1.0]`) |
-| Tag | `git tag -l` | **no tag applied** — `v0.1.0` pending founder approval (brief task 6) |
-| Panel | 4 lanes dispatched in parallel + R1 round-2 re-review + 1 fresh confirmation lane | **R1 round-2 APPROVED, R2 APPROVED, Q1 APPROVED, Q2 APPROVED, fresh APPROVED**; zero unresolved blocking findings |
-
-## Panel outcome (lanes, disjoint scopes)
-
-- **R1 (correctness/determinism) — round 1 CHANGES_REQUESTED → round 2 APPROVED.** Round 1
-  verified gate 7/7, the 531/0/1 sum, S8-identical smoke hashes, clone HEAD `72d87e0`, DEMO
-  buttons/keys — and blocked on the DEMO boot-figure misattribution. Fixed; round 2 verified
-  all four DEMO fixes against source/logs and approved.
-- **R2 (contract/security) — APPROVED.** No forbidden strings or secrets in the diff, no
-  destructive commands in DEMO.md, `Showcase/dist` untracked (`.gitignore:8`), fallback paths
-  verified against `OS/build.sh`/`Showcase/build.sh`/`vrun` sources. Its not-verified git
-  items (no-shell lane) were closed by the orchestrator's re-run. Non-blocking re-capture
-  wording fix applied.
-- **Q1 (verbatim scope) — APPROVED.** Every brief task present with citations; no creep;
-  deferred items absent as implemented work; tag/commit holds correctly in place;
-  `rm -rf` omission assessed substantively compliant.
-- **Q2 (acceptance/evidence) — APPROVED** (pre-panel package). Every requirement mapped to a
-  gate line or artifact; 531 total independently summed; EOL items (commit, this handoff,
-  sha256 recompute, tag hold) completed/held as recorded above.
-- **Fresh confirmation lane — APPROVED.** Whole-tree re-check of the fixes; no new defect;
-  cross-doc consistency and docs-only diff confirmed.
+| Tagged tree green, identical totals | S9 DoD gate via `scripts/gates/task-gate.sh` (exact 7 commands from `docs/sessions/S9-buffer.md`) | `GATE PASSED (7 command(s))`, exit 0 (`/var/tmp/opencode/posttag-gate.log`; final-tree re-run `posttag-gate-final.log`) |
+| Determinism identical to S9 | `node Showcase/test/smoke.mjs` (gate 4) | PASS — `instructions=220884459 transcript=6217341e7a311a881fdcfac3af52e7d8256025464ede08f6371f6e7f1befdaaf framebuffer=03b7ea3b6ac0d57df2b9883623216f1f7735ad5a364aacff04034976fdd6b96b`, 2/2 byte-identical |
+| Workspace totals | summed `test result:` lines in gate log | 531 passed / 0 failed / 1 ignored (30 lines) |
+| Wasm unchanged | `sha256sum Showcase/dist/vshow.wasm` | 294,080 B, sha256 `d1c1d4312dde869159a9e3aa859be33982a18d6072b570408c7c671b3081cbfb` — identical to S9 |
+| Boot screenshot (visual) | @vision on `/var/tmp/opencode/shots/s9-clean-boot.png` | **PASS** — "Canvas shows booted V-OS text including `spawn: shell pid 1 from /shell`, `v-os> help` … and a trailing `v-os> _` prompt"; layout intact, no overlap/errors; sha256 `34ee6e3acdf2f028ca973aeeb28ad0613826f1fe7b642fe1eaea4b462563e05d` |
+| Plasma screenshot (visual) | @vision on `/var/tmp/opencode/shots/s9-clean-web.png` | **PASS** — "Plasma swirl visibly fills the canvas rectangle edge-to-edge … `plasma: frame 3 shaded`"; no blank/black margin, no errors; sha256 `40f2bdede6b0bf4b9e244ad9c04114ece8306f758a857cbcd6df88fa3028f028` |
+| Tag/state integrity | `git rev-parse HEAD refs/tags/v0.1.0`; `git status --porcelain`; `git diff -- docs/specs docs/NORTH-STAR.md` | HEAD == `v0.1.0` == `a648f817fc5cc4cb460515d424ac27b06c08e1be` before this docs commit; status clean; specs/NORTH-STAR diff empty |
+| Docs-only correction | `git diff --stat` | only `CHANGELOG.md`, `docs/activeContext.md`, `docs/ROADMAP.md`, `state/session-state.json`, `state/handoff/latest.md` |
 
 ## Signposts for the next session
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md`.
-- Do not: change the frozen contracts, edit `docs/NORTH-STAR.md`, add apps/features, or pull
-  the deferred hardening list forward without a founder decision.
-- The exhibit is built by `bash OS/build.sh && bash Showcase/build.sh`; `Showcase/dist/` is a
-  build artifact, never commit it. Demo script: `docs/DEMO.md`.
-- Project state: complete and frozen. Remaining act: founder approval → `git tag v0.1.0`.
+- Do not: move the `v0.1.0` tag, change frozen contracts, edit
+  `docs/NORTH-STAR.md`, or pull the deferred/parked lists forward without a
+  founder pick-one.
+- Exhibit build: `bash OS/build.sh && bash Showcase/build.sh`;
+  `Showcase/dist/` is a build artifact, never commit it. Demo: `docs/DEMO.md`.

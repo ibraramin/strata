@@ -2,7 +2,10 @@
 
 ## Current
 
-- **S9 complete: project frozen for v0.1.0 (tag pending founder approval).**
+- **S9 complete: project frozen and tagged `v0.1.0` at `a648f81`** (founder applied
+  the tag after the S9 commit). Post-tag portfolio/demo verification (2026-12-09):
+  the S9 DoD gate re-ran 7/7 on the tagged tree with hashes identical to S9, and the
+  S9 screenshots re-inspected PASS — no code changed.
   Hardening only — no code changes were needed (full suite, clippy, OS/Showcase
   builds and the Node smoke all green with hashes identical to S8), a real
   `git clone` of `72d87e0` built/smoked/screenshot green from scratch, docs
@@ -64,15 +67,20 @@
   Clean-clone proof ran on committed `72d87e0` (code-identical tree).
 - (S9) Demo runbook is `docs/DEMO.md`; its fallback screenshots are the
   clean-clone captures under `/var/tmp/opencode/shots/` (not in the repo).
+- (Post-tag) Founder applied `v0.1.0` at `a648f81`; the portfolio/demo-only
+  verification re-ran the S9 gate green with identical hashes and re-inspected
+  both S9 screenshots PASS. Deferred/parked items remain unpulled pending a
+  founder pick-one; the tag is not moved.
 
 ## In progress
 
-- Nothing. S9 is complete; the only open act is the founder-approved
-  `v0.1.0` tag on the S9 commit.
+- Nothing. S9 is complete and tagged `v0.1.0` at `a648f81`. The post-tag
+  verification found only this stale tag-pending record, corrected here.
 
 ## Next up (in order)
 
-1. Founder approval → `git tag v0.1.0` on the S9 commit (agent stops here).
+1. Done: founder applied `git tag v0.1.0` at `a648f81`. Start the next session
+   fresh; do not move the tag.
 2. Deferred hardening (only on a founder decision; none pulled into S9):
    console scroll cost, register allocator, word-wise `__memcpy`, `wait` pid
    generation, FS hardening, non-blocking key poll.

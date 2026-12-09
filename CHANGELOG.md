@@ -5,6 +5,18 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Fixed — post-tag verification record (2026-12-09)
+
+- **Stale release state corrected**: docs/state still said "`v0.1.0` tag pending
+  founder approval" after the founder applied the tag at `a648f81`;
+  `docs/activeContext.md`, `docs/ROADMAP.md`, `state/session-state.json` and
+  `state/handoff/latest.md` now record the tag as applied (the tag itself is
+  unchanged and still points at `a648f81`). The post-tag portfolio/demo-only
+  verification re-ran the S9 DoD gate 7/7 on the tagged tree (531 passed /
+  0 failed / 1 ignored; smoke transcript `6217341e…`, framebuffer `03b7ea3b…`,
+  220,884,459 fetched — identical to S9) and re-inspected
+  `s9-clean-boot.png` / `s9-clean-web.png` PASS. No code changed.
+
 ## [0.1.0] - 2026-12-09
 
 The complete stack plus the browser exhibit, hardened in S9 (the buffer
