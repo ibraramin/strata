@@ -63,9 +63,11 @@ fn streq(a: *u8, b: *u8) -> bool {
 
 // Spawns `/name` from the VBFS disk (OS §3): the file is a complete `.vbin` (header + payload), so
 // the kernel re-validates magic/version, `load_addr == slot base`, the ABI §1 payload cap, the
-// entry inside the image, and the fixed `stack_top == base + 64 KiB`. The PCB is created before the
-// payload copy (so a full table fails with -ENOSPC without touching the slot) and the payload is
-// copied last; interrupts are off inside the trap handler, so the new process cannot run early.
+// entry inside the image, and the fixed `stack_top == base + 64 KiB`. The payload is copied into
+// the slot before the PCB is created, so a copy failure returns -EINVAL without leaking a PCB; a
+// sched_spawn -ENOSPC after the copy leaves bytes in a free slot no PCB references (harmless,
+// overwritten if that slot is later reused). The copy-failure arm is defensive — fs_init bounds already
+// exclude it. Interrupts are off inside the trap handler, so the new process cannot run early.
 fn spawn_path_from(path: *u8, parent: u32) -> i32 {
     if path == null || path[0] != 47 {
         return ERR_EINVAL;
@@ -118,12 +120,12 @@ fn spawn_path_from(path: *u8, parent: u32) -> i32 {
     if sched_slot_busy(slot) {
         return ERR_EBUSY;
     }
+    if !fs_copy(file as u32, 24, load as *u8, size) {
+        return ERR_EINVAL;
+    }
     let pid: u32 = sched_spawn(name, slot, entry, stack_top, parent);
     if pid == 0 {
         return ERR_ENOSPC;
-    }
-    if !fs_copy(file as u32, 24, load as *u8, size) {
-        panic("spawn: short image read");
     }
     return pid as i32;
 }

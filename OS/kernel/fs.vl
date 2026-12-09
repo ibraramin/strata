@@ -119,6 +119,9 @@ fn fs_init() {
         if !terminated {
             panic("fs: name not terminated");
         }
+        if (name_len == 1 && ((entry + FS_NAME_OFFSET) as *u8)[0] == 46) || (name_len == 2 && ((entry + FS_NAME_OFFSET) as *u8)[0] == 46 && ((entry + FS_NAME_OFFSET + 1) as *u8)[0] == 46) {
+            panic("fs: reserved name");
+        }
         var scan: u32 = 0;
         while scan < name_len {
             if ((entry + FS_NAME_OFFSET + scan) as *u8)[0] == 47 {

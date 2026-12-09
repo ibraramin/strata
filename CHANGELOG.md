@@ -5,6 +5,10 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Fixed — FS kernel hardening: `.`/`..` reserved-name rejection (2026-12-10)
+
+- `.`/`..` rejected in `fs_init` (panic `fs: reserved name`, like the other FS-table checks); independently, spawn now copies the payload into the slot before PCB creation, so a defensive copy failure returns `-EINVAL` instead of panicking after a PCB leak. Fetched +336 founder-accepted Option A (38,250,086; attribution: 48 fetched per `fs_init` entry × 7 disk files), transcript/framebuffer unchanged; wasm 308,353 B sha256 `6b553806ea5a3494d94105813c3abb0ef6c48d54dc591b43121abc029cf550b2`.
+
 ### Added — two-class register allocation: callee-saved `s0`–`s5` for barrier-crossing intervals (2026-12-09)
 
 - **The temp-only allocator is now two-class** (`Language/vlang/src/backend/regalloc.rs`, emitter

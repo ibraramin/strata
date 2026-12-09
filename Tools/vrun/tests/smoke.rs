@@ -185,7 +185,7 @@ fn fetched_count(output: &Output) -> u64 {
 fn parity_golden_canonical_script_matches_pinned_constants() {
     const TRANSCRIPT_FNV: u64 = 0x32b5_4c12_d00a_cc71;
     const FRAMEBUFFER_FNV: u64 = 0x86df_10cb_cd98_9335;
-    const FETCHED: u64 = 38_249_750;
+    const FETCHED: u64 = 38_250_086;
 
     let root = workspace();
     // Held for the whole test body: the run must not overlap a rival rebuild of build/.
@@ -556,6 +556,22 @@ fn the_boot_panics_on_fs_hardening_corruptions() {
         "duplicate shell name",
         "PANIC: fs: duplicate name",
     );
+
+    // Case: reserved name `.` — rename README's entry to `.`.
+    let disk = mutated_disk(&shell_readme, "fs-harden-reserved-dot", |bytes| {
+        let record = entry_offset(bytes, "README");
+        bytes[record..record + 16].fill(0);
+        bytes[record..record + 1].copy_from_slice(b".");
+    });
+    assert_fs_panic(&disk, "reserved name '.'", "PANIC: fs: reserved name");
+
+    // Case: reserved name `..` — rename README's entry to `..`.
+    let disk = mutated_disk(&shell_readme, "fs-harden-reserved-dotdot", |bytes| {
+        let record = entry_offset(bytes, "README");
+        bytes[record..record + 16].fill(0);
+        bytes[record..record + 2].copy_from_slice(b"..");
+    });
+    assert_fs_panic(&disk, "reserved name '..'", "PANIC: fs: reserved name");
 
     // Case: overlapping extents — point shell's base at README's first sector.
     let disk = mutated_disk(&shell_readme, "fs-harden-overlap", |bytes| {

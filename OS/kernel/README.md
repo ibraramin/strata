@@ -61,8 +61,9 @@ image, and `spawn` re-validates its header at run time (OS §3).
 - **Spawn** (`syscall.vl`): looks the file up, reads the 24-byte header into a heap scratch,
   validates magic/version, `load_addr == slot base`, the 48 KiB − 24 payload cap, `entry` aligned
   and inside the image, `stack_top == base + 64 KiB`, and that the file really holds
-  `24 + size` bytes; checks the slot, creates the PCB (**before** copying, so a full table is
-  `-ENOSPC` with no slot written), then copies the payload straight into the slot. Interrupts are
+  `24 + size` bytes; checks the slot, copies the payload straight into the slot, then creates
+  the PCB (so a copy failure returns `-EINVAL` without leaking a PCB; a full table is then
+  `-ENOSPC` with bytes left in the free slot). Interrupts are
   disabled inside the trap handler, so the new process cannot run half-copied.
 
 ## GPU driver (`gpu.vl`)

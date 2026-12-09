@@ -103,20 +103,20 @@ and +19,202 after FS hardening, which left transcript and framebuffer byte-ident
 +148 B (snake +232 B), so the transcript differs in the boot `syscalls:` line, the `disk:`
 sector count and the `ls` sizes only; goldens re-pinned — and +217,733 after two-class
 register allocation (`s0`–`s5` for barrier-crossing intervals; cumulative fetched chain:
-37,933,892 +98,125 (poll_key) = 38,032,017, +217,733 (regalloc `s0`–`s5`) = 38,249,750),
-whose per-function save/restore slots grow every app image (kernel +856 B, disk 218→220
-sectors), so the transcript differs in the `disk:` sector count and the `ls` sizes only;
-goldens re-pinned):
+37,933,892 +98,125 (poll_key) = 38,032,017, +217,733 (regalloc `s0`–`s5`) = 38,249,750, +336 (FS reserved-name check/boot path) = 38,250,086);
+the regalloc step's per-function save/restore slots grow every app image (kernel +856 B,
+disk 218→220 sectors), so its transcript diff is the `disk:` sector count and the `ls`
+sizes only, goldens re-pinned (the +336 FS step leaves transcript/framebuffer unchanged):
 
 | | native `vrun` | wasm `vshow` |
 |---|---|---|
 | transcript sha256 | `eeaaa1ff…01cb8` | `eeaaa1ff…01cb8` (byte-identical) |
-| instructions fetched | `38,249,750` | `38,249,750` |
+| instructions fetched | `38,250,086` | `38,250,086` |
 | halt | exit 0 | status 1 (halt 0) |
 
 `vshow_instr_count` is the fetched count. `vrun`'s `steps` counter also includes WFI-wake retires,
 which retire without a fetch (`Cpu/README.md` v1 semantics note 9); the canonical run shows
-`steps=38,249,779`, `fetched=38,249,750` (was `220,884,459` fetched before the GPU scroll submit; the +2,848 since is the wait pid-generation kernel paths, and word-wise `__memcpy` added a further +31,766 fetched — every app image +52 B; FS hardening added a further +19,202 fetched — transcript/framebuffer unchanged; ADR-0003 `poll_key` added a further +98,125 fetched — every app image +148 B (snake +232 B), disk 214→218 sectors, transcript/framebuffer re-pinned; two-class regalloc `s0`–`s5` added a further +217,733 fetched — per-function save/restore slots grow every app image, disk 218→220 sectors, transcript/framebuffer re-pinned).
+`steps=38,250,115`, `fetched=38,250,086` (was `220,884,459` fetched before the GPU scroll submit; the +2,848 since is the wait pid-generation kernel paths, and word-wise `__memcpy` added a further +31,766 fetched — every app image +52 B; FS hardening added a further +19,202 fetched — transcript/framebuffer unchanged; ADR-0003 `poll_key` added a further +98,125 fetched — every app image +148 B (snake +232 B), disk 214→218 sectors, transcript/framebuffer re-pinned; two-class regalloc `s0`–`s5` added a further +217,733 fetched — per-function save/restore slots grow every app image, disk 218→220 sectors, transcript/framebuffer re-pinned; FS reserved-name check/boot path added a further +336 fetched — transcript/framebuffer unchanged).
 Both machines expose the same fetched count.
 
 ## The page
@@ -167,5 +167,5 @@ Native unit tests (`cargo test -p vshow`) pin terminal status paths 2 (halt-nonz
   smoke gate).
 - The kernel and disk images are compiled in; changing the OS changes the wasm hash.
 - One session per page load: `MAX_STEPS` (400 M) bounds a runaway program, and `Reset` always
-  recovers. The canonical boot-to-`exit` script spends 38,249,750 of it.
+  recovers. The canonical boot-to-`exit` script spends 38,250,086 of it.
 - The trace is a 32-entry ring, formatted on demand; the full native trace remains `vrun --trace`.
