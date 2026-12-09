@@ -5,6 +5,34 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-09
+
+The complete stack plus the browser exhibit, hardened in S9 (the buffer
+session): full gate green from a clean clone, screenshots inspected, docs
+finished, demo runbook added. Tag `v0.1.0` is applied on founder approval.
+
+### Added — S9 hardening + demo runbook (2026-12-09)
+
+- **`docs/DEMO.md`**: the 60-second demo script (boot → `ls` → paint →
+  plasma → snake), what to say and show, and fallbacks (captured
+  clean-clone screenshots, headless `vrun` equivalent) if the demo machine
+  misbehaves.
+- **Clean-clone proof**: a real `git clone` of the S8 tree (`72d87e0`, no
+  `build/`, no `target/`, no `Showcase/dist/`) built and smoked green from
+  scratch (`bash OS/build.sh && bash Showcase/build.sh`, Node smoke PASS,
+  native transcript sha256 identical to the wasm module's), with browser
+  screenshots captured from the clone's own build and inspected PASS
+  (`s9-clean-boot.png`, `s9-clean-web.png`).
+- **Docs pass**: README status/crate map refreshed to the frozen S9 state,
+  `docs/activeContext.md` final state, `docs/ROADMAP.md` status header
+  corrected (it still said "S7b complete, next S8"), and this release
+  section. No behaviour changed; no failures or flakes were found, so no
+  code fixes were needed.
+- **Cut list**: reviewed — nothing was ever cut and every never-cut metric
+  (browser boot to shell, V-lang→vasm→vCPU path, GPU FILL/LINE,
+  deterministic tests, clean-clone quickstart) is met, so all cut-list
+  items remain frozen and unapplied.
+
 ### Added — S8 browser exhibit (2026-12-09)
 
 - **`Showcase/vshow`** (new workspace member; `cdylib` + `rlib`, `[profile.showcase]` =

@@ -36,19 +36,23 @@ toolchain is Rust; everything that runs *inside* the machine is built in this re
 | `Language/vlang/` | `vlang` — V-lang compiler (frontend, backend, spark target) |
 | `OS/` | V-OS kernel, drivers, shell, apps — written in V-lang |
 | `Tools/vrun/` | `vrun` — CLI: assemble, build, run, trace, pack disk |
-| `Showcase/` | wasm build + static browser exhibit |
-| `docs/` | north star, roadmap, frozen contracts, session briefs, ADRs |
+| `Showcase/` | `vshow` wasm module (`Showcase/vshow/`) + static browser exhibit (`Showcase/web/`) |
+| `docs/` | north star, roadmap, frozen contracts, session briefs, ADRs, demo runbook (`docs/DEMO.md`) |
 | `state/` | session state + handoff (file-based memory between sessions) |
 
 ## Status
 
-**S8 complete — the machine boots in a browser.** `vcpu` (ISA v1), `vasm`, `vlang` (frontend +
-backend + spark), `vgpu`, `vdev` (UART/timer/keyboard/disk), `vrun` (`asm`/`disasm`/`run`/`test` +
+**S9 complete — hardening + demo runbook; the stack is frozen for the v0.1.0
+tag.** `vcpu` (ISA v1), `vasm`, `vlang` (frontend +
+backend + spark), `vgpu`, `vdev` (UART/timer/keyboard/disk), `vrun`
+(`asm`/`disasm`/`run`/`test` +
 `disk pack`) and the V-OS kernel/apps are green, and the same machine is compiled to
 `wasm32-unknown-unknown` as `Showcase/vshow` — a raw C-ABI module with no imports that boots V-OS
 to a shell on a static page (screen, UART terminal, instruction trace, architecture docs). The
 native CLI and the wasm module agree byte for byte: the canonical smoke transcript sha256 is
-identical and both fetch 220,884,459 instructions. Next: S9 — buffer/hardening.
+identical and both fetch 220,884,459 instructions. S9 closed the buffer session with a
+clean-clone proof and the 60-second demo runbook in `docs/DEMO.md`; no known cut-list items
+were taken — every never-cut metric is met.
 
 ## Boot it in a browser
 
@@ -64,7 +68,8 @@ One wasm module, one HTML page, one CSS file, one JS file — no wasm-bindgen, n
 network requests after load. Boot, then type `help`, `ls`, `cat /README`, `run plasma`, `exit` on
 the emulated keyboard; the framebuffer, terminal and trace panes are the machine's own VRAM, UART
 bytes and step log. `Showcase/README.md` documents the twelve-function ABI, the status codes, the
-determinism/parity evidence and why there is no bindgen.
+determinism/parity evidence and why there is no bindgen. A 60-second presenter
+script with fallbacks lives in `docs/DEMO.md`.
 
 ## Demos
 

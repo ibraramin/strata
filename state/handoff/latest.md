@@ -1,169 +1,156 @@
-# Handoff — S8 — browser exhibit (`vshow` + `Showcase/`)
+# Handoff — S9 — buffer / hardening + demo runbook
 
-> Regenerated at the END of the S8 session from `state/handoff/TEMPLATE.md`. It supersedes the
-> S7b handoff; the next session starts at `docs/sessions/S9-buffer.md`.
+> Regenerated at the END of the S9 session from `state/handoff/TEMPLATE.md`. It supersedes the
+> S8 handoff. Project complete; the only open act is the founder-approved `v0.1.0` tag.
 
 ## Objective (what this session was asked to deliver)
 
-Package the whole machine as a static browser exhibit (`docs/sessions/S8-showcase.md`): compile the
-same Rust machine to `wasm32-unknown-unknown`, expose it through a raw C ABI with **no
-wasm-bindgen**, and ship a plain HTML page (screen, terminal, trace, architecture docs) that boots
-V-OS to `v-os>` in a real browser — plus a Node smoke gate and an inspected screenshot.
+Spend the buffer deliberately (`docs/sessions/S9-buffer.md`): close cut-list gaps, eliminate
+flakes, finish docs, rehearse the demo from a clean clone. **No new features.** If all build
+sessions are green and verified, this session is one short hardening pass, not a rebuild.
 
 ## Phase / status
 
-- Phase: S8 — **GREEN**. DoD gate 9/9 with the brief's exact commands on the final tree
-  (`/var/tmp/opencode/s8-gate-final2.log`: `GATE PASSED (9 command(s))`, every step `PASS`, exit 0).
-  Workspace **531 passed, 0 failed, 1 ignored**. `vshow.wasm` 294,080 B with zero imports. Node
-  smoke: `instructions=220884459`, transcript sha256 `6217341e…daaf`, framebuffer `03b7ea3b…b96b`.
-  Native `vrun` and the wasm module produce **byte-identical transcripts** for the canonical script
-  and the same fetched count. Screenshots captured via Playwright (automated path) and inspected:
-  **PASS** both. Clean-checkout build green. Panel **4/4 APPROVED**.
-- Commit: `S8: wasm exhibit + static showcase` (hash assigned at commit).
-- Contracts touched: **none** — `git diff -- docs/specs docs/NORTH-STAR.md` is empty and the machine
-  crates are untouched (`git diff -- Cpu Drivers Gpu Language/vasm Language/vlang/src` empty). No
-  new external dependencies; `Cargo.lock` gained only the `vshow` workspace package.
+- Phase: S9 — **GREEN (project complete)**. DoD gate 7/7 with the brief's exact commands on the
+  final tree (`GATE PASSED (7 command(s))`, `/var/tmp/opencode/s9-gate-final.log`, re-run after
+  the panel fixes; the pre-panel run is `/var/tmp/opencode/s9-gate.log`). Workspace **531 passed,
+  0 failed, 1 ignored** — identical to S8, and no real failure or flake was found, so **no code
+  changed**: the S9 diff is docs + state only. Clean-clone build/smoke/screenshots green from a
+  real `git clone`. Panel: R1 round-2 / R2 / Q1 / Q2 APPROVED + fresh confirmation APPROVED.
+  Tag `v0.1.0` deliberately **not yet applied** — brief task 6 requires founder approval first.
+- Commit: `S9: hardening + demo runbook` (hash assigned at commit).
+- Contracts touched: **none** — `git diff -- docs/specs docs/NORTH-STAR.md` is empty, and
+  `git diff` over every code dir (`Cpu Drivers Gpu Language OS Tools Showcase/vshow
+  Showcase/web`) plus `Cargo.toml`/`Cargo.lock` is empty. No new dependencies.
 
 ## Decisions made (append-only; the full list is in `state/session-state.json`)
 
-- **`Showcase/vshow` is a new workspace member** (`cdylib` + `rlib`) built with a new
-  `[profile.showcase]` = release + `panic = "abort"`. Native profiles are untouched; the `rlib`
-  exists so `cargo test --workspace` can compile and run the crate's native tests.
-- **The ABI is exactly the brief's twelve functions** — create, step, fb ptr/len, transcript
-  ptr/len, key, instr count, trace ptr/len, reset, free. The module also exports `memory` and the
-  usual `__data_end`/`__heap_base` linker symbols (documented as outside the C ABI). `create(0,0,0,0)`
-  boots the compile-time embedded `build/kernel.vbin` + `build/disk.img`; a non-zero length copies
-  that one image from wasm linear memory.
-- **The step loop is a deliberate mirror of `vrun`'s runner**: MTIME synced from
-  `Machine::instr_count` before every step, Halted→UnhandledTrap→Suspended ordering, `mie` bit 0 +
-  `Timer::can_assert` fast-forward, the cumulative `MAX_STEPS = 400_000_000` checked before the
-  per-call slice budget, the observational fetch, the CPU step, and the synchronous GPU drain right
-  after the step that wrote `SUBMIT`. The loader validation/mapping/reset and the `GpuMemory` view
-  are mirrored in `vshow/src/machine.rs`. Parity evidence: native and wasm both produce transcript
-  sha256 `6217341e…` and fetch `220,884,459` words.
-- **Status codes**: 0 running, 1 halt-0, 2 halt-nonzero, 3 unhandled trap, 4 deadlock, 5 step
-  budget, −1 no-session/boot error. A post-terminal `vshow_step` is a no-op with the stored code.
-- **The trace is a 32-entry raw ring formatted on demand** — stepping never pays for formatting; the
-  page displays the last ten whole lines (same columns as `vrun --trace`). A trace step can run
-  slightly ahead of the fetched meter because a WFI wake-up retires without a fetch; the page
-  caption says so.
-- **The page severs nothing from the machine**: `Showcase/web` is plain HTML/CSS/JS with a 1:1
-  640 × 480 pixelated canvas (VRAM bytes), a UART transcript pane, a trace pane, Boot/Reset/Run
-  paint/plasma/snake buttons, keyboard passthrough and inline SVG docs. The only request after load
-  is same-origin `vshow.wasm`; no CDN, framework or WASI.
-- **The page pauses stepping after 1 s without console output once the shell has appeared**, so
-  reading the exhibit does not burn the 400 M-step session budget (any key/button resumes). It is a
-  page-level throttle: the machine state and virtual time are untouched, and boot is never throttled
-  (the gate is `sawPrompt`). The shell explicitly ignores wall-clock time.
-- **`Showcase/build.sh`** performs `OS/build.sh` only when artifacts are missing (not when stale),
-  checks the wasm target and Node, builds the showcase profile, copies `vshow.wasm` + `web/` into
-  `Showcase/dist/` (gitignored), runs the smoke gate and prints the serve command.
-- **Screenshots are automated**: `Showcase/test/screenshot.py` (Playwright, headless Chromium)
-  serves `dist/` on loopback, boots, types `help`, asserts the prompt/help/canvas, captures
-  `s8-web.png`, runs `plasma`, asserts a full-frame shader, captures `s8-web-plasma.png`, and fails
-  on any page/console error. The manual path was not used.
+- **Hardening only, zero code fixes.** The full suite, clippy (brief form and `--all-targets`),
+  `OS/build.sh`, `Showcase/build.sh` and the Node smoke were all green on the untouched S8 tree
+  with hashes identical to S8 (see Verification). There was therefore nothing to fix; the
+  session's deliverables are the clean-clone proof, screenshots, docs pass and `docs/DEMO.md`.
+- **Clean-clone proof on committed `72d87e0`.** The working tree was clean when the clone ran,
+  so the clone is exactly HEAD and exactly the S9 code (the S9 diff is docs-only, verified).
+  The clone had no `build/`, `target/` or `Showcase/dist/` (fresh clone; those paths are
+  gitignored) and built everything from scratch. One literal deviation: the brief's
+  `rm -rf /var/tmp/s9-clone` prefix was permission-denied by the shell harness; the destination
+  did not exist, so the plain `git clone "$(git rev-parse --show-toplevel)" /var/tmp/s9-clone`
+  yields the identical end state (assessed substantively compliant by Q1 and R1). The exact
+  clone-side screenshot command was
+  `python3 Showcase/test/screenshot.py --out /var/tmp/opencode/shots/s9-clean-boot.png --plasma-out /var/tmp/opencode/shots/s9-clean-web.png`
+  run with cwd `/var/tmp/s9-clone` (the script derives its root from its own path, so it served
+  the clone's `Showcase/dist/`).
+- **`docs/DEMO.md` is the 60-second runbook**: boot → `ls` → paint → plasma → snake with
+  say/show lines, presenter notes (page throttle, focus for keys, always `q` out of a live
+  app), and fallbacks (the clean-clone screenshots, then the headless `vrun` equivalent).
+- **Docs pass**: README status → S9 complete/frozen + crate-map `vshow`/`DEMO.md` pointers;
+  `docs/ROADMAP.md` status header corrected (it still said "S7b complete, next S8");
+  `docs/activeContext.md` final state; CHANGELOG `[0.1.0]` release section. Read-code-first;
+  the one factual error found (in the new runbook) was caught by the panel and fixed, below.
+- **Cut list reviewed and left frozen.** Nothing was ever cut in S1–S8, and every never-cut
+  metric is met (browser boot to shell, V-lang→vasm→vCPU path, GPU FILL/LINE, deterministic
+  tests, clean-clone quickstart). Brief task 5 is optional and there were no dropped items to
+  restore, so all five cut-list items remain recorded and unapplied. Known cut items at close:
+  **none** (see ROADMAP cut list for the frozen ordering).
+- **Tag held for the founder.** `v0.1.0` is not applied; the agent stops after the closing
+  commit and the founder's explicit approval is the trigger (brief task 6).
 
-## Open risks / known debt
+## Panel fixes applied (round 1 → round 2)
 
-- **Loop/boot duplication.** `vshow` mirrors `Tools/vrun/src/{runner,loader,gpu_mem}.rs` because
-  `vrun` is a binary crate. Parity is proven today but a future `runner.rs` change must be mirrored.
-  S9 candidates: share the loop via a small library, or pin a native-vs-wasm golden.
-- **Thin in-repo tests.** Native tests pin boot, one step and the trace ring; status paths 2/3/4/5
-  and parity are covered by the gate smoke and this handoff's evidence, not by unit tests (S9:
-  synthetic small-image status tests).
-- **400 M-step session cap.** A very long interactive session can exhaust it (the page reports
-  "step budget reached"; Reset recovers). The idle throttle keeps it practical.
-- **Idle throttle trade-off.** A hypothetical app that computes silently for > 1 s after the shell
-  prompt would be paused mid-computation; none of the shipped apps do (they print per scene/frame/
-  page or wait on input).
-- **Steps vs fetched.** Trace steps include WFI/interrupt-entry retires (canonical: 30 more than
-  fetched); the caption explains it. `vrun --trace` remains the full trace.
-- **Screenshot shas are timing-dependent** (trace/idle/scroll state), so they are session evidence,
-  not byte-stable goldens.
-- **Stale-OS hazard.** The wasm embeds `build/*`; `Showcase/build.sh` only builds the OS when the
-  artifacts are absent. After an app/kernel change, run `bash OS/build.sh` first (documented in both
-  files and the README).
-- **Pre-existing cosmetics** (machine output, not the page): the 80-column console starts at pixel
-  x=0, so the first glyph column touches the canvas edge; plasma's overlay text is machine-drawn
-  over a bright shader.
-- **No `file://`** — the page fetches `vshow.wasm`, so a static HTTP server is required.
+- **R1 blocking (fixed, re-approved):** `docs/DEMO.md` attributed the canonical 220,884,459
+  boot-to-`exit` total to boot itself. Corrected to separate boot-to-prompt (~52M fetched at
+  the captured prompt+`help` moment; the boot screenshot itself reads 52,483,213) from the
+  canonical total. Also fixed R1's non-blocking DEMO notes: `q` moved into the Do column for
+  paint/plasma/snake, plasma described as three frames resting for `q` (not indefinitely
+  "animated"), and the vtext note corrected (shipped `/README` is 15 lines < 26-row page, so
+  it rests until `q`; space advances only multi-page files).
+- **R2 non-blocking (fixed):** DEMO fallback now gives the exact `screenshot.py --out …`
+  re-capture command (defaults are the `s8-web*.png` names). R2's not-verified git items
+  (no-shell lane) were closed by the orchestrator re-running them: docs-only diff,
+  `git diff --check` exit 0, `Showcase/dist` untracked (`/var/tmp/opencode/s9-caller-verify.log`).
+- **Q1 non-blocking (fixed):** `docs/activeContext.md` typo "swoked" → "smoked"; the
+  `rm -rf` clone deviation assessed substantively compliant and recorded here.
+- **Q2 non-blocking (closed at EOL):** orchestrator recomputed both screenshot sha256s (below)
+  and landed test totals + full hashes in this table; initial absence of `build/`/`target/`/
+  `dist/` in the clone is by construction (fresh clone + `.gitignore:2,6,8` + from-scratch
+  `Compiling … (/var/tmp/s9-clone/…)` lines), noted here rather than logged.
+- After the fixes the **full DoD gate was re-run on the final tree**: 7/7 PASS, 531/0/1.
+  Screenshots were **not** re-captured after the DEMO fixes (page/code untouched; DEMO is not
+  executed by the gate) — the captured PNGs remain the evidence, shas below.
+
+## Open risks / known debt (all pre-existing; none introduced or worsened by S9)
+
+- **Deferred hardening (by founder decision, not pulled into S9):** console scroll cost
+  (GPU blit/text grid), register allocator, word-wise `__memcpy`, `wait` pid generation, FS
+  hardening, non-blocking key poll.
+- **Parked S8 follow-ups:** native-vs-wasm parity golden (or sharing the loop with `vrun`),
+  synthetic `vshow` status-path tests (2/3/4/5), stale-OS check in `Showcase/build.sh`.
+- **Tag pending:** `v0.1.0` awaits founder approval (the only open act).
+- **Screenshot shas are timing-dependent** (trace/idle/scroll state), so `s9-clean-*.png` are
+  session evidence, not byte-stable goldens.
+- **Stale-OS hazard (unchanged):** the wasm embeds `build/*`; `Showcase/build.sh` only builds
+  the OS when artifacts are absent. Run `bash OS/build.sh` before `bash Showcase/build.sh`
+  after any app/kernel change (documented in README, DEMO.md, Showcase/README).
 
 ## Blockers
 
-- None.
-- **Founder action:** `docs/NORTH-STAR.md` §"Current stage" still says "Next phase: S1"; it is
-  founder-owned and must not be edited by agents.
+- None for the work. **Founder actions:** (1) approve `git tag v0.1.0` on this commit;
+  (2) `docs/NORTH-STAR.md` §"Current stage" still says "Next phase: S1" (founder-owned;
+  agents must not edit it).
 
-## Next actions (ordered)
+## Next actions (ordered; first is the next session kickoff)
 
-1. Start a **fresh** session with the S9 kickoff prompt from `docs/sessions/S9-buffer.md`; read this
-   handoff first.
-2. S9: hardening — console scroll cost (GPU blit/text grid), register allocator, word-wise
-   `__memcpy`, `wait` pid generation, FS hardening, a non-blocking key poll if needed.
-3. Parked S8 follow-ups: native-vs-wasm parity golden (or share the loop), synthetic `vshow`
-   status-path tests, a stale-OS check in `Showcase/build.sh`.
+1. Founder: approve the tag → `git tag v0.1.0` on the S9 commit. (Agent stopped here.)
+2. Only on a founder decision: the deferred hardening list above, each under its own brief.
 
 ## Uncommitted files
 
-None at close — the closing commit contains the whole S8 change set (`git show --stat`).
+None at close — the closing commit contains the whole S9 change set (`git show --stat`).
 
 ## Verification table (claim → command → observed)
 
 | Claim | Command | Observed |
 |---|---|---|
-| Prerequisites | `rustup target list --installed`; `node --version`; `python3 --version`; `playwright --version`; `rustc --version`; `cargo --version` | `wasm32-unknown-unknown` (added this session, std only); Node `v26.14.0`; Python `3.14.10`; Playwright `1.64.0` (headless Chromium launch verified); rustc/cargo `1.92.0` |
-| DoD gate, 9/9, final tree | the brief's exact block (`/var/tmp/opencode/s8-gate-cmd.sh`) | `GATE PASSED (9 command(s))`, every step `PASS`, exit 0 (`/var/tmp/opencode/s8-gate-final2.log`); re-run after the panel doc/comment fixes; earlier run `s8-gate-final.log` |
-| OS build (gate 4) | `bash OS/build.sh` | shader 69 instr/276 B; six apps (shell 26,950 / paint 22,466 / snake 20,314 / plasma 11,154 / vtext 11,104 / gputest 12,286 payloads); `disk.img (7 files, 213 sectors, 109056 bytes)`; kernel 58,617 B |
-| wasm build (gate 5) | `bash Showcase/build.sh` | `vshow.wasm` 294,080 B; dist = wasm + index.html + style.css + app.js; smoke PASS |
-| Node smoke (gate 6) | `node Showcase/test/smoke.mjs` | `smoke: PASS — instructions=220884459 transcript=6217341e7a311a881fdcfac3af52e7d8256025464ede08f6371f6e7f1befdaaf framebuffer=03b7ea3b6ac0d57df2b9883623216f1f7735ad5a364aacff04034976fdd6b96b`; 12-export surface, halt 0, prompt+README, 34,744 off-background pixels, trace `halt` step, `goodbye`, 2/2 determinism |
-| Workspace (gate 7) | `cargo test --workspace` | 531 passed, 0 failed, 1 ignored (vshow contributes 6) |
-| Artifacts (gates 8–9) | `test -s Showcase/dist/vshow.wasm`; `test -s /var/tmp/opencode/shots/s8-web.png` | both PASS |
-| Machine parity | native `vrun run build/kernel.vbin --disk build/disk.img --headless --max-instr 400000000 --keys "help\nls\ncat /README\nexit\n" --transcript …/native.txt` vs the wasm module driven by `…/dump.mjs` | transcripts **byte-identical**, both sha256 `6217341e7a311a881fdcfac3af52e7d8256025464ede08f6371f6e7f1befdaaf`; native `steps=220884489 fetched=220884459 exit=0`; wasm `create=0 status=1 instr=220884459 transcript=1477 fb=1228800` (`/var/tmp/opencode/s8-evidence/final/`) |
-| Browser boot screenshot | `python3 Showcase/test/screenshot.py` → `s8-web.png` | sha256 `2f71f3a50601d80342d5fb199cb743b21657afafdd57c4262c0eb0d040ad46bf`; **@vision PASS** (final artifact; verbatim in `/var/tmp/opencode/s8-vision.txt`): "square canvas corners … booted V-OS console … `v-os> help` … trace lines whole with the caption visible … no overlapping or broken layout" |
-| Browser plasma screenshot | same script → `s8-web-plasma.png` | sha256 `76b6d92f8d6f88719a709ab1eee49ab78bcc9433aefa19fe45b4c18be4dd960d`; **@vision PASS**: "colorful plasma fills the square 640×480 canvas edge-to-edge with no blank areas or cropped edges … frames 1/2/3" |
-| Canvas is 1:1 | Playwright evaluate `getBoundingClientRect` vs bitmap | `rect [640,480]`, bitmap `[640,480]`, DPR 1 (fixed after the first pass found a 638×478.5 resample) |
-| Clean-checkout build | rsync of the tracked+new tree without `build/`, `target/`, `Showcase/dist/`; `bash OS/build.sh && bash Showcase/build.sh` | both exit 0; final-tree log `/var/tmp/opencode/s8-clean-showcase-final.log` shows `index.html` 9499 and `smoke: PASS — instructions=220884459 transcript=6217341e…`; `/var/tmp/opencode/s8-clean-os-final.log` reproduces 7 files/213 sectors |
-| Contracts frozen | `git diff -- docs/specs docs/NORTH-STAR.md`; `git diff -- Cpu Drivers Gpu Language/vasm Language/vlang/src` | both empty |
-| No new dependencies | `git diff -- Cargo.toml Cargo.lock` | only the `vshow` workspace member and `[profile.showcase]`; no external crates |
-| Clippy | `cargo clippy --workspace --all-targets -- -D warnings`; `cargo clippy -p vshow --target wasm32-unknown-unknown --profile showcase -- -D warnings` | both exit 0 (`s8-clippy.log`, `s8-clippy-wasm.log`) |
-| Panel | 4 lanes dispatched in parallel (R1/R2/Q1/Q2) | **R1 APPROVED, R2 APPROVED, Q1 APPROVED, Q2 APPROVED**; zero blocking findings |
+| Workspace green, identical totals to S8 | `cargo test --workspace` (gate 1) | 531 passed, 0 failed, 1 ignored (30 `test result:` lines summed; `/var/tmp/opencode/s9-cargo-test.log`, `TEST_EXIT=0`) |
+| Clippy clean | `cargo clippy --workspace -- -D warnings`; `cargo clippy --workspace --all-targets -- -D warnings` | both exit 0 (`s9-clippy.log`, `s9-clippy-all.log`, `s9-caller-verify.log` records `clippy-all-exit=0`) |
+| OS build unchanged | `bash OS/build.sh` (gate 2) | shader 69 instr/276 B; six apps (shell 26,950 / paint 22,466 / snake 20,314 / plasma 11,154 / vtext 11,104 / gputest 12,286 payloads); `disk.img (7 files, 213 sectors, 109056 bytes)`; kernel 58,617 B (`s9-os-build.log`) |
+| Wasm build unchanged | `bash Showcase/build.sh` (gate 3) | `vshow.wasm` 294,080 B, sha256 `d1c1d4312dde869159a9e3aa859be33982a18d6072b570408c7c671b3081cbfb` (clone build; identical to S8's recorded sha); smoke PASS inside the build |
+| Node smoke (determinism) | `node Showcase/test/smoke.mjs` (gate 4) | PASS — `instructions=220884459 transcript=6217341e7a311a881fdcfac3af52e7d8256025464ede08f6371f6e7f1befdaaf framebuffer=03b7ea3b6ac0d57df2b9883623216f1f7735ad5a364aacff04034976fdd6b96b`; 12 exports, halt 0, 2/2 byte-identical runs (`s9-smoke.log`) |
+| Clean-clone proof | `git clone "$(git rev-parse --show-toplevel)" /var/tmp/s9-clone` at clean `72d87e0`, then in-clone `bash OS/build.sh && bash Showcase/build.sh` | clone log `s9-clone.log`; in-clone builds compile from `/var/tmp/s9-clone/…` from scratch and smoke PASS with identical hashes (`s9-clean-os.log`, `s9-clean-showcase.log`) |
+| Clean-clone native transcript | in-clone `cargo run --release -p vrun -- run build/kernel.vbin --disk build/disk.img --headless --max-instr 400000000 --keys "help\nls\ncat /README\nexit\n" --transcript …` | `steps=220884489 fetched=220884459 exit=0`; transcript sha256 `6217341e7a311a881fdcfac3af52e7d8256025464ede08f6371f6e7f1befdaaf` (1477 B) — byte-identical to the wasm module's (`s9-clean-native.log`, `s9-evidence/clean-native-transcript.txt`) |
+| Browser boot screenshot (from clone) | in-clone `python3 Showcase/test/screenshot.py --out /var/tmp/opencode/shots/s9-clean-boot.png --plasma-out /var/tmp/opencode/shots/s9-clean-web.png` | `screenshot.py: PASS` (canvas colours=2, non-background=19502); sha256 `34ee6e3acdf2f028ca973aeeb28ad0613826f1fe7b642fe1eaea4b462563e05d` (recomputed by orchestrator); **@vision PASS** (`/var/tmp/opencode/s9-vision.txt`): "Canvas is not blank and is not broken or overlapped … `v-os> help` … No errors, dialogs, broken layout, or overlapping panes are visible" (fetched reads 52,483,213 at capture) |
+| Browser plasma screenshot (from clone) | same script → `s9-clean-web.png` | `screenshot.py: PASS` (plasma colours=1176, non-background=305176); sha256 `40f2bdede6b0bf4b9e244ad9c04114ece8306f758a857cbcd6df88fa3028f028` (recomputed); **@vision PASS**: "Canvas is filled edge-to-edge by colorful plasma artwork … `plasma: frame 3 shaded` … No error text, blank canvas, black edge margins, or overlapping layout are visible" |
+| DoD gate 7/7, final tree | the brief's exact block via `scripts/gates/task-gate.sh` | `GATE PASSED (7 command(s))`, every step PASS, exit 0 (`/var/tmp/opencode/s9-gate-final.log`; pre-panel run `s9-gate.log`) |
+| Docs-only diff; contracts frozen | `git status --porcelain`; `git diff --name-only -- docs/specs docs/NORTH-STAR.md Cpu Drivers Gpu Language OS Tools Showcase/vshow Showcase/web Cargo.toml Cargo.lock`; `git diff --check` | only `CHANGELOG.md`, `README.md`, `docs/ROADMAP.md`, `docs/activeContext.md` modified + `docs/DEMO.md` new (plus this EOL state/handoff); code/specs/Cargo diff empty; `git diff --check` exit 0 (`s9-caller-verify.log`) |
+| Cut list | ROADMAP review against never-cut metrics | nothing cut, all never-cut metrics met → cuts frozen/unapplied (recorded here and in CHANGELOG `[0.1.0]`) |
+| Tag | `git tag -l` | **no tag applied** — `v0.1.0` pending founder approval (brief task 6) |
+| Panel | 4 lanes dispatched in parallel + R1 round-2 re-review + 1 fresh confirmation lane | **R1 round-2 APPROVED, R2 APPROVED, Q1 APPROVED, Q2 APPROVED, fresh APPROVED**; zero unresolved blocking findings |
 
-## Panel outcome (4 lanes, disjoint scopes)
+## Panel outcome (lanes, disjoint scopes)
 
-**Round 1** (all four lanes in parallel against the final tree):
-
-- **R1 (wasm machine parity) — APPROVED.** Verified the step loop, WFI fast-forward, budget
-  precedence, trace columns, boot mapping/reset, `GpuMemory`/drain and the unconditional
-  observational fetch line-by-line against `vrun`; read both transcripts in full and confirmed
-  identity. Non-blocking: pin a native-vs-wasm golden or add synthetic status-path tests (S9); two
-  exactness nits (the unreachable timer-missing branch mapped to error instead of deadlock, and a
-  misleading trace-fetch comment) — **both fixed**.
-- **R2 (ABI / no-network / determinism / contracts) — APPROVED.** Verified the twelve exports and
-  their wasm types against the brief and README, zero imports (instantiate with `{}`), no external
-  URLs in the page, per-instance determinism, no host I/O in the crate, no new dependencies, the
-  custom profile cannot affect native profiles, `dist/` gitignored, no forbidden strings. Doc nits:
-  the smoke header said "thirteen", the `memory`/linker exports and the per-image embedded fallback
-  were undocumented — **all fixed**.
-- **Q1 (verbatim scope) — APPROVED.** Every task 1–8 present with `file:line` citations; out-of-scope
-  absent (no new apps/features/deployment/S9 work); no `docs/specs/` or `docs/NORTH-STAR.md` edits;
-  S8 serves north-star metrics #1/#4/#5. Same stale "thirteen" comment — **fixed**.
-- **Q2 (DoD/evidence/screenshot) — APPROVED.** Re-walked all nine gate commands in the log, summed
-  the 30 `test result:` lines to 531/0/1, checked the smoke assertions and both determinism runs,
-  the automated screenshot path, the recorded sha256s and the final vision PASS, the exact ABI table
-  and the clean-clone commands. Minors: handoff versions (recorded here), the clean-checkout log
-  predating the last CSS/HTML copy (re-ran on the final tree: `s8-clean-*-final.log`), the stale
-  comment (fixed).
-
-**After the fixes** the full gate was re-run: `GATE PASSED (9 command(s))`, workspace 531/0/1,
-smoke hashes unchanged (`6217341e…` / `03b7ea3b…`), and the screenshots were re-captured from the
-final dist (new timing-dependent shas above, re-inspected **PASS**). Zero unresolved blocking
-findings across the four families.
+- **R1 (correctness/determinism) — round 1 CHANGES_REQUESTED → round 2 APPROVED.** Round 1
+  verified gate 7/7, the 531/0/1 sum, S8-identical smoke hashes, clone HEAD `72d87e0`, DEMO
+  buttons/keys — and blocked on the DEMO boot-figure misattribution. Fixed; round 2 verified
+  all four DEMO fixes against source/logs and approved.
+- **R2 (contract/security) — APPROVED.** No forbidden strings or secrets in the diff, no
+  destructive commands in DEMO.md, `Showcase/dist` untracked (`.gitignore:8`), fallback paths
+  verified against `OS/build.sh`/`Showcase/build.sh`/`vrun` sources. Its not-verified git
+  items (no-shell lane) were closed by the orchestrator's re-run. Non-blocking re-capture
+  wording fix applied.
+- **Q1 (verbatim scope) — APPROVED.** Every brief task present with citations; no creep;
+  deferred items absent as implemented work; tag/commit holds correctly in place;
+  `rm -rf` omission assessed substantively compliant.
+- **Q2 (acceptance/evidence) — APPROVED** (pre-panel package). Every requirement mapped to a
+  gate line or artifact; 531 total independently summed; EOL items (commit, this handoff,
+  sha256 recompute, tag hold) completed/held as recorded above.
+- **Fresh confirmation lane — APPROVED.** Whole-tree re-check of the fixes; no new defect;
+  cross-doc consistency and docs-only diff confirmed.
 
 ## Signposts for the next session
 
-- Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md` →
-  `docs/sessions/S9-buffer.md`.
-- Do not: change the frozen contracts, edit `docs/NORTH-STAR.md`, add apps/features, or pull S9
-  hardening into S8's tree (it is closed and committed).
-- The browser exhibit is built by `bash OS/build.sh && bash Showcase/build.sh`; `Showcase/dist/` is
-  a build artifact, never commit it.
+- Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md`.
+- Do not: change the frozen contracts, edit `docs/NORTH-STAR.md`, add apps/features, or pull
+  the deferred hardening list forward without a founder decision.
+- The exhibit is built by `bash OS/build.sh && bash Showcase/build.sh`; `Showcase/dist/` is a
+  build artifact, never commit it. Demo script: `docs/DEMO.md`.
+- Project state: complete and frozen. Remaining act: founder approval → `git tag v0.1.0`.

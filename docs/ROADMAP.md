@@ -1,6 +1,8 @@
 # ROADMAP — VL Stack
 
-Status: **S7b complete (paint, snake, plasma, vtext on the disk; gate green). Next: S8.** Contract-first:
+Status: **S9 complete (buffer/hardening: clean-clone proof, demo runbook, docs
+pass; gate green). Project complete; `v0.1.0` tag pending founder approval.**
+Contract-first:
 every session builds against `docs/specs/` v1.
 
 ## Shape

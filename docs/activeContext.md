@@ -2,7 +2,13 @@
 
 ## Current
 
-- **S8 complete: the machine boots in a browser.** `Showcase/vshow` is the same `vcpu` + `vdev` +
+- **S9 complete: project frozen for v0.1.0 (tag pending founder approval).**
+  Hardening only — no code changes were needed (full suite, clippy, OS/Showcase
+  builds and the Node smoke all green with hashes identical to S8), a real
+  `git clone` of `72d87e0` built/smoked/screenshot green from scratch, docs
+  accuracy pass done, and `docs/DEMO.md` (60-second runbook) added. Cut list
+  reviewed: nothing was ever cut, all never-cut metrics met, cuts frozen.
+- **S8: the machine boots in a browser.** `Showcase/vshow` is the same `vcpu` + `vdev` +
   `vgpu` machine compiled to `wasm32-unknown-unknown` behind a raw C ABI (twelve function exports,
   zero imports, no wasm-bindgen; `build/kernel.vbin` + `build/disk.img` embedded with
   `include_bytes!`). `Showcase/web/` is a plain static page: a 1:1 640 × 480 pixelated canvas (the
@@ -12,11 +18,13 @@
   fast-forward, budget rule, synchronous GPU drain). Native and wasm runs of
   `help\nls\ncat /README\nexit\n` produce byte-identical transcripts (sha256 `6217341e…`) and the
   same fetched count (`220,884,459`).
-- **Gates**: DoD 9/9 on the final tree; workspace 531 passed + 1 ignored; smoke PASS (12 exports,
+- **Gates (S8)**: DoD 9/9 on the final tree; workspace 531 passed + 1 ignored; smoke PASS (12 exports,
   halt 0, prompt/README, 34,744 off-background pixels, 2/2 determinism); clippy clean (host +
   wasm); clean-checkout build green; screenshots inspected **PASS** (automated Playwright);
   panel R1/R2/Q1/Q2 **APPROVED**.
-- **Next:** S9 — buffer/hardening (`docs/sessions/S9-buffer.md`). Fresh session.
+- **Gates (S9)**: workspace 531 passed / 0 failed / 1 ignored; clippy clean; OS+Showcase builds
+  green; smoke hashes unchanged (`6217341e…` / `03b7ea3b…`, 220,884,459 fetched); clean-clone
+  build + native transcript identical; `s9-clean-boot.png`/`s9-clean-web.png` inspected **PASS**.
 
 ## Recent decisions
 
@@ -51,18 +59,25 @@
   a manual `bash OS/build.sh`. `Showcase/dist/` is gitignored.
 - (S8) Screenshots are taken by `Showcase/test/screenshot.py` (Playwright headless Chromium, the
   automated path) and must be re-inspected after page changes; shas are timing-dependent.
+- (S9) Hardening only: no failures/flakes found, so no code changed — the S9
+  diff is docs (`DEMO.md`, README/ROADMAP/CHANGELOG/activeContext) + state.
+  Clean-clone proof ran on committed `72d87e0` (code-identical tree).
+- (S9) Demo runbook is `docs/DEMO.md`; its fallback screenshots are the
+  clean-clone captures under `/var/tmp/opencode/shots/` (not in the repo).
 
 ## In progress
 
-- Nothing. S8 is closed and committed; S9 has not started.
+- Nothing. S9 is complete; the only open act is the founder-approved
+  `v0.1.0` tag on the S9 commit.
 
 ## Next up (in order)
 
-1. S9 buffer/hardening (`docs/sessions/S9-buffer.md`): console scroll cost (GPU blit/text grid),
-   register allocator, word-wise `__memcpy`, `wait` pid generation, FS hardening, a non-blocking key
-   poll if needed.
-2. Parked S8 follow-ups: native-vs-wasm parity golden (or a shared loop), synthetic `vshow`
-   status-path tests, a stale-OS check in `Showcase/build.sh`.
+1. Founder approval → `git tag v0.1.0` on the S9 commit (agent stops here).
+2. Deferred hardening (only on a founder decision; none pulled into S9):
+   console scroll cost, register allocator, word-wise `__memcpy`, `wait` pid
+   generation, FS hardening, non-blocking key poll.
+3. Parked S8 follow-ups: native-vs-wasm parity golden (or a shared loop),
+   synthetic `vshow` status-path tests, a stale-OS check in `Showcase/build.sh`.
 
 ## Blockers
 
