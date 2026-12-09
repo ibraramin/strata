@@ -372,6 +372,239 @@ fn snake_poll_key_self_advances_on_empty_polls_and_quits_clean() {
     }
 }
 
+/// Poll-key gap (`ad` run): clone of Run A above with keys `run snake\nad`. The first `a`
+/// reverses the initial RIGHT heading and is rejected without establishing a heading; the
+/// following `d` is then accepted, establishes RIGHT, and empty-poll self-advance walks the
+/// snake into the right wall (score 0), exactly as Run A. This kills the mutant that assigns
+/// `dir` on a rejected key (Run C alone cannot see it: there the wrongly-assigned LEFT heading
+/// is never turned valid, whereas here the `d` turn exposes the state the `a` left behind via
+/// the subsequent walk to the wall).
+#[test]
+fn snake_poll_key_ad_rejected_then_accepted_advances_to_wall() {
+    let root = workspace();
+    // Held for the whole test body: the run must not overlap a rival rebuild of build/.
+    let _build = build_os(&root);
+
+    let sandbox = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("snake-poll-key-ad");
+    let _ = fs::remove_dir_all(&sandbox);
+    fs::create_dir_all(&sandbox).expect("creates the snake poll-ad sandbox");
+
+    let transcript = sandbox.join("snake-ad.txt");
+    let output = vrun()
+        .arg("run")
+        .arg(root.join("build/kernel.vbin"))
+        .args(["--headless", "--max-instr", "60000000", "--keys"])
+        .arg("run snake\\nad")
+        .arg("--disk")
+        .arg(root.join("build/disk.img"))
+        .arg("--transcript")
+        .arg(&transcript)
+        .output()
+        .expect("runs vrun run (snake ad)");
+    let transcript_text =
+        String::from_utf8_lossy(&fs::read(&transcript).expect("snake transcript ad exists"))
+            .into_owned();
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "ad run must end on the instruction budget (shell starved of keys)\nstderr:\n{}\ntranscript:\n{transcript_text}",
+        stderr(&output)
+    );
+    assert!(
+        stderr(&output).contains("instruction budget exhausted"),
+        "ad run must end on the budget, not a trap:\n{}",
+        stderr(&output)
+    );
+    for fragment in [
+        "snake: 20x15, w/a/s/d move, q quits",
+        "snake: hit the wall, score 0",
+        "exit 0",
+    ] {
+        assert!(
+            transcript_text.contains(fragment),
+            "ad transcript is missing `{fragment}`\ntranscript:\n{transcript_text}"
+        );
+    }
+}
+
+/// Poll-key gap (accepted `a`): `w` establishes UP, then `a` is accepted as the LEFT turn
+/// (LEFT is not the reversal of UP), `q` quits and the trailing `exit\n` reaches the shell
+/// for a clean HALT 0 — Run B's shape with the direction sequence `wa`. The transcript cannot
+/// discriminate an accepted `a` (no direction is printed and score stays 0 either way), so
+/// this pins the guest frame FNV captured via `--frame-out`/`frame_fnv`, derived empirically
+/// from a first run of this exact script. The up-only control `wx` (junk `x` keeps the UP
+/// heading and advances) has the same shape and transcript but must produce a different
+/// frame; asserting inequality against the in-test control run means a mutant that junkifies
+/// `a` (frame collapses onto the control) fails even beyond the pinned constant.
+#[test]
+fn snake_poll_key_accepted_a_after_up_turns_left_frame_pinned() {
+    // Derived empirically (first manual run of each script against the shipped build):
+    // waqexit frame fnv=0x5ae1552bc5abbee0; wxqexit (up-only control) fnv=0xbe395327331b9800.
+    const ACCEPTED_A_FRAME_FNV: u64 = 0x5ae1_552b_c5ab_bee0;
+    const UP_ONLY_CONTROL_FRAME_FNV: u64 = 0xbe39_5327_331b_9800;
+
+    let root = workspace();
+    // Held for the whole test body: the runs must not overlap a rival rebuild of build/.
+    let _build = build_os(&root);
+
+    let sandbox = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("snake-poll-key-accepted-a");
+    let _ = fs::remove_dir_all(&sandbox);
+    fs::create_dir_all(&sandbox).expect("creates the snake accepted-a sandbox");
+
+    let run_snake = |label: &str, keys: &str, transcript_name: &str, frame_name: &str| {
+        let transcript_path = sandbox.join(transcript_name);
+        let frame_path = sandbox.join(frame_name);
+        let output = vrun()
+            .arg("run")
+            .arg(root.join("build/kernel.vbin"))
+            .args(["--headless", "--max-instr", "400000000", "--keys"])
+            .arg(keys)
+            .arg("--disk")
+            .arg(root.join("build/disk.img"))
+            .arg("--transcript")
+            .arg(&transcript_path)
+            .arg("--frame-out")
+            .arg(&frame_path)
+            .output()
+            .unwrap_or_else(|_| panic!("runs vrun run (snake {label})"));
+        let transcript_text = String::from_utf8_lossy(
+            &fs::read(&transcript_path)
+                .unwrap_or_else(|_| panic!("snake transcript {label} exists")),
+        )
+        .into_owned();
+        assert!(
+            output.status.success(),
+            "snake {label} run must halt 0\nstderr:\n{}\ntranscript:\n{transcript_text}",
+            stderr(&output)
+        );
+        for fragment in ["snake: quit, score 0", "exit 0", "goodbye"] {
+            assert!(
+                transcript_text.contains(fragment),
+                "snake {label} transcript is missing `{fragment}`\ntranscript:\n{transcript_text}"
+            );
+        }
+        frame_fnv(&output)
+    };
+
+    let accepted_a_frame = run_snake(
+        "accepted-a",
+        "run snake\\nwaqexit\\n",
+        "snake-accepted-a.txt",
+        "snake-accepted-a.png",
+    );
+    assert_eq!(
+        accepted_a_frame, ACCEPTED_A_FRAME_FNV,
+        "accepted-a frame FNV drifted from the pinned empirical constant (a junkified `a` \
+         mutant collapses this frame onto the up-only control)"
+    );
+
+    // Up-only control, same shape: `w` up, junk `x` (advances up), `q` quits, shell exits.
+    // Computed in-test (the harness supports the second frame run cheaply) and pinned too.
+    let control_frame = run_snake(
+        "up-only control",
+        "run snake\\nwxqexit\\n",
+        "snake-up-only.txt",
+        "snake-up-only.png",
+    );
+    assert_eq!(
+        control_frame, UP_ONLY_CONTROL_FRAME_FNV,
+        "up-only control frame FNV drifted from the pinned empirical constant"
+    );
+    assert_ne!(
+        accepted_a_frame, control_frame,
+        "accepted-a frame must differ from the up-only control frame (proof the `a` turn \
+         actually changed the heading to LEFT)"
+    );
+}
+
+/// Poll-key syscall-level probe (gaps 3+4): one boot on a custom temp disk (waitgen pattern —
+/// shell image from the OS build plus the probe fixture packed in, never the shipped disk).
+/// The probe polls twice, then issues raw syscall 21, then `sys_exit(0)`. Keys are exactly
+/// `run probe\n\0`: the queued NUL is poll0's byte (0, not EAGAIN), and the drained queue
+/// makes poll1 return -8. A trailing shell `exit\n` cannot be queued here — `--keys` preloads
+/// the whole queue at boot, so those bytes would be consumed by poll1 as `e` (101) instead of
+/// proving the empty case; the probe's clean `sys_exit(0)` is therefore evidenced by the
+/// shell's `exit 0` line and the run then ends on the budget (shell starved), as in Run A.
+/// `put_i32` (libv) renders -8/-4 as `-8`/`-4`, pinned by the fragments below.
+#[test]
+fn poll_key_probe_reports_nul_empty_and_unknown_syscall_21() {
+    let root = workspace();
+    // Held for the whole test body: the run must not overlap a rival rebuild of build/.
+    let _build = build_os(&root);
+
+    let tmp = PathBuf::from(format!(
+        "/var/tmp/opencode/pollprobe-test-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(tmp.join("fs")).expect("creates the pollprobe temp fs tree");
+
+    // Probe at slot 6 (0x00160000), a free slot base; built with the waitgen idiom.
+    let build = vrun()
+        .args(["lang", "build"])
+        .arg(root.join("tests/pollprobe/probe.vl"))
+        .arg("-o")
+        .arg(tmp.join("probe.vbin"))
+        .arg("--base")
+        .arg("0x00160000")
+        .output()
+        .expect("runs vrun lang build (probe)");
+    assert!(
+        build.status.success(),
+        "building probe failed\nstderr:\n{}",
+        stderr(&build)
+    );
+
+    fs::copy(root.join("build/apps/shell.vbin"), tmp.join("fs/shell"))
+        .expect("copies shell.vbin into the temp fs tree");
+    fs::copy(tmp.join("probe.vbin"), tmp.join("fs/probe"))
+        .expect("copies the probe into the temp fs tree");
+    let disk = tmp.join("disk.img");
+    let pack = vrun()
+        .args(["disk", "pack"])
+        .arg(tmp.join("fs"))
+        .arg("-o")
+        .arg(&disk)
+        .output()
+        .expect("runs vrun disk pack");
+    assert!(
+        pack.status.success(),
+        "vrun disk pack failed\nstderr:\n{}",
+        stderr(&pack)
+    );
+
+    let output = vrun()
+        .arg("run")
+        .arg(root.join("build/kernel.vbin"))
+        .args(["--headless", "--max-instr", "60000000", "--keys"])
+        .arg("run probe\\n\\0")
+        .arg("--disk")
+        .arg(&disk)
+        .output()
+        .expect("runs vrun run (probe)");
+    let transcript = stdout(&output);
+    let err = stderr(&output);
+    let code = output.status.code();
+    let _ = fs::remove_dir_all(&tmp);
+
+    assert_eq!(
+        code,
+        Some(1),
+        "probe run must end on the instruction budget (shell starved of keys after the \
+         probe's clean exit, as in Run A)\nstderr:\n{err}\ntranscript:\n{transcript}"
+    );
+    assert!(
+        err.contains("instruction budget exhausted"),
+        "probe run must end on the budget, not a trap:\n{err}"
+    );
+    for fragment in ["poll0=0", "poll1=-8", "sys21=-4", "exit 0"] {
+        assert!(
+            transcript.contains(fragment),
+            "probe transcript is missing `{fragment}`\ntranscript:\n{transcript}"
+        );
+    }
+}
+
 /// A 24-byte `.vbin` header plus `payload` bytes; the caller decides what is valid.
 fn image_bytes(magic: &[u8; 4], entry: u32, load: u32, size: u32, stack_top: u32, payload: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();
