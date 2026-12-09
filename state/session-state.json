@@ -2,8 +2,8 @@
   "project": "vl-stack",
   "goal": "Self-built computing stack \u2014 custom 32-bit RISC CPU, custom GPU with shader VM, own systems language, OS + drivers + apps in that language \u2014 packaged as a browser-viewable showcase proving low-level depth.",
   "north_star_ref": "docs/NORTH-STAR.md",
-  "current_phase": "Post-v0.1.0 stale-OS check landed on b633c00: founder pick-one implemented in Showcase/build.sh (auto-rebuild OS when artifacts missing or any non-.md OS-build input is strictly newer than build/kernel.vbin/build/disk.img); S9 DoD gate re-run 7/7, workspace 531/0/1, smoke/wasm hashes identical to baseline (wasm 294080 sha d1c1d431); fresh stale-check screenshots @vision PASS x2; contracts, NORTH-STAR and the v0.1.0 tag (a648f81) untouched",
-  "active_session": "Stale-OS check session closing (gate 7/7 + panel round 1 R1/R2 APPROVED, Q1/Q2 evidence/EOL gaps fixed with durable logs + this regeneration, re-review dispatched); next session fresh, code only on a founder pick-one from the remaining deferred/parked lists",
+  "current_phase": "Post-v0.1.0 vshow status-path tests landed on bc24638: founder pick-one implemented as native tests only (Showcase/vshow/src/lib.rs test module: synthetic vasm-assembled images pin terminal statuses 2 halt-nonzero / 3 unhandled trap / 4 deadlock as normal tests and 5 budget as an #[ignore]d test with a logged release evidence run, 4.86s); S9 DoD gate re-run 7/7, workspace 534/0/2, smoke/wasm hashes identical to baseline (wasm 294080 sha d1c1d431, tests do not ship); fresh status-check screenshots @vision PASS x2; panel R1/R2/Q1/Q2 all APPROVED; contracts, NORTH-STAR and the v0.1.0 tag (a648f81) untouched",
+  "active_session": "vshow status-tests session closing (gate 7/7 + 4-lane panel all APPROVED, zero blocking findings); next session fresh, code only on a founder pick-one from the remaining deferred/parked lists",
   "decisions": [
     "S0: host toolchain Rust stable 1.92 / edition 2024, cargo workspace",
     "S0: fully custom 32-bit fixed-width RISC ISA, machine-mode only, no FPU/paging/U-mode",
@@ -183,7 +183,10 @@
     "Stale-OS: Showcase/build.sh now runs OS/build.sh when build/kernel.vbin or build/disk.img is missing (unchanged branch/message) OR when any non-.md input under OS/, Language/runtime/, Cpu/, Drivers/, Gpu/, Language/vasm/, Language/vlang/, Tools/vrun/ or the root Cargo.toml/Cargo.lock is strictly newer than either artifact (find -newer, first hit logged as 'stale OS input <path>'); fresh artifacts skip the rebuild entirely and *.md edits never trigger it; timestamp semantics accepted per the approved plan (touch/checkout false positive = one harmless rebuild; symlinked inputs are invisible to find -type f and backdated touches can false-negative)",
     "Stale-OS verification (orchestrator-logged, /var/tmp/opencode/stale-*.log): bash -n exit 0; touch OS/apps/shell.vl -> stale log line naming it + OS rebuild + smoke PASS; immediate re-run -> 0 stale / 0 missing / 0 OS-rebuild sections + smoke PASS; touch Language/runtime/mem.s -> stale line naming it + smoke PASS; disk.img moved aside -> missing-branch rebuild + smoke PASS; S9 DoD gate 7/7 (workspace 531/0/1, transcript 6217341e / framebuffer 03b7ea3b / fetched 220884459 identical, wasm 294080 sha d1c1d431 unchanged); fresh stale-check-boot.png (a645fd0c) + stale-check-web.png (cab42c48) @vision PASS/PASS",
     "Stale-OS panel round 1: R1 APPROVED, R2 APPROVED; Q1/Q2 CHANGES_REQUESTED on close-out evidence only (EOL docs not yet regenerated; fixer scenario runs not persisted to durable logs; gate s9-clean screenshots vs fresh stale-check screenshots unmapped) — closed by the orchestrator's logged re-runs (/var/tmp/opencode/stale-app.log, stale-fresh.log, stale-runtime.log, stale-missing.log, stale-bashn.log, stale-hashes.log) and this EOL regeneration; affected lanes re-dispatched for re-review",
-    "Stale-OS panel re-review: Q1 APPROVED, Q2 APPROVED, fresh whole-tree confirmation lane APPROVED - zero unresolved blocking findings, at least one APPROVE per family; session closed with the 6-file commit (Showcase/build.sh, Showcase/README.md, state/session-state.json, state/handoff/latest.md, docs/activeContext.md, CHANGELOG.md), tag v0.1.0 unmoved at a648f81"
+    "Stale-OS panel re-review: Q1 APPROVED, Q2 APPROVED, fresh whole-tree confirmation lane APPROVED - zero unresolved blocking findings, at least one APPROVE per family; session closed with the 6-file commit (Showcase/build.sh, Showcase/README.md, state/session-state.json, state/handoff/latest.md, docs/activeContext.md, CHANGELOG.md), tag v0.1.0 unmoved at a648f81",
+    "Status-tests session: founder pick-one = synthetic vshow status-path tests (2/3/4/5, recommended option); no other deferred-hardening or parked-S8 item pulled forward (the parity golden/shared loop remains parked), contracts frozen, NORTH-STAR untouched, tag unmoved",
+    "Status tests: Showcase/vshow/src/lib.rs test module only (+52 lines, zero shipped-code hunks) - synthetic_kernel assembles via public vasm::assemble(source, 0).to_bytes(); assert_reaches_terminal drives create_from(&kernel, DISK_IMG)==STATUS_RUNNING through vshow_step to the terminal status and pins the post-terminal no-op (same status, instr_count unchanged); halt_nonzero_reports_status_2 (li a0,7; halt - exec_halt reads a0), unhandled_trap_reports_status_3 (ebreak, mtvec==0), deadlock_reports_status_4 (bare wfi, mie bit0 clear/timer never armed) are normal tests; budget_exhaustion_reports_status_5 (tight j loop, slice 10M) is #[ignore]d because it runs MAX_STEPS=400M by design",
+    "Status-tests verification (orchestrator-logged): cargo test -p vshow --lib 9 passed/0 failed/1 ignored (status-tests.log); release ignored budget run 1 passed in 4.86s, 5s wall (status5.log); S9 DoD gate 7/7 workspace 534/0/2 (3 new fast tests + 1 new ignored vs the 531/0/1 baseline), smoke transcript 6217341e/framebuffer 03b7ea3b/fetched 220884459 identical, wasm 294080 sha d1c1d431 unchanged (tests are cfg(test), never shipped); status-check-boot.png (0fa06e74) + status-check-web.png (9d72b547) @vision PASS/PASS; panel R1/R2/Q1/Q2 APPROVED round 1, zero blocking findings"
   ],
   "open_risks": [
     "S4b (aggregates) and S6b/S7a (syscalls/FS/driver) remain the critical path; cuts ordered in ROADMAP.md",
@@ -298,7 +301,8 @@
     "S9: screenshot sha256s are timing-dependent (trace/idle/scroll state at capture; boot shot fetched=52,483,213), so s9-clean-*.png are session evidence, not byte-stable goldens",
     "S9: deferred hardening remains unimplemented by founder decision: console scroll cost, register allocator, word-wise __memcpy, wait pid generation, FS hardening, non-blocking key poll \u2014 plus parked S8 items (parity golden/shared loop, synthetic vshow status tests, stale-OS check)",
     "Stale-OS correction (supersedes the S8 stale-OS risk entry above): Showcase/build.sh now auto-rebuilds the OS when inputs are stale, so running OS/build.sh first is a fast-path optimization, not a requirement; residual accepted risks are timestamp-based (symlinked source files are missed by find -type f; a backdated touch can false-negative) - a content-hash stamp remains the alternative if either ever bites",
-    "Stale-OS: the parked-S8 list shrinks by one - remaining parked items are the native-vs-wasm parity golden/shared runner loop and the synthetic vshow status-path tests (2/3/4/5); all deferred-hardening items remain unimplemented pending a founder pick-one"
+    "Stale-OS: the parked-S8 list shrinks by one - remaining parked items are the native-vs-wasm parity golden/shared runner loop and the synthetic vshow status-path tests (2/3/4/5); all deferred-hardening items remain unimplemented pending a founder pick-one",
+    "Status-tests correction (supersedes the S8 risk entry 'the in-repo tests do not pin parity or the status paths 2/3/4/5'): the status paths ARE now pinned in-repo (2/3/4 as normal vshow unit tests, 5 as an #[ignore]d release-evidence test, since the default debug suite must not burn 400M steps per run - the ignore is disclosed in the test comment and Showcase/README.md); the native-vs-wasm parity golden still remains unpinned in-repo and parked pending a founder pick-one"
   ],
   "blocked_by": [],
   "next_actions": [
@@ -309,7 +313,9 @@
     "DONE (post-S9): founder applied git tag v0.1.0 at a648f81 — do not move the tag without a founder decision",
     "Post-tag portfolio/demo verification complete (gate 7/7 + vision PASS, no code); any follow-up code only on a founder pick-one from the deferred/parked lists above",
     "DONE (stale-OS session): stale-OS check in Showcase/build.sh implemented and verified (gate 7/7, hashes identical, stale-check screenshots PASS); tag v0.1.0 still at a648f81 - do not move it",
-    "Remaining founder pick-one options (unchanged, none pulled forward): console scroll cost, register allocator, word-wise __memcpy, wait pid generation, FS hardening, non-blocking key poll (needs ADR), native-vs-wasm parity golden/shared runner loop, synthetic vshow status-path tests (2/3/4/5)"
+    "Remaining founder pick-one options (unchanged, none pulled forward): console scroll cost, register allocator, word-wise __memcpy, wait pid generation, FS hardening, non-blocking key poll (needs ADR), native-vs-wasm parity golden/shared runner loop, synthetic vshow status-path tests (2/3/4/5)",
+    "DONE (status-tests session): synthetic vshow status-path tests landed and verified (gate 7/7, 534/0/2, panel all APPROVED); tag v0.1.0 still at a648f81 - do not move it",
+    "Remaining founder pick-one options (unchanged, none pulled forward): console scroll cost, register allocator, word-wise __memcpy, wait pid generation, FS hardening, non-blocking key poll (needs ADR), native-vs-wasm parity golden/shared runner loop"
   ],
   "artifacts": [
     "docs/NORTH-STAR.md",
@@ -647,7 +653,16 @@
     "/var/tmp/opencode/stale-hashes.log (wasm sha d1c1d431 unchanged + git status/diff --stat at scenario close)",
     "/var/tmp/opencode/stale-screenshot.log (screenshot.py PASS for stale-check captures)",
     "/var/tmp/opencode/shots/stale-check-boot.png (sha256 a645fd0cf54da68ff6b2ef8d0d4ea19f795817d612a72b8518bb347d8f888f32, @vision PASS)",
-    "/var/tmp/opencode/shots/stale-check-web.png (sha256 cab42c48f5d52db306999cf16c969bf064a240226b6f9af807fd3f8f942defa1, @vision PASS)"
+    "/var/tmp/opencode/shots/stale-check-web.png (sha256 cab42c48f5d52db306999cf16c969bf064a240226b6f9af807fd3f8f942defa1, @vision PASS)",
+    "Showcase/vshow/src/lib.rs (status-path tests in #[cfg(test)] module: synthetic_kernel via vasm::assemble + assert_reaches_terminal; statuses 2/3/4 normal, 5 #[ignore]d release-evidence)",
+    "Showcase/README.md (Tests section: status-test pinning + ignored budget test disclosure)",
+    "/var/tmp/opencode/status-tests.log (cargo test -p vshow --lib: 9 passed / 0 failed / 1 ignored)",
+    "/var/tmp/opencode/status5.log (release ignored budget run: 1 passed in 4.86s)",
+    "/var/tmp/opencode/status-gate.log (S9 DoD re-run: GATE PASSED 7/7, workspace 534/0/2)",
+    "/var/tmp/opencode/status-hashes.log (wasm sha d1c1d431 unchanged + git status/diff-stat + tag at scenario close)",
+    "/var/tmp/opencode/status-screenshot.log (screenshot.py PASS for status-check captures)",
+    "/var/tmp/opencode/shots/status-check-boot.png (sha256 0fa06e7420038e117b91ef747b1a29a97aa3751a48464231518a245b35256b4d, @vision PASS)",
+    "/var/tmp/opencode/shots/status-check-web.png (sha256 9d72b547387ddf0a69abf8d6a09625e01a2a3694d059769e97224750fa715f11, @vision PASS)"
   ],
   "last_updated": "2026-12-09",
   "sessions_since_alignment_audit": 3,

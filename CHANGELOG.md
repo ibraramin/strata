@@ -5,6 +5,18 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — synthetic `vshow` status-path tests (2026-12-09)
+
+- **Terminal status paths 2/3/4/5 pinned by native tests** (`Showcase/vshow/src/lib.rs`
+  test module only, no shipped-code change): tiny `vasm`-assembled bare-metal kernels driven
+  through `create_from` pin halt-nonzero (2, `li a0, 7; halt`), unhandled trap (3, `ebreak`
+  with `mtvec == 0`), and deadlock (4, bare `wfi`) as normal tests, each also pinning the
+  post-terminal step no-op; the budget path (5) is an `#[ignore]`d 400M-step tight-loop test
+  exercised by an explicit release-profile run (1 passed in 4.86 s, logged). Workspace
+  534 passed / 0 failed / 2 ignored; S9 DoD gate re-run 7/7; wasm sha256 unchanged
+  (`d1c1d431…`, tests never ship); `Showcase/README.md` Tests section discloses the ignored
+  budget test. No Rust logic, spec, or contract change; the `v0.1.0` tag is unmoved.
+
 ### Added — stale-OS check in `Showcase/build.sh` (2026-12-09)
 
 - **`Showcase/build.sh` rebuilds a stale OS automatically**: besides the existing

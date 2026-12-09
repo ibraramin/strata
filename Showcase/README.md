@@ -144,6 +144,8 @@ independent instance — byte-identical transcript and framebuffer plus an ident
 captures `s8-web-plasma.png`. It fails on any page/console error — the screenshot gate is evidence,
 not decoration.
 
+Native unit tests (`cargo test -p vshow`) pin terminal status paths 2 (halt-nonzero), 3 (unhandled trap) and 4 (deadlock) with synthetic `vasm`-assembled images, while the status-5 budget test is `#[ignore]`d because it runs 400M steps and must be run explicitly in the release profile (`cargo test --release -p vshow --lib tests::budget_exhaustion_reports_status_5 -- --ignored --exact --nocapture`).
+
 ## Constraints (deliberate)
 
 - No network requests after load: the page fetches only `vshow.wasm` from its own origin.

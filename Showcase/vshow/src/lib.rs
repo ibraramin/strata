@@ -488,4 +488,56 @@ mod tests {
         assert_eq!(vshow_instr_count(), 0);
         assert_eq!(vshow_key(u32::from(b'h')), STATUS_ERROR);
     }
+
+    /// Assembles a tiny synthetic program into `.vbin` bytes via the public `vasm` API
+    /// (`vasm::assemble(source, 0)` at base 0, then `Image::to_bytes()`), for use as the kernel
+    /// argument to `create_from` with the embedded disk.
+    fn synthetic_kernel(source: &str) -> Vec<u8> {
+        vasm::assemble(source, 0)
+            .expect("synthetic program assembles")
+            .to_bytes()
+    }
+
+    /// Boots `source`, steps in `slice` chunks to `expected`, then pins the post-terminal no-op:
+    /// a further step returns the same status without advancing the instruction count.
+    fn assert_reaches_terminal(source: &str, slice: u32, expected: i32) {
+        let kernel = synthetic_kernel(source);
+        assert_eq!(create_from(&kernel, DISK_IMG), STATUS_RUNNING);
+        let mut status = STATUS_RUNNING;
+        while status == STATUS_RUNNING {
+            status = vshow_step(slice);
+        }
+        assert_eq!(status, expected);
+        let count = vshow_instr_count();
+        assert_eq!(vshow_step(slice), expected);
+        assert_eq!(vshow_instr_count(), count);
+        vshow_free();
+    }
+
+    #[test]
+    fn halt_nonzero_reports_status_2() {
+        // `halt` reads `a0` (Cpu `exec_halt`); a non-zero `a0` is STATUS_HALTED_FAIL.
+        assert_reaches_terminal("_start:\n    li a0, 7\n    halt\n", 16, STATUS_HALTED_FAIL);
+    }
+
+    #[test]
+    fn unhandled_trap_reports_status_3() {
+        // No handler installed (`mtvec == 0`), so `ebreak` is unhandled.
+        assert_reaches_terminal("_start:\n    ebreak\n", 16, STATUS_UNHANDLED_TRAP);
+    }
+
+    #[test]
+    fn deadlock_reports_status_4() {
+        // Bare `wfi`: the timer was never enabled and `mie` bit 0 is clear, so nothing can wake it.
+        assert_reaches_terminal("_start:\n    wfi\n", 16, STATUS_DEADLOCK);
+    }
+
+    // Runs 400M steps (`MAX_STEPS`) by design, so it cannot run in the debug suite: run it
+    // explicitly as release evidence with
+    // `cargo test --release -p vshow --lib tests::budget_exhaustion_reports_status_5 -- --ignored --exact --nocapture`.
+    #[test]
+    #[ignore = "runs 400M steps to STATUS_BUDGET; explicit release-profile evidence run only"]
+    fn budget_exhaustion_reports_status_5() {
+        assert_reaches_terminal("_start:\nloop:\n    j loop\n", 10_000_000, STATUS_BUDGET);
+    }
 }

@@ -2,6 +2,13 @@
 
 ## Current
 
+- **Post-v0.1.0 `vshow` status-path tests landed (2026-12-09):** founder pick-one implemented
+  as native tests only — synthetic `vasm`-assembled images driven through `create_from` pin
+  terminal statuses 2 (halt-nonzero), 3 (unhandled trap) and 4 (deadlock) as normal tests in
+  `Showcase/vshow/src/lib.rs`, plus status 5 (budget) as an `#[ignore]`d test with a logged
+  release evidence run (1 passed in 4.86 s). S9 gate 7/7, workspace 534/0/2, wasm/smoke
+  hashes identical to baseline (tests never ship), fresh `status-check-*.png` @vision PASS,
+  panel R1/R2/Q1/Q2 APPROVED. Tag `v0.1.0` still at `a648f81`.
 - **Post-v0.1.0 stale-OS check landed (2026-12-09):** founder pick-one implemented —
   `Showcase/build.sh` now runs `bash OS/build.sh` itself when the artifacts are missing **or
   stale** (any non-`.md` input under `OS/`, `Language/runtime/`, `Cpu/`, `Drivers/`, `Gpu/`,
@@ -85,6 +92,10 @@
 - (Stale-OS) Founder pick-one landed: `Showcase/build.sh` auto-rebuilds a missing-or-stale OS
   (timestamp check, `*.md` excluded, first stale input logged); no wasm/Rust/spec change, all
   baseline hashes identical. Remaining deferred/parked items still need a founder pick-one.
+- (Status tests) Founder pick-one landed: `vshow` terminal statuses 2/3/4 pinned by synthetic
+  `vasm`-image unit tests (incl. post-terminal no-op), status 5 pinned by an `#[ignore]`d
+  400M-step test run explicitly in release (4.86 s evidence); zero shipped-code change. The
+  native↔wasm parity golden remains parked.
 
 ## In progress
 
@@ -99,8 +110,8 @@
 2. Deferred hardening (only on a founder decision; none pulled into S9):
    console scroll cost, register allocator, word-wise `__memcpy`, `wait` pid
    generation, FS hardening, non-blocking key poll.
-3. Parked S8 follow-ups: native-vs-wasm parity golden (or a shared loop),
-   synthetic `vshow` status-path tests. (The stale-OS check landed post-v0.1.0; see Current.)
+3. Parked S8 follow-up: native-vs-wasm parity golden (or a shared loop). (The stale-OS check
+   and the synthetic `vshow` status-path tests landed post-v0.1.0; see Current.)
 
 ## Blockers
 
