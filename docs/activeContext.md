@@ -2,6 +2,23 @@
 
 ## Current
 
+- **Post-v0.1.0 follow-ups burst landed (2026-12-10):** founder picked all remaining territory,
+  worked sequentially as five commit+panel tasks. ① FS host-side (`50c9075`): `Disk::offset` uses
+  `self.base` (+ custom-base pin; the write8/16 relative-word wart is pre-existing and untouched)
+  and diskpack layout extracted to pure `image_layout` with committed `MAX_SECTORS` boundary tests
+  (packed bytes identical). ② FS kernel (`668af09`): `fs_init` panics on `.`/`..` entries and
+  spawn copies the payload before PCB creation (`-EINVAL` not panic; failure arm defensive/
+  unreachable on a validated disk); fetched +336 (48/entry × 7 files) founder-Option-A, re-pinned
+  **38,250,086** (steps 38,250,115), transcript/FB unchanged. ③ Poll tests (`a1f2fe3`): `ad` run,
+  accepted-`a` frame pin vs up-only control (mutant-verified), NUL/EAGAIN/syscall-21 probe fixture;
+  snake.vl restored net-zero. ④ Regalloc pins (`4f8cd4c`): crossing-spill at `-44(fp)`, `s`-overflow,
+  two-`Ret` shared epilogue (overflow mutant-verified; starvation tuning still deferred/unpinned).
+  ⑤ Adjacent tests/docs (`ab9d12c`): `__memcpy` leading-guard sentinel (src over-read residual
+  documented), MMIO caveat docs, `vmachine` mtval/sync/masked-mie tests, waitgen `pid=2` assert.
+  Final S9 gate 7/7, workspace **563/0/2**, wasm 308,353 B `6b553806…`; vision PASS/PASS/PASS
+  (boot with known smear, plasma, snake guest frame). Panels per task APPROVED zero blocking.
+  Tag `v0.1.0` still `a648f81`; contracts untouched (ABI/OS v1.1). Alignment counter **9**
+  (audit due at ≥10, within ~1–2 sessions, before executing picked work at that point).
 - **Post-v0.1.0 burst 2 landed (2026-12-10):** founder picks 1+2 as two commit+panel tasks.
   ① poll_key (`9e91d44`): ADR-0003 appends syscall 20 (byte or −8 `EAGAIN`, eager, never
   blocks, empty never touches DATA); ABI/OS contracts v1.0→v1.1 additive (MEMORY-MAP still
@@ -107,9 +124,10 @@
   fast-forward, budget rule, synchronous GPU drain). Native and wasm runs of
   `help\nls\ncat /README\nexit\n` produce byte-identical transcripts (sha256 `eeaaa1ff…` current:
   `579cf002…` after word-wise `__memcpy` +52 B/app, `9ecc1704…` after poll_key, `6217341e…`
-  before memcpy) and the same fetched count (`38,249,750` current: `220,884,459` pre-scroll →
+  before memcpy) and the same fetched count (`38,250,086` current: `220,884,459` pre-scroll →
   `37,880,076` console-scroll → +2,848 wait pid generation → +31,766 memcpy → +19,202 FS
-  hardening → regalloc neutral → +98,125 poll_key → +217,733 regalloc s0–s5).
+  hardening → regalloc neutral → +98,125 poll_key → +217,733 regalloc s0–s5 → +336 FS
+  reserved-name follow-ups).
 - **Gates (S8)**: DoD 9/9 on the final tree; workspace 531 passed + 1 ignored; smoke PASS (12 exports,
   halt 0, prompt/README, 34,744 off-background pixels, 2/2 determinism); clippy clean (host +
   wasm); clean-checkout build green; screenshots inspected **PASS** (automated Playwright);
@@ -219,25 +237,42 @@
   `core.ir`/`core.asm` byte-identical, `struct_copy` FNV re-pinned, MMIO premise intact
   (30 bindings > 17 regs), three mutations pinned. Drift accepted Option A: fetched
   38,249,750 (+217,733), disk 220, transcript `eeaaa1ff…`.
+- (Follow-ups ①) FS host-side landed: `Disk::offset` instance base + custom-base pin (32-bit
+  accesses; write8/16 wart pre-existing, untouched) and pure `image_layout` extraction with
+  committed packer-cap boundary tests; packed bytes identical, zero drift.
+- (Follow-ups ②) FS kernel landed: `.`/`..` panic in `fs_init` (additive inside frozen OS §6,
+  R2-determined no ADR needed) and spawn-copy-before-PCB (`-EINVAL`, defensive arm unreachable
+  on validated disks); fetched +336 founder-Option-A re-pin (38,250,086), outputs identical.
+- (Follow-ups ③) Poll test-strength closed: `ad` run, accepted-`a` frame pin vs control
+  (junkified-`a` mutant collapses onto control, restored net-zero), probe fixture pinning
+  NUL `0` / empty `-8` / syscall 21 `-4` (budget ending forced by `--keys` preload, documented).
+- (Follow-ups ④) Regalloc pins closed: crossing-spill when `s` exhausted, non-crossing `s`
+  overflow (mutant-verified), two-`Ret` shared-epilogue restore; starvation tuning deferred.
+- (Follow-ups ⑤) Adjacent follow-ups landed: `__memcpy` leading-guard sentinel (src over-read
+  residual documented in-fixture), MMIO `__memcpy` caveat docs, `vmachine` step_once tests
+  (mtval/pc swap, timer-sync deletion mutant, masked-`mie`), waitgen reused-pid assert.
 
 ## In progress
 
 - Nothing. S9 is complete and tagged `v0.1.0` at `a648f81`; the post-v0.1.0 stale-OS
   check, `vshow` status-path tests, console-scroll optimisation, parity golden +
   shared `vmachine` core, focused `step_once` unit tests, wait pid generation, the
-  hardening burst 1–3 (word-wise `__memcpy`, FS hardening, temp-only register allocator)
-  and burst 2 (poll_key ADR-0003 + regalloc s0–s5) are landed and verified (see Current).
+  hardening burst 1–3 (word-wise `__memcpy`, FS hardening, temp-only register allocator),
+  burst 2 (poll_key ADR-0003 + regalloc s0–s5) and the follow-ups burst (FS host/kernel,
+  poll + regalloc test-strength, adjacent tests/docs) are landed and verified (see Current).
 
 ## Next up (in order)
 
 1. Done: founder applied `git tag v0.1.0` at `a648f81`. Start the next session
    fresh; do not move the tag.
-2. Deferred hardening (only on a founder decision): the original pick-one list is now
-   fully landed (poll_key via ADR-0003 + regalloc s0–s5 in burst 2; word-wise `__memcpy`
-   and FS hardening in burst 1–3; `wait` pid generation earlier — see Current). Recorded
-   follow-up candidates if picked: FS spawn-copy panic, `Disk::offset` base, kernel
-   `.`/`..` names, packer-cap unit test, poll/regalloc test-strength follow-ups (see
-   handoff Open risks). Contracts are now ABI/OS **v1.1** (syscalls 0–20).
+2. Deferred territory (only on a founder decision): the follow-ups burst landed the whole
+   handoff territory list (FS follow-ups, poll/regalloc test-strength, adjacent tests/docs);
+   what remains is the explicitly excluded set — bare-pid `wait` same-incarnation ambiguity
+   (needs ADR), orphan-zombie reparenting, canvas double-strike fix, regalloc starvation
+   tuning (crossing-only, needs its own fetched-drift gate), `SLOT_COUNT`/`MAX_PROCS`
+   unification, plus recorded residuals (exec-harness src over-read, Disk write8/16 wart).
+   Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit due at
+   counter ≥10 (now 9)** — run it at that session start, before executing picked work.
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop
    (see Current). Remaining founder pick-one territory is only the deferred-hardening

@@ -5,9 +5,40 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Tests/docs — memcpy sentinels, MMIO caveat, `vmachine` + waitgen pins (2026-12-10)
+
+- `runtime_mem_word` fixture gains a 16 B leading-guard sentinel (the `dst_off==0` under-write
+  blind spot); a read-only src over-read stays documented as unobservable in the exec harness.
+  `__memcpy` MMIO access-width caveat documented (`mem.s` + runtime README; comment/doc only).
+  `vmachine` gains mtval/pc-discrimination, loop-top timer-sync (mutant-verified) and masked-`mie`
+  tests; the waitgen regression now asserts the reused `pid=2`. Tests/docs/comments only, zero drift.
+
+### Tests — regalloc pins: `s`-pool spill, `s` overflow, shared epilogue (2026-12-10)
+
+- Three `backend_core` pins (27 passed): crossing temps spill at `-44(fp)` when `s0`–`s5` are
+  exhausted (7 live across a call), non-crossing overflow into `s0`/`s1` without spills
+  (mutant-verified), and a two-`Ret` function restoring each `s` register once via the single
+  shared epilogue. Tests only; the starvation-tuning alternative remains unpinned and deferred.
+
+### Tests — poll_key gaps closed: `ad`, accepted-`a` frame, syscall probe (2026-12-10)
+
+- Snake smoke gains: an `ad` run (rejected first `a`, then accepted `d` to the wall), an
+  accepted-`a` guest-frame pin against an up-only control (mutant-verified: junkifying `a`
+  collapses the frame onto the control), and a syscall-level probe fixture pinning queued
+  NUL `0`, empty `-8` EAGAIN, and syscall 21 `-4` EINVAL (probe ends on budget + shell
+  `exit 0`; `--keys` preload forbids trailing exit keys). Tests only, smoke suite 9/9.
+
 ### Fixed — FS kernel hardening: `.`/`..` reserved-name rejection (2026-12-10)
 
 - `.`/`..` rejected in `fs_init` (panic `fs: reserved name`, like the other FS-table checks); independently, spawn now copies the payload into the slot before PCB creation, so a defensive copy failure returns `-EINVAL` instead of panicking after a PCB leak. Fetched +336 founder-accepted Option A (38,250,086; attribution: 48 fetched per `fs_init` entry × 7 disk files), transcript/framebuffer unchanged; wasm 308,353 B sha256 `6b553806ea5a3494d94105813c3abb0ef6c48d54dc591b43121abc029cf550b2`.
+
+### Fixed — `Disk` instance-base offset + packer-cap committed tests (2026-12-10)
+
+- `Disk::offset` now subtracts `self.base` (was the `DISK_BASE` constant; latent because the
+  loader always maps there), pinned by a custom-base unit test using 32-bit accesses. The
+  pre-existing `write8`/`write16` relative-word wart is untouched. `diskpack` layout is extracted
+  to pure `image_layout` with fabricated-length `MAX_SECTORS` boundary tests; packed bytes
+  identical (exact-LBA `disk_pack` pin green), host-side only, zero observable drift.
 
 ### Added — two-class register allocation: callee-saved `s0`–`s5` for barrier-crossing intervals (2026-12-09)
 
