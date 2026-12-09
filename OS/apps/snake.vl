@@ -5,10 +5,13 @@
 // board). The apple is placed by a deterministic LCG (SEED is fixed), so the same key script always
 // draws the same frame — the gate's PNG is reproducible.
 //
-// Pacing: v1 has no non-blocking key poll — ABI §3 `read_key` blocks until IRQ 1 — so the game is
-// turn-based at a timer-paced minimum interval: every turn sleeps GAME_TICKS and then reads a
-// direction key, and the snake advances one cell per key. `q` exits 0; hitting a wall or the body
-// ends the game with exit status = score (OS §9), and eating an apple adds one point.
+// Pacing (ADR-0003): every turn sleeps GAME_TICKS and then polls once (`poll_key`, syscall 20,
+// never blocks). A non-reversal direction key sets the heading and advances this turn; an empty
+// poll (-8 EAGAIN), a non-direction key, or a reversal keeps the heading — and once a heading has
+// been established by an earlier direction key, the snake self-advances one cell on such a turn
+// too. Before any heading exists an empty poll does not advance and fabricates no heading (the
+// loop just sleeps and re-polls). `q` exits 0; hitting a wall or the body ends the game with exit
+// status = score (OS §9), and eating an apple adds one point.
 //
 // The score line is repainted in place with backspaces (the console has no cursor-addressing call),
 // so the HUD never pushes a newline past row 29 and never scrolls the framebuffer.
@@ -215,11 +218,12 @@ fn main() -> void {
     puts("score: 0");
 
     var dir: u32 = DIR_RIGHT;
+    var has_heading: bool = false; // no heading is established until a direction key arrives.
     let max_x: i32 = GRID_W as i32;
     let max_y: i32 = GRID_H as i32;
     while true {
         sys_sleep(GAME_TICKS); // v1 pace: the turn cannot come faster than two ticks.
-        let key: i32 = sys_read_key();
+        let key: i32 = sys_poll_key(); // never blocks: a byte 0-255, or ERR_EAGAIN (-8) on empty.
         if key == KEY_Q {
             puts("\nsnake: quit, score ");
             put_u32(SCORE);
@@ -241,13 +245,23 @@ fn main() -> void {
         } else {
             is_direction = false;
         }
-        if !is_direction {
-            continue; // newlines and other keys do not move the snake
+        if is_direction {
+            // The reversal test applies unconditionally against the current dir (initially
+            // DIR_RIGHT): a first key that reverses it ('a') is rejected like any reversal —
+            // it neither establishes a heading nor advances. Only an accepted direction key
+            // sets has_heading.
+            if (next_dir + 2) % 4 != dir {
+                dir = next_dir;
+                has_heading = true;
+            }
         }
-        if (next_dir + 2) % 4 == dir {
-            continue; // a direct reversal would step into the neck; ignore it
+        // Empty polls (ERR_EAGAIN), non-direction keys and reversals all keep the heading; with
+        // no heading established yet there is nothing to advance along — sleep and re-poll.
+        if !has_heading {
+            continue;
         }
-        dir = next_dir;
+        // Self-advance: with a heading established, every turn above advances one cell below,
+        // whether this turn's poll carried a fresh direction key or not (ADR-0003).
 
         let head: u32 = body[body_len - 1];
         var nx: i32 = (head % GRID_W) as i32;

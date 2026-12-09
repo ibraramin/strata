@@ -56,7 +56,7 @@ A run **without** `--disk` (or with an unreadable/foreign image) panics in `fs_i
 | `kernel/disk.vl` | PIO disk driver (MEMORY-MAP §8): LBA/CMD/STATUS/SECTOR_COUNT, 512-byte DATA window, sector loads |
 | `kernel/fs.vl` | VBFS v1 (OS §6): superblock + 64-entry table in kernel memory, `fs_init` (panics on a missing/bad disk), lookup, open/read/close/readdir, owned descriptors, `fs_copy` for spawn |
 | `kernel/gpu.vl` | GPU driver (OS §7): one 128-entry ring in kernel heap, `gpu_submit` + PRESENT, `gpu_upload_shader` through the spark window |
-| `kernel/syscall.vl` | syscall 0–19 dispatch over the FS/GPU drivers, spawn-from-disk validation, boot shell spawn |
+| `kernel/syscall.vl` | syscall 0–20 dispatch over the FS/GPU drivers, spawn-from-disk validation, boot shell spawn |
 | `kernel/sched.vl` | heap-resident PCBs (OS.md §3), wait kinds/deadlines, round-robin switch, block/exit/reap, first entry + idle |
 | `kernel/bytes.vl` | `load_u32`/`store_u32`: alignment-free little-endian access for ABI-frozen fields |
 | `kernel/errors.vl` | the ABI §3 negative error constants, shared by syscall/fs/gpu |
@@ -80,7 +80,7 @@ sector 5..      data, one file per sector boundary
 ```
 
 The shipped image holds `/shell`, `/paint`, `/snake`, `/plasma`, `/vtext`, `/gputest` and
-`/README` (7 files, 214 sectors, 109,568 B currently; 213 sectors/109,056 B in S7b). `vrun disk pack` sorts by name bytes, marks a file executable
+`/README` (7 files, 218 sectors, 111,616 B currently; 213 sectors/109,056 B in S7b). `vrun disk pack` sorts by name bytes, marks a file executable
 (`flags` bit0) when its first four bytes are `VBIN`, and rejects >64 files or names >15 bytes.
 The kernel presents bare disk names as absolute `/name`; `fs_init` copies the table to kernel
 memory and validates every entry (terminated non-empty name, base after sector 4, byte range
@@ -113,7 +113,7 @@ visible on screen, OS §7), space-split into at most 4 arguments.
 Unknown command → `unknown: <cmd>` (a bare token is tried as an app first). `cat`/`hexdump`
 require an absolute `/name`; `ls` takes no argument.
 
-## Syscall table (ABI §3; full 0–19 table implemented)
+## Syscall table (ABI §3; full 0–20 table implemented)
 
 | # | Name | S7a/S7b behaviour |
 |---|---|---|

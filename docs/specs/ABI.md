@@ -1,6 +1,7 @@
-# ABI & Image Format v1 (FROZEN)
+# ABI & Image Format v1.1 (FROZEN)
 
-Status: **frozen v1 (S0)**. Changes require an ADR in `docs/adr/` + a version bump in this header.
+Status: **frozen v1.1 (S0; v1.1 = ADR-0003 additive minor bump: syscall 20 `poll_key`, error −8)**.
+Changes require an ADR in `docs/adr/` + a version bump in this header.
 Covers the binary image header, boot protocol, calling convention, syscall ABI, and the build
 pipeline contract. Instruction semantics: ISA.md. Devices: MEMORY-MAP.md. The CLI surface is
 frozen for existing flags; new flags may be added without an ADR as long as existing invocations
@@ -82,9 +83,11 @@ FDs: `1` = serial+fbcon (mirrored), `2` = fbcon only, `3+` = files. `0` is inval
 | 17 | console_clear | — | 0 |
 | 18 | meminfo | a0 = buffer ptr (2 × u32: used, free) | 0 or negative error |
 | 19 | gpu_upload_shader | a0 = slot (0–3), a1 = program ptr, a2 = byte length | 0 or negative error |
+| 20 | poll_key | — | next byte 0–255, or −8 EAGAIN if the queue is empty (never blocks) |
 
 Error values: `-1` ENOENT, `-2` EBADF, `-3` ENOMEM, `-4` EINVAL, `-5` EBUSY, `-6` ENOSPC,
-`-7` ECHILD (wait on non-child / unknown pid). New syscalls are append-only (20, 21, …).
+`-7` ECHILD (wait on non-child / unknown pid), `-8` EAGAIN (`poll_key` on an empty queue).
+New syscalls are append-only (20, 21, …).
 
 `ps` entry format (32 bytes, packed): `pid u32`, `state u32` (0 FREE, 1 READY, 2 RUNNING,
 3 WAITING, 4 ZOMBIE), `name[16]` (NUL-padded), `slot u32`, `exit_code u32`.
@@ -94,6 +97,10 @@ Error values: `-1` ENOENT, `-2` EBADF, `-3` ENOMEM, `-4` EINVAL, `-5` EBUSY, `-6
 `read_key` semantics: block until a byte is available. With interrupts enabled the kernel sleeps
 (`WFI` until keyboard IRQ / timer slice); kbd queue empties only when the host has no input, so
 headless scripts must preload `--keys` (tests do).
+
+`poll_key` (syscall 20, ADR-0003) is the non-blocking sibling of `read_key`: it returns the next
+queued byte 0–255 immediately, or −8 EAGAIN when the queue is empty, and never blocks (it does not
+read `DATA` on an empty queue). Callers that poll in a loop own the pacing (pair with `sleep`).
 
 ## 4. Boot / runtime contract
 

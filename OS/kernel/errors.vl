@@ -10,3 +10,4 @@ const ERR_EINVAL: i32 = -4;
 const ERR_EBUSY: i32 = -5;
 const ERR_ENOSPC: i32 = -6;
 const ERR_ECHILD: i32 = -7;
+const ERR_EAGAIN: i32 = -8;

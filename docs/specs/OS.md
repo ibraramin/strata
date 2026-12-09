@@ -1,6 +1,7 @@
-# V-OS v1 (FROZEN)
+# V-OS v1.1 (FROZEN)
 
-Status: **frozen v1 (S0; contract-panel revisions folded in before S1)**. Changes require an ADR +
+Status: **frozen v1.1 (S0; contract-panel revisions folded in before S1; v1.1 = ADR-0003 additive
+minor bump: syscall 20 `poll_key` + snake self-advance)**. Changes require an ADR +
 a version bump in this header. Kernel, drivers, shell, and apps are written in V-lang (assembly only
 for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMORY-MAP.md, ABI.md.
 
@@ -62,7 +63,8 @@ for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMOR
   non-shell slots.
 - Kernel is single-threaded on one stack; interrupts are disabled in the trap handler; all
   scheduling happens at trap exit. Blocking kernel calls: `read_key`, `wait`, `sleep` — each yields
-  in a loop.
+  in a loop. `poll_key` (syscall 20, ADR-0003) is explicitly non-blocking — it returns −8 EAGAIN
+  on an empty queue instead of yielding — and is not a blocking kernel call.
 - `spawn` validates: magic/version, `load_addr == slot base`, payload within 49,128 B
   (48 KiB − 24 B header), entry 4-byte aligned and inside the image. Any mismatch → `-EINVAL`
   (or panic at boot for shell).
@@ -149,8 +151,11 @@ Unknown command → `unknown: <cmd>`.
 
 - **paint:** deterministic gallery (fills, lines, triangles, sprite), keys `1`–`4` switch scenes,
   `q` exits (status 0). Uses `gpu_submit`; PRESENT per scene.
-- **snake:** 20×15 grid, timer-paced movement (`sleep`), `w/a/s/d`, deterministic PRNG food, score.
-  Game over → exit status = score; `q` quits with 0.
+- **snake:** 20×15 grid, timer-paced movement (`sleep` + one `poll_key` per turn, ADR-0003),
+  `w/a/s/d`, deterministic PRNG food, score. Once a direction key has established a heading, an
+  empty poll (−8 EAGAIN) — like a non-direction or reversal key — keeps the heading and the snake
+  self-advances one cell that turn; before any heading is established an empty poll does not
+  advance and fabricates no heading. Game over → exit status = score; `q` quits with 0.
 - **plasma:** uploads a build-time spark program via syscall 19, fullscreen 640×480 `SHADE` with
   `u0 = tick << 8` (tick scaled into 16.16), PRESENT per frame, `q` exits. Pure arithmetic shader
   (no branches — LANGUAGE §9.1).

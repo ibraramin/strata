@@ -5,6 +5,23 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — non-blocking `poll_key` syscall 20 + snake self-advance (2026-12-09)
+
+- **ADR-0003 appends syscall 20, `poll_key`** (`OS/kernel/syscall.vl`, `errors.vl`, `libv.vl`;
+  ABI/OS contracts bumped v1.0 → v1.1, additive only): returns the queued byte 0–255 or the new
+  error −8 `EAGAIN` on an empty queue, never blocks and never touches `DATA` on empty (`kbd_pop`'s
+  internal −1 mapped at the syscall layer; both outcomes complete eagerly). Dispatch is appended
+  after the frozen 0–19 chain; boot log now reads `syscalls: 0-20`. **Snake** now sleeps then polls
+  once per turn: a non-reversal direction key establishes the heading and advances, while empty
+  polls, junk keys and reversals keep the heading and self-advance once a heading exists — with no
+  heading established (the initial `DIR_RIGHT` reversal guard applies to the first key too) they
+  neither establish one nor advance. Apple/tail-vacate/wall/self rules and the frees-before-exit
+  paths are unchanged; shell/paint/plasma/vtext keep blocking `read_key`. Three smoke runs pin the
+  behaviour: empty-poll walk to the wall (score 0), clean `q` quit, and a no-heading run that must
+  never die. Drift founder-accepted before the parity re-pin: every app image +148 B (snake
+  +232 B; disk 214 → 218 sectors), canonical transcript `9ecc1704…`, fetched 38,032,017, both
+  runners re-pinned. Wasm module now 305,958 B (`082048a4…`). The `v0.1.0` tag is unmoved.
+
 ### Added — temp-only register allocator (2026-12-09)
 
 - **The V-lang backend now allocates single-definition temporaries to registers**

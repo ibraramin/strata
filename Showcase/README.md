@@ -98,17 +98,20 @@ Evidence (canonical script `help\nls\ncat /README\nexit\n`; fetched counts updat
 console-scroll optimisation and, +2,848, after wait pid generation — both left transcript and
 framebuffer byte-identical — +31,766 after word-wise `__memcpy`, whose runtime growth makes
 every app image +52 B, so the transcript differs in the observable `ls` sizes/`disk:` count only —
-and +19,202 after FS hardening, which left transcript and framebuffer byte-identical):
+and +19,202 after FS hardening, which left transcript and framebuffer byte-identical — and
++98,125 after ADR-0003 `poll_key` (syscall 20), whose libv growth makes every app image
++148 B (snake +232 B), so the transcript differs in the boot `syscalls:` line, the `disk:`
+sector count and the `ls` sizes only; goldens re-pinned):
 
 | | native `vrun` | wasm `vshow` |
 |---|---|---|
-| transcript sha256 | `579cf002…0d66` | `579cf002…0d66` (byte-identical) |
-| instructions fetched | `37,933,892` | `37,933,892` |
+| transcript sha256 | `9ecc1704…7ba6` | `9ecc1704…7ba6` (byte-identical) |
+| instructions fetched | `38,032,017` | `38,032,017` |
 | halt | exit 0 | status 1 (halt 0) |
 
 `vshow_instr_count` is the fetched count. `vrun`'s `steps` counter also includes WFI-wake retires,
 which retire without a fetch (`Cpu/README.md` v1 semantics note 9); the canonical run shows
-`steps=37,933,920`, `fetched=37,933,892` (was `220,884,459` fetched before the GPU scroll submit; the +2,848 since is the wait pid-generation kernel paths, and word-wise `__memcpy` added a further +31,766 fetched — every app image +52 B; FS hardening added a further +19,202 fetched — transcript/framebuffer unchanged).
+`steps=38,032,045`, `fetched=38,032,017` (was `220,884,459` fetched before the GPU scroll submit; the +2,848 since is the wait pid-generation kernel paths, and word-wise `__memcpy` added a further +31,766 fetched — every app image +52 B; FS hardening added a further +19,202 fetched — transcript/framebuffer unchanged; ADR-0003 `poll_key` added a further +98,125 fetched — every app image +148 B (snake +232 B), disk 214→218 sectors, transcript/framebuffer re-pinned).
 Both machines expose the same fetched count.
 
 ## The page
@@ -159,5 +162,5 @@ Native unit tests (`cargo test -p vshow`) pin terminal status paths 2 (halt-nonz
   smoke gate).
 - The kernel and disk images are compiled in; changing the OS changes the wasm hash.
 - One session per page load: `MAX_STEPS` (400 M) bounds a runaway program, and `Reset` always
-  recovers. The canonical boot-to-`exit` script spends 37,933,892 of it.
+  recovers. The canonical boot-to-`exit` script spends 38,032,017 of it.
 - The trace is a 32-entry ring, formatted on demand; the full native trace remains `vrun --trace`.

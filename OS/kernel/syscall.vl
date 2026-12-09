@@ -1,4 +1,4 @@
-// OS/kernel/syscall.vl — the frozen syscall table 0–19 (ABI §3) over the VBFS disk and GPU driver.
+// OS/kernel/syscall.vl — the frozen syscall table 0–20 (ABI §3) over the VBFS disk and GPU driver.
 //
 // The trap handler calls syscall_dispatch(frame) on an ECALL (cause 11). Registers arrive in the
 // 33-word frame: frame[4..8] = a0..a3, frame[30] = sn, frame[32] = mepc. A completed syscall
@@ -44,7 +44,7 @@ fn syscall_init() {
         panic("syscall: no memory for the spawn header");
     }
     SPAWN_HEADER = header as u32;
-    console_write("syscalls: 0-19 (vbfs + gpu)\n");
+    console_write("syscalls: 0-20 (vbfs + gpu)\n");
 }
 
 fn streq(a: *u8, b: *u8) -> bool {
@@ -205,6 +205,9 @@ fn syscall_dispatch(frame: *u32) -> *u32 {
         let value: i32 = gpu_upload_shader(frame[4], frame[5] as *u8, frame[6]);
         return sys_return(frame, value);
     }
+    if number == 20 {
+        return sys_poll_key(frame);
+    }
     return sys_return(frame, ERR_EINVAL);
 }
 
@@ -235,6 +238,17 @@ fn sys_read_key(frame: *u32) -> *u32 {
         return sys_return(frame, key);
     }
     return sched_block(frame, WAIT_KEY, 0);
+}
+
+// syscall 20 — poll_key: one byte, or -EAGAIN when the queue is empty; never blocks and never
+// touches DATA on empty (kbd_pop returns -1 there without reading DATA — mapped to -8 here,
+// ADR-0003). Both outcomes complete eagerly (a0 set, mepc += 4), like sleep's completion.
+fn sys_poll_key(frame: *u32) -> *u32 {
+    let key: i32 = kbd_pop();
+    if key >= 0 {
+        return sys_return(frame, key);
+    }
+    return sys_return(frame, ERR_EAGAIN);
 }
 
 // syscall 3 — yield: complete, then let the next READY process run this slice.

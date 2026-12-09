@@ -38,7 +38,7 @@ image, and `spawn` re-validates its header at run time (OS §3).
 | `disk.vl` | PIO disk driver (MEMORY-MAP §8): LBA + CMD + STATUS + SECTOR_COUNT, `disk_load(lba)`, `disk_word`/`disk_byte` inside the loaded sector |
 | `fs.vl` | VBFS v1 (OS §6): `fs_init` (superblock + table copy + entry validation), `fs_lookup`, `fs_entry_len`, `fs_copy`, `fs_open`/`fs_read`/`fs_close`/`fs_close_all`, `fs_readdir` |
 | `gpu.vl` | GPU driver (OS §7): 128-entry heap ring, `gpu_submit` (records + optional PRESENT, CMD_HEAD/SUBMIT), `gpu_upload_shader` (PROG_SEL/LEN/ADDR/DATA), `gpu_scroll_up`/`gpu_ready` console-scroll fast path |
-| `syscall.vl` | syscall 0–19 dispatch, `-EINVAL` for unknown numbers, `ps`'s ABI §3 32-byte records, spawn-from-disk validation, the boot shell spawn |
+| `syscall.vl` | syscall 0–20 dispatch, `-EINVAL` for unknown numbers, `ps`'s ABI §3 32-byte records, spawn-from-disk validation, the boot shell spawn |
 | `sched.vl` | heap-resident PCBs, wait kinds/deadlines, round-robin switch, `sched_block`/`sched_exit`/`sched_reap`, first entry, idle |
 | `bytes.vl` | `load_u32`/`store_u32`: byte-wise little-endian access, safe on unaligned caller buffers |
 | `errors.vl` | the ABI §3 error values shared by syscall/fs/gpu |

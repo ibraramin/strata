@@ -24,6 +24,7 @@ const SYS_READDIR: u32 = 16;
 const SYS_CONSOLE_CLEAR: u32 = 17;
 const SYS_MEMINFO: u32 = 18;
 const SYS_GPU_UPLOAD: u32 = 19;
+const SYS_POLL_KEY: u32 = 20;
 
 const FD_OUT: i32 = 1; // mirrored UART + fbcon (OS §7)
 const FD_ERR: i32 = 2; // fbcon only
@@ -36,6 +37,7 @@ const ERR_EINVAL: i32 = -4;
 const ERR_EBUSY: i32 = -5;
 const ERR_ENOSPC: i32 = -6;
 const ERR_ECHILD: i32 = -7;
+const ERR_EAGAIN: i32 = -8;
 
 fn sys_exit(status: i32) {
     syscall(SYS_EXIT, status, 0, 0, 0);
@@ -47,6 +49,12 @@ fn sys_write(fd: i32, buf: *u8, len: u32) -> i32 {
 
 fn sys_read_key() -> i32 {
     return syscall(SYS_READ_KEY, 0, 0, 0, 0);
+}
+
+// Non-blocking sibling of sys_read_key (ADR-0003): a queued byte 0-255, or ERR_EAGAIN (-8)
+// when the queue is empty. Never blocks; callers pair it with sys_sleep to pace a poll loop.
+fn sys_poll_key() -> i32 {
+    return syscall(SYS_POLL_KEY, 0, 0, 0, 0);
 }
 
 fn sys_yield() -> i32 {

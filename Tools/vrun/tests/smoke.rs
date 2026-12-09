@@ -183,9 +183,9 @@ fn fetched_count(output: &Output) -> u64 {
 /// they must survive the shared-`vmachine` extraction unchanged.
 #[test]
 fn parity_golden_canonical_script_matches_pinned_constants() {
-    const TRANSCRIPT_FNV: u64 = 0x82dd_0a77_56a2_1086;
-    const FRAMEBUFFER_FNV: u64 = 0x6f5f_e13d_f452_8ec5;
-    const FETCHED: u64 = 37_933_892;
+    const TRANSCRIPT_FNV: u64 = 0x145e_31c5_74d4_912a;
+    const FRAMEBUFFER_FNV: u64 = 0xb643_6c3e_36e2_7ae5;
+    const FETCHED: u64 = 38_032_017;
 
     let root = workspace();
     // Held for the whole test body: the run must not overlap a rival rebuild of build/.
@@ -232,6 +232,144 @@ fn parity_golden_canonical_script_matches_pinned_constants() {
         FETCHED,
         "native fetched count drifted from the pinned parity golden"
     );
+}
+
+/// ADR-0003 `poll_key` (syscall 20): snake self-advance on empty polls.
+///
+/// Run A (`run snake\nd`, then nothing): `d` establishes the right heading and advances once;
+/// with the preloaded queue exhausted every further turn is a `sleep` + empty poll (−8 EAGAIN)
+/// that keeps the heading and advances, so the snake walks itself into the right wall and dies
+/// with score 0 (the deterministic apple at (9,11) is off the y=7 row, so no growth). The
+/// shell then blocks on `read_key` with an empty queue — no queued byte can both be consumed
+/// by snake's empty polls and remain for the shell's `exit`, and a `q` queued behind empty
+/// polls is impossible for the same FIFO reason — so the runner ends on the instruction
+/// budget (exit 1); the wall-death + shell "exit 0" fragments are the proof of self-advance.
+/// Run B (`run snake\ndxxxxqexit\n`): heading via `d`, then non-direction `x` polls, then `q`
+/// quits 0 and the trailing `exit\n` reaches the shell for a clean HALT 0. What Run B asserts
+/// is only that clean path (quit line, shell `exit 0`, `goodbye`); the transcript cannot by
+/// itself prove the `x` turns advanced (score stays 0 either way) — Run A is the advancing
+/// proof, via empty polls reaching the wall.
+/// Run C (`run snake\naxx`, then empty): `a` is a reversal of the initial RIGHT heading and is
+/// rejected without establishing a heading; junk and empty polls likewise never advance, so
+/// the snake neither dies nor moves and the runner ends on the budget — this kills both the
+/// accepted-`a` mutant (immediate body death) and a deleted no-heading continue (rightward
+/// wall death under the default heading).
+#[test]
+fn snake_poll_key_self_advances_on_empty_polls_and_quits_clean() {
+    let root = workspace();
+    // Held for the whole test body: the runs must not overlap a rival rebuild of build/.
+    let _build = build_os(&root);
+
+    let sandbox = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("snake-poll-key");
+    let _ = fs::remove_dir_all(&sandbox);
+    fs::create_dir_all(&sandbox).expect("creates the snake poll sandbox");
+
+    // Run A: heading from `d`, then empty-poll self-advance into the wall (score 0).
+    let transcript_a = sandbox.join("snake-empty-poll.txt");
+    let output_a = vrun()
+        .arg("run")
+        .arg(root.join("build/kernel.vbin"))
+        .args(["--headless", "--max-instr", "60000000", "--keys"])
+        .arg("run snake\\nd")
+        .arg("--disk")
+        .arg(root.join("build/disk.img"))
+        .arg("--transcript")
+        .arg(&transcript_a)
+        .output()
+        .expect("runs vrun run (snake empty-poll)");
+    let transcript_a_text =
+        String::from_utf8_lossy(&fs::read(&transcript_a).expect("snake transcript A exists"))
+            .into_owned();
+    assert_eq!(
+        output_a.status.code(),
+        Some(1),
+        "empty-poll run must end on the instruction budget (shell starved of keys)\nstderr:\n{}\ntranscript:\n{transcript_a_text}",
+        stderr(&output_a)
+    );
+    assert!(
+        stderr(&output_a).contains("instruction budget exhausted"),
+        "empty-poll run must end on the budget, not a trap:\n{}",
+        stderr(&output_a)
+    );
+    for fragment in [
+        "snake: 20x15, w/a/s/d move, q quits",
+        "snake: hit the wall, score 0",
+        "exit 0",
+    ] {
+        assert!(
+            transcript_a_text.contains(fragment),
+            "empty-poll transcript is missing `{fragment}`\ntranscript:\n{transcript_a_text}"
+        );
+    }
+
+    // Run B: heading from `d`, junk polls, `q` quits, shell exits clean (see doc comment for
+    // exactly what this run does and does not prove).
+    let transcript_b = sandbox.join("snake-quit.txt");
+    let output_b = vrun()
+        .arg("run")
+        .arg(root.join("build/kernel.vbin"))
+        .args(["--headless", "--max-instr", "400000000", "--keys"])
+        .arg("run snake\\ndxxxxqexit\\n")
+        .arg("--disk")
+        .arg(root.join("build/disk.img"))
+        .arg("--transcript")
+        .arg(&transcript_b)
+        .output()
+        .expect("runs vrun run (snake quit)");
+    let transcript_b_text =
+        String::from_utf8_lossy(&fs::read(&transcript_b).expect("snake transcript B exists"))
+            .into_owned();
+    assert!(
+        output_b.status.success(),
+        "snake quit run must halt 0\nstderr:\n{}\ntranscript:\n{transcript_b_text}",
+        stderr(&output_b)
+    );
+    for fragment in ["snake: quit, score 0", "exit 0", "goodbye"] {
+        assert!(
+            transcript_b_text.contains(fragment),
+            "snake quit transcript is missing `{fragment}`\ntranscript:\n{transcript_b_text}"
+        );
+    }
+
+    // Run C: no accepted direction ever (`a` reverses the initial RIGHT heading, then junk,
+    // then empty polls) — the snake must never advance, so no death fragment may appear and
+    // the run ends only on the instruction budget, exactly as Run A.
+    let transcript_c = sandbox.join("snake-no-heading.txt");
+    let output_c = vrun()
+        .arg("run")
+        .arg(root.join("build/kernel.vbin"))
+        .args(["--headless", "--max-instr", "60000000", "--keys"])
+        .arg("run snake\\naxx")
+        .arg("--disk")
+        .arg(root.join("build/disk.img"))
+        .arg("--transcript")
+        .arg(&transcript_c)
+        .output()
+        .expect("runs vrun run (snake no-heading)");
+    let transcript_c_text =
+        String::from_utf8_lossy(&fs::read(&transcript_c).expect("snake transcript C exists"))
+            .into_owned();
+    assert_eq!(
+        output_c.status.code(),
+        Some(1),
+        "no-heading run must end on the instruction budget (snake never advances, never dies)\nstderr:\n{}\ntranscript:\n{transcript_c_text}",
+        stderr(&output_c)
+    );
+    assert!(
+        stderr(&output_c).contains("instruction budget exhausted"),
+        "no-heading run must end on the budget, not a trap:\n{}",
+        stderr(&output_c)
+    );
+    assert!(
+        transcript_c_text.contains("snake: 20x15, w/a/s/d move, q quits"),
+        "no-heading transcript is missing the snake banner\ntranscript:\n{transcript_c_text}"
+    );
+    for forbidden in ["hit the wall", "hit the body"] {
+        assert!(
+            !transcript_c_text.contains(forbidden),
+            "no-heading transcript must not contain `{forbidden}` (a rejected `a` or a deleted\nno-heading continue would advance and die)\ntranscript:\n{transcript_c_text}"
+        );
+    }
 }
 
 /// A 24-byte `.vbin` header plus `payload` bytes; the caller decides what is valid.
