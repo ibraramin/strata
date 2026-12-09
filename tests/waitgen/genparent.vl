@@ -1,0 +1,12 @@
+// genparent — spawns /genchild, prints the returned pid, exits 0 WITHOUT waiting, so the child
+// stays a zombie whose numeric pid (3) can later be mistaken for genwaiter's child.
+import "../../OS/apps/libv.vl";
+
+#[entry]
+fn main() -> void {
+    let pid: i32 = sys_spawn("/genchild");
+    puts("genparent child=");
+    put_i32(pid);
+    putc(10);
+    sys_exit(0);
+}

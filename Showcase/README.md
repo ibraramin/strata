@@ -95,17 +95,18 @@ wrappers supplying only their own policies (slice/cumulative budgets and status 
 `parity_golden` test pin the same transcript/framebuffer FNV-1a constants and fetched count.
 
 Evidence (canonical script `help\nls\ncat /README\nexit\n`; fetched counts updated after the
-console-scroll optimisation, which left transcript and framebuffer byte-identical):
+console-scroll optimisation and, +2,848, after wait pid generation — both left transcript and
+framebuffer byte-identical):
 
 | | native `vrun` | wasm `vshow` |
 |---|---|---|
 | transcript sha256 | `6217341e…daaf` | `6217341e…daaf` (byte-identical) |
-| instructions fetched | `37,880,076` | `37,880,076` |
+| instructions fetched | `37,882,924` | `37,882,924` |
 | halt | exit 0 | status 1 (halt 0) |
 
 `vshow_instr_count` is the fetched count. `vrun`'s `steps` counter also includes WFI-wake retires,
 which retire without a fetch (`Cpu/README.md` v1 semantics note 9); the canonical run shows
-`steps=37,880,104`, `fetched=37,880,076` (was `220,884,459` fetched before the GPU scroll submit).
+`steps=37,882,952`, `fetched=37,882,924` (was `220,884,459` fetched before the GPU scroll submit; the +2,848 since is the wait pid-generation kernel paths).
 Both machines expose the same fetched count.
 
 ## The page
@@ -156,5 +157,5 @@ Native unit tests (`cargo test -p vshow`) pin terminal status paths 2 (halt-nonz
   smoke gate).
 - The kernel and disk images are compiled in; changing the OS changes the wasm hash.
 - One session per page load: `MAX_STEPS` (400 M) bounds a runaway program, and `Reset` always
-  recovers. The canonical boot-to-`exit` script spends 37,880,076 of it.
+  recovers. The canonical boot-to-`exit` script spends 37,882,924 of it.
 - The trace is a 32-entry ring, formatted on demand; the full native trace remains `vrun --trace`.

@@ -6,8 +6,8 @@
 // scheduler_run; every switch happens at trap exit.
 //
 // S6b states: READY/RUNNING/ZOMBIE plus WAITING for `read_key`, `sleep` and `wait(pid)`. The wait
-// kind and the sleep deadline live in two heap arrays parallel to the PCB table, so the frozen
-// PCB layout (OS.md §3) is unchanged.
+// kind, the sleep deadline and the pid-generation arrays live in heap arrays parallel to the PCB
+// table, so the frozen PCB layout (OS.md §3) is unchanged.
 //
 // Round-robin: a switch saves the running PCB and marks it READY, then picks the next READY pid
 // after CURRENT (wrapping 1..=8). With no READY process CURRENT becomes 0 and the trap handler
@@ -46,6 +46,9 @@ static mut PCBS: u32 = 0;
 static mut CURRENT: u32 = 0;
 static mut WAIT_KIND: u32 = 0;
 static mut WAKE_AT: u32 = 0;
+static mut PID_GEN: u32 = 0;
+static mut PARENT_GEN: u32 = 0;
+static mut WAIT_TARGET_GEN: u32 = 0;
 
 extern fn __enter_frame(f: *u32);
 extern fn __enter_idle();
@@ -66,6 +69,42 @@ fn sched_zero(addr: u32, bytes: u32) {
 
 fn sched_current() -> u32 {
     return CURRENT;
+}
+
+fn sched_pid_gen(pid: u32) -> u32 {
+    if pid == 0 || pid > MAX_PROCS {
+        return 0;
+    }
+    let gens: *u32 = PID_GEN as *u32;
+    return gens[pid - 1];
+}
+
+fn sched_parent_gen(child_pid: u32) -> u32 {
+    if child_pid == 0 || child_pid > MAX_PROCS {
+        return 0;
+    }
+    let gens: *u32 = PARENT_GEN as *u32;
+    return gens[child_pid - 1];
+}
+
+fn sched_set_wait_target_gen(pid: u32, gen: u32) {
+    if pid == 0 || pid > MAX_PROCS {
+        return;
+    }
+    let gens: *u32 = WAIT_TARGET_GEN as *u32;
+    gens[pid - 1] = gen;
+}
+
+fn sched_wait_target_gen(pid: u32) -> u32 {
+    if pid == 0 || pid > MAX_PROCS {
+        return 0;
+    }
+    let gens: *u32 = WAIT_TARGET_GEN as *u32;
+    return gens[pid - 1];
+}
+
+fn sched_clear_wait_target_gen(pid: u32) {
+    sched_set_wait_target_gen(pid, 0);
 }
 
 fn sched_init() {
@@ -89,6 +128,27 @@ fn sched_init() {
     }
     WAKE_AT = wake_mem as u32;
     sched_zero(WAKE_AT, MAX_PROCS * 4);
+
+    let gen_mem: *u8 = mem_alloc(MAX_PROCS * 4);
+    if gen_mem == null {
+        panic("sched: no memory for pid generations");
+    }
+    PID_GEN = gen_mem as u32;
+    sched_zero(PID_GEN, MAX_PROCS * 4);
+
+    let parent_gen_mem: *u8 = mem_alloc(MAX_PROCS * 4);
+    if parent_gen_mem == null {
+        panic("sched: no memory for parent generations");
+    }
+    PARENT_GEN = parent_gen_mem as u32;
+    sched_zero(PARENT_GEN, MAX_PROCS * 4);
+
+    let wait_gen_mem: *u8 = mem_alloc(MAX_PROCS * 4);
+    if wait_gen_mem == null {
+        panic("sched: no memory for wait target generations");
+    }
+    WAIT_TARGET_GEN = wait_gen_mem as u32;
+    sched_zero(WAIT_TARGET_GEN, MAX_PROCS * 4);
 
     console_write("sched: ");
     console_write_u32(MAX_PROCS);
@@ -125,6 +185,16 @@ fn sched_spawn(name: *u8, slot: u32, entry: u32, stack_top: u32, parent: u32) ->
             pcb[0].stack_top = stack_top;
             pcb[0].exit_code = 0;
             pcb[0].parent = parent as i32;
+            let gens: *u32 = PID_GEN as *u32;
+            gens[i] = gens[i] + 1;
+            let parent_gens: *u32 = PARENT_GEN as *u32;
+            if parent == 0 || parent > MAX_PROCS {
+                parent_gens[i] = 0;
+            } else {
+                parent_gens[i] = gens[parent - 1];
+            }
+            let wait_gens: *u32 = WAIT_TARGET_GEN as *u32;
+            wait_gens[i] = 0;
 
             let name_bytes: *u8 = &pcb[0].name;
             var k: u32 = 0;

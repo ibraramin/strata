@@ -2,6 +2,17 @@
 
 ## Current
 
+- **Post-v0.1.0 wait pid generation landed (2026-12-09):** founder pick-one implemented
+  internal-only — `PID_GEN`/`PARENT_GEN`/`WAIT_TARGET_GEN` heap arrays parallel to the frozen
+  PCB (`OS/kernel/sched.vl`), `sys_wait` authorises by parent pid + parent generation (+
+  recorded blocked-target generation); pid numbering/ps/shell=1 unchanged. Regression test
+  (`tests/waitgen/` + ad-hoc temp disk) proves a waiter reusing a dead parent's pid gets
+  `-ECHILD`, not the stale status (mutation `wait3=7` killed). Fetched count drifted +2,848
+  (37,880,076 → **37,882,924**, steps 37,882,952) with transcript `6217341e…`/framebuffer
+  `03b7ea3b…` byte-identical — founder accepted the drift, parity goldens + current docs
+  updated; wasm now 300,442 B sha `937f769d…`. S9 gate 7/7, workspace 545/0/2; fresh
+  `waitgen-*.png` @vision PASS/PASS. Panel R1/R2/Q1/Q2 APPROVED (Q2 after clippy-pin
+  re-review), zero blocking. Tag `v0.1.0` still at `a648f81`.
 - **Post-v0.1.0 focused `vmachine` `step_once` unit tests landed (2026-12-09):** founder
   pick-one (the parity-session R1 follow-up) implemented test-only — 9 in-crate
   `#[cfg(test)]` tests appended to `Vm/src/lib.rs` (+277 lines, single hunk, zero shipped-code
@@ -65,7 +76,8 @@
 - **Parity**: vshow's loop mirrors `vrun`'s (timer sync from `Machine::instr_count`, WFI
   fast-forward, budget rule, synchronous GPU drain). Native and wasm runs of
   `help\nls\ncat /README\nexit\n` produce byte-identical transcripts (sha256 `6217341e…`) and the
-  same fetched count (`37,880,076` since the console-scroll optimisation; `220,884,459` before it).
+  same fetched count (`37,882,924` current: `37,880,076` after the console-scroll optimisation,
+  +2,848 for wait pid generation; `220,884,459` before the scroll optimisation).
 - **Gates (S8)**: DoD 9/9 on the final tree; workspace 531 passed + 1 ignored; smoke PASS (12 exports,
   halt 0, prompt/README, 34,744 off-background pixels, 2/2 determinism); clippy clean (host +
   wasm); clean-checkout build green; screenshots inspected **PASS** (automated Playwright);
@@ -143,22 +155,29 @@
   GPU drain-error (hand-built GPU-only bus, exact record/message, submit stays pending);
   mutations M1–M3 killed. New R1 suggestions recorded as follow-ups: mtval/pc both 0 in the
   ebreak test, loop-top timer sync unpinned, no masked-`mie` case.
+- (Waitgen) Founder pick-one landed: pid generation is internal-only parallel arrays (frozen
+  PCB untouched); `sys_wait` requires parent-pid **and** parent-generation match (recorded
+  blocked-target generation too), so a reused parent pid gets `-ECHILD` on the stale child.
+  Bare-pid waits from the same parent incarnation remain API-inherent (full closure needs an
+  ADR route). Fetched +2,848 founder-accepted (outputs identical); wasm 300,442 B `937f769d…`.
+  R1 follow-ups recorded: assert waiter's pid reuse in the test, orphan zombies now hold PCB
+  slots permanently, `SLOT_COUNT` vs `MAX_PROCS` nitpick.
 
 ## In progress
 
 - Nothing. S9 is complete and tagged `v0.1.0` at `a648f81`; the post-v0.1.0 stale-OS
   check, `vshow` status-path tests, console-scroll optimisation, parity golden +
-  shared `vmachine` core and focused `step_once` unit tests are landed and verified
-  (see Current). The post-tag verification found only the stale tag-pending record,
-  corrected in that session.
+  shared `vmachine` core, focused `step_once` unit tests and wait pid generation are
+  landed and verified (see Current). The post-tag verification found only the stale
+  tag-pending record, corrected in that session.
 
 ## Next up (in order)
 
 1. Done: founder applied `git tag v0.1.0` at `a648f81`. Start the next session
    fresh; do not move the tag.
 2. Deferred hardening (only on a founder decision; none pulled into S9):
-   register allocator, word-wise `__memcpy`, `wait` pid generation, FS
-   hardening, non-blocking key poll.
+   register allocator, word-wise `__memcpy`, FS hardening, non-blocking
+   key poll. (`wait` pid generation landed post-v0.1.0 — see Current.)
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop
    (see Current). Remaining founder pick-one territory is only the deferred-hardening

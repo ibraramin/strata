@@ -274,14 +274,28 @@ fn sys_wait(frame: *u32) -> *u32 {
     }
     let child: *Pcb = pcb_at(pid);
     if child[0].state == STATE_FREE {
+        if parent != 0 {
+            sched_clear_wait_target_gen(parent);
+        }
         return sys_return(frame, ERR_ECHILD);
     }
     if child[0].parent != parent as i32 || parent == 0 {
         return sys_return(frame, ERR_ECHILD);
     }
+    if sched_parent_gen(pid) != sched_pid_gen(parent) {
+        sched_clear_wait_target_gen(parent);
+        return sys_return(frame, ERR_ECHILD);
+    }
+    let recorded: u32 = sched_wait_target_gen(parent);
+    if recorded != 0 && recorded != sched_pid_gen(pid) {
+        sched_clear_wait_target_gen(parent);
+        return sys_return(frame, ERR_ECHILD);
+    }
     if child[0].state == STATE_ZOMBIE {
+        sched_clear_wait_target_gen(parent);
         return sys_return(frame, sched_reap(pid));
     }
+    sched_set_wait_target_gen(parent, sched_pid_gen(pid));
     return sched_block(frame, WAIT_CHILD, 0);
 }
 

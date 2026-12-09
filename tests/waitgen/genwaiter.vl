@@ -1,0 +1,11 @@
+// genwaiter — reuses dead parent's pid 2 (shell=1, genparent=2, genchild=3) and calls wait(3).
+// With pid-generation authorisation this must return -ECHILD (-7), not genchild's stale exit 7.
+import "../../OS/apps/libv.vl";
+
+#[entry]
+fn main() -> void {
+    puts("wait3=");
+    put_i32(sys_wait(3));
+    putc(10);
+    sys_exit(0);
+}

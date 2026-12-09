@@ -1,0 +1,9 @@
+// genchild — wait-generation regression child: prints a marker and exits 7 without being waited
+// on by its parent (genparent), leaving a zombie at pid 3 for genwaiter to (incorrectly) collect.
+import "../../OS/apps/libv.vl";
+
+#[entry]
+fn main() -> void {
+    println("genchild running");
+    sys_exit(7);
+}

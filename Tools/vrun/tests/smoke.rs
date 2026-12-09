@@ -185,7 +185,7 @@ fn fetched_count(output: &Output) -> u64 {
 fn parity_golden_canonical_script_matches_pinned_constants() {
     const TRANSCRIPT_FNV: u64 = 0x5577_461a_6105_35b2;
     const FRAMEBUFFER_FNV: u64 = 0xedd1_56c5_2ce3_f205;
-    const FETCHED: u64 = 37_880_076;
+    const FETCHED: u64 = 37_882_924;
 
     let root = workspace();
     // Held for the whole test body: the run must not overlap a rival rebuild of build/.
@@ -337,5 +337,93 @@ fn the_boot_panics_on_invalid_disks_and_unvalidated_shell_images() {
         stdout(&output).contains("PANIC: fs: bad magic"),
         "{}",
         stdout(&output)
+    );
+}
+
+/// Pid-reuse authorisation: genparent (pid 2) spawns genchild (pid 3) and exits without waiting,
+/// leaving genchild a zombie. genwaiter then reuses pid 2 and calls wait(3); generation checks in
+/// sys_wait must return -ECHILD (-7), never genchild's stale exit status 7.
+#[test]
+fn wait_pid_reuse_cannot_collect_stale_child() {
+    let root = workspace();
+    // Held for the whole test body: the run must not overlap a rival rebuild of build/.
+    let _build = build_os(&root);
+
+    let tmp = PathBuf::from(format!("/var/tmp/opencode/waitgen-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(tmp.join("fs")).expect("creates the waitgen temp fs tree");
+
+    // genparent/genwaiter share slot 5 (run sequentially); genchild sits at slot 6.
+    for (name, base) in [
+        ("genparent", "0x00150000"),
+        ("genwaiter", "0x00150000"),
+        ("genchild", "0x00160000"),
+    ] {
+        let output = vrun()
+            .args(["lang", "build"])
+            .arg(root.join("tests/waitgen").join(format!("{name}.vl")))
+            .arg("-o")
+            .arg(tmp.join(format!("{name}.vbin")))
+            .arg("--base")
+            .arg(base)
+            .output()
+            .expect("runs vrun lang build");
+        assert!(
+            output.status.success(),
+            "building {name} failed\nstderr:\n{}",
+            stderr(&output)
+        );
+    }
+
+    fs::copy(root.join("build/apps/shell.vbin"), tmp.join("fs/shell"))
+        .expect("copies shell.vbin into the temp fs tree");
+    for name in ["genparent", "genwaiter", "genchild"] {
+        fs::copy(tmp.join(format!("{name}.vbin")), tmp.join("fs").join(name))
+            .expect("copies a test app into the temp fs tree");
+    }
+    let disk = tmp.join("disk.img");
+    let pack = vrun()
+        .args(["disk", "pack"])
+        .arg(tmp.join("fs"))
+        .arg("-o")
+        .arg(&disk)
+        .output()
+        .expect("runs vrun disk pack");
+    assert!(
+        pack.status.success(),
+        "vrun disk pack failed\nstderr:\n{}",
+        stderr(&pack)
+    );
+
+    let output = vrun()
+        .arg("run")
+        .arg(root.join("build/kernel.vbin"))
+        .args(["--headless", "--max-instr", "400000000", "--keys"])
+        .arg("run genparent\\nrun genwaiter\\nexit\\n")
+        .arg("--disk")
+        .arg(&disk)
+        .output()
+        .expect("runs vrun run");
+    let transcript = stdout(&output);
+    let status = output.status;
+    let err = stderr(&output);
+    let _ = fs::remove_dir_all(&tmp);
+
+    assert!(
+        status.success(),
+        "waitgen run exited {:?}\nstderr:\n{err}\ntranscript:\n{transcript}",
+        status.code()
+    );
+    assert!(
+        transcript.contains("genparent child=3"),
+        "transcript is missing the parent-spawned pid marker\ntranscript:\n{transcript}"
+    );
+    assert!(
+        transcript.contains("wait3=-7"),
+        "waiter reusing a dead parent's pid must get -ECHILD\ntranscript:\n{transcript}"
+    );
+    assert!(
+        !transcript.contains("wait3=7"),
+        "waiter collected the stale child's status\ntranscript:\n{transcript}"
     );
 }

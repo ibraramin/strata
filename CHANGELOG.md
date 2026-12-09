@@ -5,6 +5,23 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — `wait` pid generation (2026-12-09)
+
+- **`sys_wait` now authorises by process incarnation, not bare pid** (`OS/kernel/sched.vl` +
+  `OS/kernel/syscall.vl`): generations live in heap arrays parallel to the frozen PCB table
+  (`PID_GEN` incremented per spawn, `PARENT_GEN` stamped at spawn, `WAIT_TARGET_GEN` recorded
+  when a wait blocks), so a process that reuses a dead parent's pid gets `-ECHILD` on the
+  stale child instead of collecting its status. The frozen PCB layout, pid=index+1 numbering,
+  ps records and shell=pid 1 are unchanged; no contract change. A regression test
+  (`tests/waitgen/` genparent/genchild/genwaiter on an ad-hoc temp disk, so the shipped disk
+  is untouched) pins `wait3=-7`; deleting the generation check makes it reap the stale
+  status 7. The canonical fetched count moved +2,848 (37,880,076 → 37,882,924; steps
+  37,882,952) with transcript (`6217341e…`) and framebuffer (`03b7ea3b…`) byte-identical —
+  founder-accepted, parity goldens and current docs updated (same precedent as the
+  console-scroll count change). Wasm module now 300,442 B (`937f769d…`). Workspace 545
+  passed / 0 failed / 2 ignored; S9 DoD gate re-run 7/7; fresh boot/plasma screenshots
+  inspected PASS. The `v0.1.0` tag is unmoved (`a648f81`).
+
 ### Added — focused `vmachine` `step_once` unit tests (2026-12-09)
 
 - **The shared runner core's WFI fast-forward, budget precedence, and GPU-drain-error
