@@ -2,6 +2,21 @@
 
 ## Current
 
+- **Post-v0.1.0 burst 2 landed (2026-12-10):** founder picks 1+2 as two commit+panel tasks.
+  ① poll_key (`9e91d44`): ADR-0003 appends syscall 20 (byte or −8 `EAGAIN`, eager, never
+  blocks, empty never touches DATA); ABI/OS contracts v1.0→v1.1 additive (MEMORY-MAP still
+  v1); snake sleeps+polls and self-advances once a heading exists (unconditional reversal
+  guard — R1 major fixed), shell stays blocking; smoke Runs A/B/C pin walk/quit/no-heading.
+  Drift founder-Option-A (libv wholesale +148 B/app, disk 218, intermediate fetched
+  38,032,017). ② regalloc s0–s5 (`fd57b25`): two-class pools — crossing intervals take
+  `s0–s5` only-then-spill, locals prefer `t3–t13` then overflow `s`; save-only-assigned below
+  spill slots (`frame = 40 + 4·n_spilled + 4·n_saved_s + aggregates`); `core.ir`/`core.asm`
+  byte-identical (sha `6cf96ffd…`), `struct_copy` FNV re-pinned, mutations pinned. Drift
+  founder-Option-A: fetched +217,733, disk 220 sectors, transcript `eeaaa1ff…`. Final S9 gate
+  7/7, workspace **551/0/2**, fetched **38,249,750** (steps 38,249,779), wasm 307,836 B
+  `ddb4b836…`; vision PASS (keypoll snake frame; regalloc2 boot/plasma). Panels per task
+  APPROVED zero blocking. Tag `v0.1.0` still `a648f81`. Remaining territory: FS follow-ups +
+  recorded test-strength follow-ups, founder pick required. Alignment counter 8 (audit ≥10).
 - **Post-v0.1.0 hardening burst 1–3 landed (2026-12-09):** founder pick-one "1-3" implemented
   as three commit+panel tasks. ① word-wise `__memcpy` (`dbb71ac`): aligned `lw/sw` fast path +
   byte fallback in `Language/runtime/mem.s` only; new `runtime_mem_word` exec fixture; every app
@@ -90,10 +105,11 @@
   passthrough, inline SVG architecture docs. No CDN, no framework, no network after load.
 - **Parity**: vshow's loop mirrors `vrun`'s (timer sync from `Machine::instr_count`, WFI
   fast-forward, budget rule, synchronous GPU drain). Native and wasm runs of
-  `help\nls\ncat /README\nexit\n` produce byte-identical transcripts (sha256 `579cf002…` since
-  word-wise `__memcpy` grew every app image +52 B; `6217341e…` before it) and the same fetched
-  count (`37,933,892` current: `220,884,459` pre-scroll → `37,880,076` console-scroll → +2,848
-  wait pid generation → +31,766 memcpy → +19,202 FS hardening → regalloc neutral).
+  `help\nls\ncat /README\nexit\n` produce byte-identical transcripts (sha256 `eeaaa1ff…` current:
+  `579cf002…` after word-wise `__memcpy` +52 B/app, `9ecc1704…` after poll_key, `6217341e…`
+  before memcpy) and the same fetched count (`38,249,750` current: `220,884,459` pre-scroll →
+  `37,880,076` console-scroll → +2,848 wait pid generation → +31,766 memcpy → +19,202 FS
+  hardening → regalloc neutral → +98,125 poll_key → +217,733 regalloc s0–s5).
 - **Gates (S8)**: DoD 9/9 on the final tree; workspace 531 passed + 1 ignored; smoke PASS (12 exports,
   halt 0, prompt/README, 34,744 off-background pixels, 2/2 determinism); clippy clean (host +
   wasm); clean-checkout build green; screenshots inspected **PASS** (automated Playwright);
@@ -193,24 +209,35 @@
   compacted, `core.ir` unchanged, exec fixtures unchanged. Observables neutral (1-for-1
   `mv`↔`lw/sw`; transcript/fetched/FNV identical, no re-pin). `s0–s5` allocation deferred.
   MMIO ordering test re-premised on a pressure-spilled truncate temp (two panel rounds).
+- (Burst 2 ①) Founder picks 1+2 landed task 1: ADR-0003 poll_key — syscall 20 append-only
+  after 0–19, −8 EAGAIN mirrors in kernel errors.vl + libv, contracts ABI/OS v1.1 additive;
+  snake self-advance (recommended option) with unconditional reversal guard (R1 major:
+  first `a` previously died on body[1]); Runs A/B/C + guest-frame vision PASS. Drift
+  accepted Option A (libv wholesale +148 B/app; intermediate fetched 38,032,017).
+- (Burst 2 ②) Regalloc s0–s5 landed: two-class pools (crossing s-only-then-spill, locals
+  t-first then s-overflow), `used_s` ascending, save-only-assigned below spill slots,
+  `core.ir`/`core.asm` byte-identical, `struct_copy` FNV re-pinned, MMIO premise intact
+  (30 bindings > 17 regs), three mutations pinned. Drift accepted Option A: fetched
+  38,249,750 (+217,733), disk 220, transcript `eeaaa1ff…`.
 
 ## In progress
 
 - Nothing. S9 is complete and tagged `v0.1.0` at `a648f81`; the post-v0.1.0 stale-OS
   check, `vshow` status-path tests, console-scroll optimisation, parity golden +
-  shared `vmachine` core, focused `step_once` unit tests, wait pid generation and the
-  hardening burst 1–3 (word-wise `__memcpy`, FS hardening, register allocator) are
-  landed and verified (see Current).
+  shared `vmachine` core, focused `step_once` unit tests, wait pid generation, the
+  hardening burst 1–3 (word-wise `__memcpy`, FS hardening, temp-only register allocator)
+  and burst 2 (poll_key ADR-0003 + regalloc s0–s5) are landed and verified (see Current).
 
 ## Next up (in order)
 
 1. Done: founder applied `git tag v0.1.0` at `a648f81`. Start the next session
    fresh; do not move the tag.
-2. Deferred hardening (only on a founder decision): non-blocking key poll (needs an ADR
-   first) is the last unpicked item from the original list. Recorded follow-up candidates
-   if picked: allocator `s0–s5` slice, spawn-copy panic, `Disk::offset` base, kernel
-   `.`/`..` names, packer-cap unit test. (Register allocator, word-wise `__memcpy` and FS
-   hardening landed in the 1–3 burst; `wait` pid generation earlier — see Current.)
+2. Deferred hardening (only on a founder decision): the original pick-one list is now
+   fully landed (poll_key via ADR-0003 + regalloc s0–s5 in burst 2; word-wise `__memcpy`
+   and FS hardening in burst 1–3; `wait` pid generation earlier — see Current). Recorded
+   follow-up candidates if picked: FS spawn-copy panic, `Disk::offset` base, kernel
+   `.`/`..` names, packer-cap unit test, poll/regalloc test-strength follow-ups (see
+   handoff Open risks). Contracts are now ABI/OS **v1.1** (syscalls 0–20).
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop
    (see Current). Remaining founder pick-one territory is only the deferred-hardening

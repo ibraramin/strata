@@ -1,190 +1,163 @@
-# Handoff — Post-v0.1.0 — Hardening burst 1–3 (memcpy / FS / register allocator)
+# Handoff — Post-v0.1.0 — Burst 2 (poll_key + regalloc s0–s5)
 
-> Regenerated at the END of the hardening-burst session from `state/handoff/TEMPLATE.md`. It
-> supersedes the waitgen handoff as the current entry point; earlier records are preserved
-> in `state/session-state.json` decisions and git history (`a648f81` = `v0.1.0`,
-> `4b8a2d9` = wait pid generation, then this burst: `dbb71ac` memcpy, `c1b815f` FS
-> hardening, `159d51f` register allocator, plus this EOL commit). The `v0.1.0` tag is unchanged.
+> Regenerated at the END of the burst-2 session from `state/handoff/TEMPLATE.md`. It
+> supersedes the hardening-burst-1–3 handoff as the current entry point; earlier records are
+> preserved in `state/session-state.json` decisions and git history (`a648f81` = `v0.1.0`,
+> `4b8a2d9` wait generation, `dbb71ac`/`c1b815f`/`159d51f` hardening burst, then this burst:
+> `9e91d44` poll_key, `fd57b25` regalloc s0–s5, plus this EOL commit). The `v0.1.0` tag is unchanged.
 
 ## Objective (what this session was asked to deliver)
 
-Session-start founder pick-one, answered **"1-3"**: implement the deferred-hardening items
-**register allocator, word-wise `__memcpy`, FS hardening** as one burst (non-blocking key
-poll stayed deferred — it needs an ADR first; not touched). Approved plan (founder-approved
-with drift policy "bring drift back to me before re-pinning"): sequence safest→largest —
-① word-wise `__memcpy`, ② FS hardening, ③ register allocator — commit + parallel panel per
-task, fetched/transcript drift presented to the founder before any golden re-pin, final S9
-gate + fresh screenshots + EOL ritual. Contracts frozen; `docs/NORTH-STAR.md` untouched;
-tag unmoved throughout.
+Session-start founder pick-one, answered **"1 and 2"**: implement the two remaining picks —
+non-blocking key poll (needs an ADR first) and the register-allocator `s0–s5` slice — as one
+burst, sequence poll → regalloc, commit + parallel panel per task, fetched/transcript drift
+presented to the founder before any golden re-pin. Founder chose the recommended options at
+both gates: snake self-advances on empty polls; drift Option A accepted twice (mechanical
+re-pin after presentation). Contracts: ABI/OS amended only via ADR-0003 (v1.0 → v1.1,
+additive); MEMORY-MAP untouched; `docs/NORTH-STAR.md` untouched; tag unmoved throughout.
 
 ## Phase / status
 
-- Phase: Post-v0.1.0 hardening burst 1–3 — **GREEN**. All three tasks committed and
-  panel-approved; final S9 DoD gate 7/7 on the burst-close tree (workspace 546/0/2);
-  fresh screenshots inspected (plasma PASS; boot comparative PASS — see Verification).
-- Commits: `dbb71ac` Runtime: word-wise `__memcpy` fast path · `c1b815f` Kernel: FS
-  hardening validation + packer sector cap · `159d51f` Compiler: temp-only register
-  allocator (t3–t13 linear scan) · this EOL commit (state/handoff/activeContext/CHANGELOG).
-- Contracts touched: **none** — `git diff --name-only -- docs/specs docs/NORTH-STAR.md
-  Cargo.toml Cargo.lock` empty at every task gate; no ADR needed (no frozen contract
-  changed; FS checks fit inside OS §6 as specified). No dependencies added; no tag move.
-  `Showcase/dist/` remains gitignored/untracked. Wasm module now 303,574 B sha256
-  `2828cc20ac596abb9f1db07cbca548b6438410596a1cef3b9efb0611a65e5b94` (kernel bytes changed
-  by FS checks + allocator immediates; machine outputs per below).
+- Phase: Post-v0.1.0 burst 2 (poll_key + regalloc s0–s5) — **GREEN**. Both tasks committed
+  and panel-approved; final S9 DoD gate 7/7 on the burst tree (workspace 551/0/2); fresh
+  screenshots inspected (snake guest frame PASS; regalloc2 boot/plasma PASS/PASS).
+- Commits: `9e91d44` OS: poll_key syscall 20 + snake self-advance (ADR-0003) ·
+  `fd57b25` Compiler: two-class regalloc with s0-s5 callee-saved allocation · this EOL
+  commit (state/handoff/activeContext only; CHANGELOG entries landed per task).
+- Contracts touched: **ADR-0003 only** — `docs/specs/ABI.md` + `docs/specs/OS.md` header
+  v1.0 → v1.1 with additive syscall-20 / −8 EAGAIN rows and snake policy text (task ①);
+  task ② needed none (ABI §2 already designates `s0–s5` callee-saved). `MEMORY-MAP.md`,
+  `docs/NORTH-STAR.md`, `Cargo.toml/Cargo.lock` diffs empty at every gate. No dependencies
+  added; no tag move. `Showcase/dist/` remains gitignored/untracked. Wasm module now
+  307,836 B sha256 `ddb4b8368edfa0d4628cd77af6b14884e8d4edaeb33e5c21210f6abbf45d6e9f`.
 
 ## Decisions made (append-only; also mirrored into state/session-state.json)
 
-- **① Word-wise `__memcpy` (`Language/runtime/mem.s` only).** Aligned `lw/sw` fast path when
-  `len >= 4` AND `(dst|src)&3==0`; existing byte loop unchanged as fallback and 0–3-byte
-  tail; `len==0` returns dst; overlap remains explicitly unsupported (not memmove).
-  `__memset/__strlen/__streq` untouched. New `tests/exec/runtime_mem_word` fixture
-  (len 0–9 aligned/dst-off/src-off/mixed + neighbour sentinels); existing fixtures unchanged.
-- **① Drift accepted by founder before re-pin (presented, then "Accept, re-pin now").**
-  mem.s is compiled into every app: each app image +52 B, disk 213→214 sectors, canonical
-  transcript differs *only* in observable `ls` sizes/`disk:` count (proven by restoring the
-  byte loop and reproducing baseline sha `6217341e…`), fetched 37,882,924 → 37,914,690.
-  Parity goldens re-pinned on both runners (transcript FNV `0x82dd0a7756a21086`, framebuffer
-  `0x6f5fe13df4528ec5`) + current-value docs. Honest caveat recorded: canonical fetched went
-  *up* — the script's copies are mostly small; the win is large aligned copies.
-- **Mutation attribution episode (①).** Guard-inversion mutation first appeared to pin the
-  word fixture; Q2 correctly showed the 193-step trap was `pointer_index` (sorts earlier).
-  Closed properly: with `pointer_index/pointer_struct/recursion` moved aside (≥20-fixture
-  guard intact), PASS ends at `runtime_mem` then a cause-4 odd-address trap after 75,069
-  steps — demonstrably inside `runtime_mem_word`. Full isolation is blocked by the harness
-  ≥20 guard (`exec.rs:164`). Restores verified by git status + green reruns.
-- **② FS hardening is additive validation inside frozen OS §6.** `fs_init` now panics
-  (`PANIC: fs: …`) on duplicate names, overlapping extents (`ceil(len/512)` spans,
-  zero-length overlaps nothing), `/` in names, post-NUL garbage, non-zero reserved words
-  (superblock word 12, entry @28) and unknown flag bits. `vrun disk pack` rejects totals
-  over 2^20 sectors, mirroring kernel `FS_MAX_SECTORS`, so packer-valid == bootable.
-  Eight new bad-disk smoke negatives (exit 1 + exact panic string, incl. corrupt non-shell
-  second entry), each kernel check delete-mutation-pinned; packer cap pinned by a sparse
-  600 MiB mutation (good exit 1 / mutant exit 0 with 1,228,805 sectors / restored exit 1).
-  Out of slice (recorded, untouched): spawn-copy panic after PCB creation, `Disk::offset`
-  instance base, kernel-side `.`/`..` name rejection, packer-cap committed unit test.
-- **② Drift: fetched-only, founder-accepted.** Valid-disk transcript byte-identical to ①
-  (`579cf002…`, cmp-pinned), framebuffer unchanged; fetched 37,914,690 → 37,933,892
-  (+19,202 boot-path checks). Fetched-only re-pin on both runners; FNVs untouched.
-- **③ Register allocator is temp-only and observables-neutral.** Post-IR liveness +
-  linear scan (`backend/regalloc.rs` at the `compile()` seam) allocates single-def
-  temporaries to caller-saved `t3–t13`; multi-def bindings, `AddrSlot` targets and
-  Call/Syscall/MemCopy-crossing intervals stay spilled; spill slots compact
-  (`frame = 40 + 4·n_spilled + aggregates`); arg-scratch/`LocalSlot` layout unchanged.
-  `s0–s5` allocation explicitly deferred (no prologue changes). `core.ir` byte-unchanged;
-  `core.asm` regenerated via the ignored updater (idempotence pinned by identical sha
-  `6cf96ffd…` across a rerun — cite `regalloc-updater.log:534`, there is no `UPDATER_EXIT`
-  string); struct-copy FNV re-pinned. Emission swaps `lw/sw`↔`mv` 1-for-1, so canonical
-  transcript/fetched/framebuffer are *identical* to ② — no parity re-pin needed or made.
-  (Do not overclaim "byte-identical restores": mutation restores are pinned functionally by
-  green reruns on the current tree — `FINAL2/FINAL3_EXIT:0` — per Q2 re-review.)
-- **③ MMIO test-premise correction (two panel rounds).** The large-frame MMIO regression
-  test first lost its teeth in the `let→var` rewrite, then the first restoration was still
-  bypassed (fresh lane: scalar-name lowering copies to a fresh single-def temp that
-  allocates). Final form: register pressure from 30 live bindings spills the truncate temp,
-  which *is* the `MmioWrite` operand; the test asserts its slot-load triple
-  (`fp-2220`, distinct from `v`'s own `-2204` copy load) immediately before address
-  materialisation, and an emit-order-swap mutation fails it at the exact assertion.
-- **North-star alignment:** counter 7, last audit 2026-12-09 — no audit due. This burst
-  serves metrics #2/#3/#5 (apps/toolchain inside the machine, nothing faked — a real
-  allocator, real FS validation, real word copies, all observable only through the
-  emulated machine). `docs/NORTH-STAR.md` still says "Next phase: S1" (founder-owned;
-  untouched).
+- **① poll_key (ADR-0003, `9e91d44`).** Append-only syscall 20 `poll_key`: queued byte
+  0–255 or new −8 `EAGAIN`, never blocks. Empty path reuses `kbd_pop()` (COUNT guard; never
+  touches DATA, so no spurious IRQ clear) and completes eagerly like `sleep` (a0 set,
+  mepc+4); dispatch appended after the frozen 0–19 chain; boot log now `syscalls: 0-20`.
+  Wrapper/constants in `OS/apps/libv.vl` + `ERR_EAGAIN` in kernel `errors.vl`. Rejected
+  alternatives recorded in the ADR: flag on `read_key` (branch on every shell keypress →
+  fetched drift) and reusing −1 (ENOENT collision; 0 is a legal queued byte).
+- **① Snake policy (founder picked recommended).** Sleep then poll once per turn: a
+  non-reversal direction establishes the heading and advances; empty/junk/reversal keys keep
+  the heading and self-advance once established; with no heading, polls neither establish
+  one nor advance. Shell/paint/plasma/vtext stay blocking.
+- **① R1 blocking fix.** First panel caught the first-key reversal bypass
+  (`!has_heading ||` let a first `a` into `body[1]`, contradicting ADR §4). Fixed
+  unconditional against initial `DIR_RIGHT`, `has_heading` set only on accepted keys
+  (`snake.vl:253-255`). Smoke Runs A/B/C pin it: empty-poll wall walk (score 0, budget
+  exit), clean `q` quit, and a no-heading `axx` run that must show neither death line
+  (R1 verified both mutants die on the forbidden fragments by code read; no mutant rerun
+  was executed — recorded honestly, not claimed).
+- **① Drift (founder Option A, pre-pin presentation).** `libv.vl` is wholesale-included
+  (no DCE in v1), so the wrapper grew every app +148 B (snake +232 B net after the R1 fix,
+  −108 B second move), disk 214→218 sectors. Intermediate pins transcript `9ecc1704…` /
+  fetched 38,032,017 were founder-accepted and re-pinned, then superseded by task ②.
+- **② Two-class regalloc (`fd57b25`).** Pools `t3–t13` and `s0–s5`: barrier-crossing
+  (Call/Syscall/MemCopy) single-def temps take `s` only, then spill (never a caller-saved
+  reg the barrier clobbers — the soundness adaptation); non-crossing prefer `t`, overflow
+  into `s`. Multi-def/undef/`AddrSlot` pins unchanged. Emitter saves exactly the assigned
+  `s` set (`RegAlloc::used_s`) into slots below the spill slots; frame =
+  `40 + 4·n_spilled + 4·n_saved_s + aggregates`; `ra`/`fp`/arg/spill offsets unmoved;
+  single return-label epilogue restores. Halt/Unreachable bypass unchanged. No
+  `trap.s`/`mem.s` change (trap frame is per-process full save/restore; `mem.s` touches
+  only caller-saved regs). Spark untouched.
+- **② Evidence posture.** `core.ir` byte-identical; `core.asm` byte-identical to the
+  committed golden (updater ×2 sha `6cf96ffd…` both runs, post-comment-fix capture in
+  `regalloc2-final-coreasm.log`); `struct_copy` FNV re-pinned two-process
+  (`0xdfb0_ebb6_8398_9b6d`); MMIO large-frame premise genuinely unchanged (30 live bindings
+  exceed the 17-register pool; emit-order swap mutation fails it). Drift (founder Option A):
+  fetched +217,733 — save/restore overhead beats spill savings on the canonical script;
+  transcript diff sizes-only (disk line + six `ls` sizes), disk 220 sectors.
+- **North-star alignment:** counter 8, last audit 2026-12-09 — no audit due (due at ≥10,
+  i.e. within ~2 sessions). Burst serves metrics #2/#3/#5 (in-machine demo now self-advances;
+  honest toolchain — permanent poll syscall + real callee-saved allocation, observable only
+  through the emulated machine). `docs/NORTH-STAR.md` still says "Next phase: S1"
+  (founder-owned; untouched).
 
 ## Panel outcomes (parallel panels, ≥2 + ≥2 lanes per task)
 
-- **① memcpy:** R1/R2/Q1/Q2 APPROVED zero blocking + fresh confirmation APPROVED.
-  Q1 round 1 (missing git artifact in-lane + vlang README "22 fixtures") and Q2 round 1
-  (evidence persistence) closed by artifacts/doc fixes and re-reviews; Q2 round 2 closed
-  the mutation-attribution pin (above). R1 suggestions (leading sentinel for `dst_off==0`,
-  src over-read guard) recorded as follow-ups.
-- **② FS:** R1/R2/Q1/Q2 APPROVED zero blocking + fresh APPROVED. Q2 round 1 evidence gaps
-  (persisted native-parity PASS, transcript cmp) closed by pinned reruns
-  (`fs-parity2.log`, `fs-transcript-cmp.log`) and re-review APPROVED. R2's tag question is
-  settled by the founder hold: the tag deliberately stays at `a648f81`, not HEAD.
-- **③ regalloc:** R1/R2/Q1/Q2 APPROVED zero blocking; fresh lane CHANGES_REQUESTED on the
-  MMIO premise → corrected (Route A pressure-spill) → fresh follow-up APPROVED. Q2 evidence
-  gaps closed by pinned reruns (`regalloc-final2/3.log`, updater idempotence, shas);
-  mutation restores accepted as functionally pinned by green reruns on current files.
+- **① poll_key:** round 1 R2/Q1 APPROVED, vision PASS; R1 CHANGES_REQUESTED (reversal
+  major) → fixed → R1 re-review APPROVED; Q2 CHANGES_REQUESTED (evidence only) → pinned
+  reruns → Q2 re-review APPROVED; fresh confirmation APPROVED. Orchestrator task-gate
+  (3 cmds) PASSED pre-commit (`keypoll-task-gate.log`).
+- **② regalloc:** R1/R2/Q1 APPROVED round 1; Q2 CHANGES_REQUESTED (citation defects only:
+  updater sha not in cited logs, OS-build log no EXIT tail) → orchestrator pinned reruns
+  (`regalloc2-final-*.log`) + fresh confirmation APPROVE → Q2 re-review APPROVED. Vision
+  PASS/PASS on regalloc2 boot/plasma.
 
 ## Open risks / known debt
 
-- **Remaining deferred item:** non-blocking key poll — needs an ADR + contract bump before
-  any code (unchanged). No other item from the original pick-one list remains.
-- **Allocator follow-up slice:** `s0–s5` + binding allocation. Temp-only allocation is
-  fetched-neutral by construction (1-for-1 `mv`↔`lw/sw`); real instruction-count gains
-  require callee-saved allocation across calls — wider blast radius, founder pick required.
-  Also noted: one interval per vreg (disjoint ranges conflict → extra spills), Halt/
-  Unreachable fallthrough over-approximates liveness (spills only, never miscompiles),
-  and the MMIO ordering test is pressure-brittle by design (commented).
-- **FS follow-ups (recorded, untouched):** spawn-copy failure panics after PCB creation
-  (`OS/kernel/syscall.vl`) — unreachable on a static disk; `Disk::offset` ignores instance
-  base (`Drivers/src/disk.rs`, latent: loader always maps at `DISK_BASE`); kernel-side
-  `.`/`..` name rejection (packer already rejects); packer-cap has mutation evidence but no
-  committed unit test (a >2^20-sector fixture is too heavy; hand-mirrored constant in
-  `diskpack.rs` vs `fs.vl` could drift — R-fresh suggestion: cross-check).
-- **① notes:** fixture has no leading sentinel at `dst_off==0` and no src over-read guard
-  (writes past `len` are caught; reads past `len` are invisible); aligned `__memcpy` to a
-  device region would change semantics vs the byte loop (no in-tree caller does this).
-- **Residual by API design (unchanged from waitgen):** bare-pid `wait(old_pid)` from the
-  same parent incarnation still names the current pid holder — generation cannot cross the
-  ABI without an ADR. Orphan zombies hold PCB slots permanently (8-entry table).
-- **Screenshot presentation artifact:** browser canvas glyphs render double-struck/smeared
-  in captures (present identically in the previously-passed waitgen/step-tests captures);
-  guest framebuffer bytes are hash-identical across the burst. Page/canvas presentation
-  polish is not in-tree work done here.
-- **Wrapper-policy residual (unchanged):** budgets/trace/status mapping remain duplicated
-  in vrun/vshow; the parity golden (fetched 37,933,892, transcript `579cf002…`,
-  framebuffer `9d6bd4e3…`) catches divergence on the canonical script only.
+- **poll_key test-strength follow-ups (R1, non-blocking):** `a` never exercised as an
+  accepted turn; no `ad` run (valid direction after a rejected first `a`); queued NUL-byte
+  poll return untested at syscall level; syscall 21 → EINVAL untested directly.
+- **Regalloc quality follow-ups:** non-crossing `s` overflow can starve a later crossing
+  interval into a spill (correct, suboptimal); no pin for crossing-spills-when-`s`-exhausted
+  or overflow-into-`s`; restore pinned single-`Ret` only. Halt/Unreachable liveness
+  over-approximation unchanged (spills only, never miscompiles).
+- **Fetched trend:** canonical fetched 37,933,892 → 38,249,750 across this burst
+  (+98,125 poll, +217,733 regalloc), both founder-accepted Option A. Crossing-only tuning
+  (drop non-crossing `s` overflow) is the recorded alternative if fetched ever matters.
+- **Still deferred (unchanged, founder pick required):** FS follow-ups — spawn-copy panic
+  after PCB (`OS/kernel/syscall.vl`), `Disk::offset` instance base (`Drivers`), kernel
+  `.`/`..` name rejection, packer-cap committed unit test; memcpy fixture sentinel
+  strengthening; MMIO aligned `__memcpy` caveat.
+- **Residual (unchanged):** bare-pid `wait(old_pid)` same-incarnation ambiguity (needs ADR);
+  orphan zombies hold PCB slots; browser canvas double-struck glyph presentation artifact
+  (pre-existing, guest framebuffer hash-pinned).
+- **Founder-owned nit:** `docs/NORTH-STAR.md` "Current stage" still says S1.
 
 ## Blockers
 
-- None. Founder-owned nit only: `docs/NORTH-STAR.md` "Current stage" still says S1
-  (agents must not edit it).
+- None.
 
 ## Next actions (ordered; first is the next session kickoff)
 
-1. Start a fresh session; code only on a new founder pick-one. Remaining territory:
-   non-blocking key poll (ADR first), allocator `s0–s5` slice, or the recorded follow-ups
-   above (spawn-copy panic, `Disk::offset` base, `.`/`..` names, packer-cap test).
-2. Demo use: `docs/DEMO.md`; build with `bash OS/build.sh && bash Showcase/build.sh`.
+1. Start a fresh session; code only on a new founder pick-one. Remaining territory: FS
+   follow-ups, recorded poll/regalloc test-strength follow-ups, or demo/portfolio only.
+2. Alignment audit is due within ~2 sessions (counter 8, threshold ≥10): run the audit at
+   counter ≥10 before executing new picked work.
+3. Demo use: `docs/DEMO.md`; build with `bash OS/build.sh && bash Showcase/build.sh`.
 
 ## Uncommitted files
 
-None at close — the three task commits plus this EOL commit contain the whole change;
-verified with `git status --porcelain` after committing.
+None at close — `9e91d44` + `fd57b25` + this EOL commit contain the whole burst; verified
+with `git status --porcelain` after committing.
 
 ## Verification table (claim → command → observed)
 
 | Claim | Command | Observed |
 |---|---|---|
-| ① exec behaviour + fixture coverage | `cargo test -p vlang --test exec` | PASS 3/3 incl. new `runtime_mem_word` (len 0–9 aligned/unaligned/mixed, sentinels); pinned rerun `EXEC2_EXIT:0` (`regalloc-exec2.log` analogue: `memcpy-evidence2.log`) |
-| ① mutation sensitivity (guard) | invert `(dst\|src)&3` guard (`bnez→beqz`), move `pointer_index/pointer_struct/recursion` aside, run exec suite | FAIL exit 101 inside `runtime_mem_word`: PASS ends at `runtime_mem`, then cause-4 trap mtval `0x000efbbd` after 75,069 steps (`memcpy-mutation6.log`); restored → PASS |
-| ①/② canonical identity (sizes-only diff at ①, identical at ②) | canonical `vrun run` (`help\nls\ncat /README\nexit\n`) + `cmp`/`sha256sum` | ① baseline restored sha `6217341e…daaf`; ① NEW `579cf002…0d66` (diff = 214 sectors + six +52 B sizes only); ② transcript `cmp`-identical to ① (`fs-transcript-cmp.log: CMP_EXIT:0`) |
-| ② FS checks + negatives | `cargo test -p vrun --test smoke the_boot_panics_on_fs_hardening_corruptions` (+ existing invalid-disk test, `cargo test -p vrun diskpack`) | PASS (8 new cases exit 1 + exact `PANIC: fs: …`; original 4 unchanged; diskpack 2 passed) — `/var/tmp/opencode/fs-tests.log` |
-| ② per-check mutations + packer cap | disable each panic line → run new test; sparse 600 MiB pack mutation | 7 kernel checks FAIL exit 101 case-identified; packer good exit 1 (cap msg) / mutant exit 0 (1,228,805 sectors) / restored exit 1 (`fs-mutations.log`) |
-| ③ full vlang suite + fixtures unchanged | `cargo test -p vlang` (pinned FINAL2/FINAL3), `git diff --name-only -- tests/exec` (empty) | 136 lib + 20 backend_core (1 ignored updater) + 3 exec + 13 frontend + 14 spark + 1 doctest, exit 0 on current tree; 23 exec fixtures byte-unchanged PASS |
-| ③ mutations (pins load-bearing) | drop AddrSlot pin / drop barrier pin, run exec suite | A: `pointer_basic`+`subword_mem` FAIL; B: all 23 fixtures FAIL; both exit 101, restored green (`regalloc-mutations.log`) |
-| ③ MMIO ordering premise | emit-order swap mutation in `Op::MmioWrite` | test FAILS `expected li t2, <off>, got mv t2, t3` exit 101; restored sha `0c06010f…` matches (`regalloc-mmio-mutation.log`); value operand is the pressure-spilled truncate temp (`fp-2220` load triple ≠ `v` copy `-2204`) |
-| ③ `core.ir` unchanged / `core.asm` updater provenance | `git diff --exit-code -- core.ir`; run `golden_updater --ignored`, sha before/after | `COREIR_DIFF_EXIT:0`; sha `6cf96ffd…` identical across regeneration (`regalloc-coreasm.log`, `regalloc-updater.log:534` ok) |
-| Final S9 DoD gate (burst close) | `scripts/gates/task-gate.sh` with S9's exact 7 commands (fresh screenshot paths substituted) | `GATE PASSED (7 command(s))` exit 0 (`/var/tmp/opencode/hardening-gate.log`); workspace 546 passed / 0 failed / 2 ignored |
-| Wasm parity + determinism (final) | gate's `bash Showcase/build.sh` + `node Showcase/test/smoke.mjs` | smoke PASS ×2: transcript `579cf002…0d66`, framebuffer `9d6bd4e3…`, fetched 37,933,892 both runs; wasm 303,574 B sha256 `2828cc20ac596abb9f1db07cbca548b6438410596a1cef3b9efb0611a65e5b94` |
-| Boot screenshot (visual) | `python3 Showcase/test/screenshot.py --out /var/tmp/opencode/shots/hardening-boot.png` + @vision | First @vision verdict **FAIL** on canvas glyph smearing; comparative re-inspection vs `waitgen-boot.png` (previously PASS): **PASS** — "A has the same double-struck canvas glyphs… B is content-correct and legible enough to transcribe fully; acceptable evidence of boot/display. The smearing is a pre-existing canvas presentation artifact present in passed A and repeated in C, not B-only corruption"; guest framebuffer bytes hash-identical (`9d6bd4e3…`); PNG sha256 `5ca5aed0c4e239d02e4b887746a0ec632526592ff50d5811ee98a347df1707ad` |
-| Plasma screenshot (visual) | `screenshot.py --plasma-out /var/tmp/opencode/shots/hardening-web.png` + @vision | **PASS** — "canvas is filled edge-to-edge with a smooth multi-colour plasma swirl in purple/magenta, lime/yellow-green, and teal/dark blue-green, with no blank, striped, or corrupted regions"; PNG sha256 `54666dedcf4c5a40d844fffc7ba347c36d158da5f60b3bbb17ddba286a2c9a3f` |
-| Scope/tag/contract integrity | `git status --porcelain`; per-task `git diff --name-only -- docs/specs docs/NORTH-STAR.md Cargo.toml Cargo.lock`; `git rev-parse v0.1.0`; `git ls-files Showcase/dist` | Task diffs confined to approved files (artifacts `/var/tmp/opencode/memcpy-git-artifact.log`, `fs-git-artifact.log`, `regalloc-git-artifact.log`); forbidden-path diff empty every gate; tag still `a648f817fc5cc4cb460515d424ac27b06c08e1be`; dist untracked |
+| ① poll semantics + snake Runs A/B/C | `cargo test -p vrun --test smoke` | PASS 6/6 EXIT:0 (`keypoll-final-cargo-test-smoke.log`): `snake_poll_key_self_advances_on_empty_polls_and_quits_clean` (A empty-poll wall walk score 0; B clean q-quit HALT 0; C no-heading `axx` budget exit, neither death line) + `parity_golden…` |
+| ① reversal guard (R1 major) closed | code read `OS/apps/snake.vl:253-255` + Run C forbidden fragments (`smoke.rs:367-371`) | R1 re-review APPROVE: bypass gone; old mutant → "hit the body", deleted-continue mutant → "hit the wall", both forbidden. No mutant rerun executed (stated, not claimed) |
+| ① orchestrator task gate | `task-gate.sh "cargo test -p vrun --test smoke" "bash Showcase/build.sh" "node Showcase/test/smoke.mjs"` | `GATE PASSED (3 command(s))` GATE_EXIT:0 (`keypoll-task-gate.log`), pins then-current transcript `9ecc1704…` / fetched 38,032,017 |
+| ② vlang suite + new allocator pins | `cargo test -p vlang` | EXIT:0 (`regalloc2-vlang-final.log`): lib 136, backend_core 24 passed/1 ignored (new: crossing→s runs 42, short→t3 no-s, exact save/restore `s0@fp-44/s1@fp-48`, multi-def/AddrSlot spill pins, MMIO premise), exec 3 |
+| ② mutations load-bearing | s-ineligible / drop saves / MmioWrite swap, each run + restore | FAIL EXIT:101 each (`regalloc2-mutation1.log`, `regalloc2-mutation2.log`, `regalloc2-mutation-mmio.log`); restored `regalloc2-vlang-restored.log` EXIT:0 |
+| ② goldens identity | updater ×2 + `sha256sum` core.asm/core.ir + `golden_asm_and_ir` | sha `6cf96ffd8294…` identical both runs, `GOLDEN_DIFF_EXIT:0`, identity test EXIT:0 (`regalloc2-final-coreasm.log`, `regalloc2-final-goldenident.log`, updater logs EXIT:0) |
+| ② drift confined (sizes-only) | canonical run + diff vs stash baseline | `regalloc2-transcript.diff`: disk 218→220 + six `ls` sizes only; fetched 38,032,017→38,249,750 (steps 38,249,779), transcript `eeaaa1ff91c417ac…` |
+| Parity both runners (final values) | `cargo test -p vrun --test smoke` + `bash Showcase/build.sh` + `node Showcase/test/smoke.mjs` | EXIT:0 all (`regalloc2-repin-*.log`): transcript FNV `0x32b54c12d00acc71`, FB FNV `0x86df10cbcd989335`, fetched 38,249,750 both instances, determinism identical |
+| Final S9 DoD gate (burst close) | `scripts/gates/task-gate.sh` S9 exact 7 commands (regalloc2 PNG paths substituted) | `GATE PASSED (7 command(s))` GATE_EXIT:0 (`burst2-gate.log`); workspace 551 passed / 0 failed / 2 ignored |
+| Snake visual (guest frame) | `vrun --frame-out` snake script → `/var/tmp/opencode/shots/keypoll-snake.png` + @vision | **PASS** — "snake coherently positioned against the right wall… start area vacated, food intact, hit-the-wall/exit text confirms clean terminated run"; sha256 `ca033f7d9388774a1518e39cd42c09e28a469caec774e999a04ce939108a5c99`, frame FNV `319933f376b172b4` |
+| Boot screenshot (visual) | `screenshot.py --out /var/tmp/opencode/shots/regalloc2-boot.png` + @vision | **PASS** — boot lines + prompt/help legible matching UART transcript despite known double-strike smearing; sha256 `2efa01d94753c858222a2c4b5ea728a131ab8365e6e602b9eee0ce8c7a529224` |
+| Plasma screenshot (visual) | `screenshot.py --plasma-out /var/tmp/opencode/shots/regalloc2-web.png` + @vision | **PASS** — "canvas fully covered edge-to-edge by smooth plasma… no black bars, tears, blank patches"; overlay legible; sha256 `1360eab9c6174ba6e5aa7c8230da2064fc0135060cc23e9418ca83aabd652f29` |
+| Scope/tag/contract integrity | `git status --porcelain`; per-task git-artifact logs (`keypoll-git-artifact.log`, `regalloc2-git-artifact.log`); `git rev-parse v0.1.0` | Task ① diff = ADR-0003 + additive ABI/OS v1.1 + kernel/libv/snake/tests/docs; task ② specs/NORTH-STAR/Cargo/MEMORY-MAP diff empty; tag still `a648f817fc5cc4cb460515d424ac27b06c08e1be`; `Showcase/dist/` untracked; wasm 307,836 B sha `ddb4b836…` |
 
 ## Signposts for the next session
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md`.
-- Do not: move the `v0.1.0` tag, change frozen contracts, edit `docs/NORTH-STAR.md`, or
-  pull deferred items forward (non-blocking key poll needs an ADR first) without a
-  founder pick-one.
+- Do not: move the `v0.1.0` tag, change frozen contracts (ABI/OS now **v1.1**; syscalls are
+  0–20 — further change needs a new ADR + bump; MEMORY-MAP still v1), edit
+  `docs/NORTH-STAR.md`, or pull deferred items forward (FS follow-ups, test-strength
+  follow-ups above) without a founder pick-one.
 - Exhibit build: `bash OS/build.sh && bash Showcase/build.sh`; `Showcase/dist/` is a build
-  artifact, never commit it. Demo: `docs/DEMO.md`. Wasm module is now 303,574 B
-  (`2828cc20…`) — update any doc that quotes the old size/hash.
-- Canonical fetched count is now **37,933,892** (steps 37,933,920) on both runners;
-  transcript `579cf002…` / framebuffer `9d6bd4e3…`. Disk is 214 sectors / 109,568 B
-  (app images +52 B each from the word-wise `__memcpy` runtime).
-- Kernel scheduler state that must not enter the frozen PCB lives in parallel heap arrays
-  in `OS/kernel/sched.vl` (`WAIT_KIND`, `WAKE_AT`, `PID_GEN`, `PARENT_GEN`,
-  `WAIT_TARGET_GEN`) — follow that pattern, not a PCB edit. Compiler frame layout is now
-  `40 + 4·n_spilled + aggregates` (temp-only allocation); `s0–s5` are still never allocated.
+  artifact, never commit it. Demo: `docs/DEMO.md` (snake now self-advances in the browser;
+  `docs/DEMO.md` narration still accurate — snake responds to first direction key).
+- Canonical values now: fetched **38,249,750** (steps 38,249,779); transcript sha256
+  `eeaaa1ff…` / FNV `0x32b54c12d00acc71`; framebuffer FNV `0x86df10cbcd989335`. Disk 220
+  sectors / 112,640 B. Wasm 307,836 B (`ddb4b836…`).
+- Compiler frame layout is now `40 + 4·n_spilled + 4·n_saved_s + aggregates` (saved-`s`
+  slots below spill slots; fixed offsets unmoved). Scheduler parallel heap arrays in
+  `OS/kernel/sched.vl` remain the pattern (never edit the frozen PCB).
+- Alignment counter is 8: audit due at ≥10 (next ~2 sessions) before executing picked work.
