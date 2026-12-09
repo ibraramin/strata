@@ -183,9 +183,9 @@ fn fetched_count(output: &Output) -> u64 {
 /// they must survive the shared-`vmachine` extraction unchanged.
 #[test]
 fn parity_golden_canonical_script_matches_pinned_constants() {
-    const TRANSCRIPT_FNV: u64 = 0x5577_461a_6105_35b2;
-    const FRAMEBUFFER_FNV: u64 = 0xedd1_56c5_2ce3_f205;
-    const FETCHED: u64 = 37_882_924;
+    const TRANSCRIPT_FNV: u64 = 0x82dd_0a77_56a2_1086;
+    const FRAMEBUFFER_FNV: u64 = 0x6f5f_e13d_f452_8ec5;
+    const FETCHED: u64 = 37_914_690;
 
     let root = workspace();
     // Held for the whole test body: the run must not overlap a rival rebuild of build/.

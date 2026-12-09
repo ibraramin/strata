@@ -96,17 +96,18 @@ wrappers supplying only their own policies (slice/cumulative budgets and status 
 
 Evidence (canonical script `help\nls\ncat /README\nexit\n`; fetched counts updated after the
 console-scroll optimisation and, +2,848, after wait pid generation — both left transcript and
-framebuffer byte-identical):
+framebuffer byte-identical — and +31,766 after word-wise `__memcpy`, whose runtime growth makes
+every app image +52 B, so the transcript differs in the observable `ls` sizes/`disk:` count only):
 
 | | native `vrun` | wasm `vshow` |
 |---|---|---|
-| transcript sha256 | `6217341e…daaf` | `6217341e…daaf` (byte-identical) |
-| instructions fetched | `37,882,924` | `37,882,924` |
+| transcript sha256 | `579cf002…0d66` | `579cf002…0d66` (byte-identical) |
+| instructions fetched | `37,914,690` | `37,914,690` |
 | halt | exit 0 | status 1 (halt 0) |
 
 `vshow_instr_count` is the fetched count. `vrun`'s `steps` counter also includes WFI-wake retires,
 which retire without a fetch (`Cpu/README.md` v1 semantics note 9); the canonical run shows
-`steps=37,882,952`, `fetched=37,882,924` (was `220,884,459` fetched before the GPU scroll submit; the +2,848 since is the wait pid-generation kernel paths).
+`steps=37,914,718`, `fetched=37,914,690` (was `220,884,459` fetched before the GPU scroll submit; the +2,848 since is the wait pid-generation kernel paths, and word-wise `__memcpy` added a further +31,766 fetched — every app image +52 B).
 Both machines expose the same fetched count.
 
 ## The page
@@ -157,5 +158,5 @@ Native unit tests (`cargo test -p vshow`) pin terminal status paths 2 (halt-nonz
   smoke gate).
 - The kernel and disk images are compiled in; changing the OS changes the wasm hash.
 - One session per page load: `MAX_STEPS` (400 M) bounds a runaway program, and `Reset` always
-  recovers. The canonical boot-to-`exit` script spends 37,882,924 of it.
+  recovers. The canonical boot-to-`exit` script spends 37,914,690 of it.
 - The trace is a 32-entry ring, formatted on demand; the full native trace remains `vrun --trace`.

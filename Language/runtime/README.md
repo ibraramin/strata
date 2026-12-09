@@ -32,13 +32,15 @@ _start:
 
 ## `mem.s` — memory and string primitives
 
-Four freestanding functions implemented byte by byte (`ISA.md` §9 instruction set). They use only
-caller-saved registers (`t0`/`t1`, `a0`–`a2`) and need no stack frame; loop targets are dotted
-local labels (`__memcpy.loop`, …) that cannot collide with V-lang identifiers.
+Four freestanding functions (`ISA.md` §9 instruction set): `__memcpy` uses a word fast path with
+a byte fallback, the other three are implemented byte by byte. They use only caller-saved
+registers (`t0`/`t1`, plus `t2` as the word-size threshold in `__memcpy`, and `a0`–`a2`) and
+need no stack frame; loop targets are dotted local labels (`__memcpy.loop`, …) that cannot
+collide with V-lang identifiers.
 
 | Symbol | Arguments | Return | Semantics |
 |---|---|---|---|
-| `__memcpy` | `a0` = dst, `a1` = src, `a2` = len | `a0` = dst | Copy `len` bytes from src to dst (no overlap handling). |
+| `__memcpy` | `a0` = dst, `a1` = src, `a2` = len | `a0` = dst | Copy `len` bytes from src to dst (word fast path when `len >= 4` and both pointers are 4-byte aligned, byte fallback otherwise; no overlap handling). |
 | `__memset` | `a0` = dst, `a1` = fill byte, `a2` = len | `a0` = dst | Store the low byte of `a1` into `len` bytes at dst. |
 | `__strlen` | `a0` = NUL-terminated `*u8` | `a0` = length | Byte length excluding the terminating NUL. |
 | `__streq` | `a0`, `a1` = NUL-terminated strings | `a0` = 1 / 0 | 1 if byte-equal including the NUL, else 0. |
@@ -52,8 +54,13 @@ example:
 extern fn __strlen(s: *u8) -> u32;
 ```
 
-All four are **byte-granular**: 4-byte aligned callers, but the implementation makes no alignment
-or whole-word assumptions, so odd lengths and unaligned pointers are copied correctly.
+`__memcpy` has a **word fast path with a byte fallback**: when `len >= 4` and both dst and src
+are 4-byte aligned (`(dst | src) & 3 == 0`) it copies whole words with `lw`/`sw`, stepping both
+pointers by 4 while `len >= 4`, then falls through to the byte loop for the tail. Every other
+case (`len < 4` or either pointer unaligned) runs the byte loop only, so no unaligned word
+access is ever issued (misaligned word accesses trap, ISA causes 4/6) — odd lengths and
+unaligned pointers are still copied correctly, and overlapping regions remain unsupported
+(this is not memmove). `__memset`, `__strlen` and `__streq` are byte-granular.
 
 ## Stack top / `--base`
 

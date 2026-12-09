@@ -15,14 +15,15 @@ python3 -m http.server -d Showcase/dist 8000
 # open http://127.0.0.1:8000/
 ```
 
-- `OS/build.sh` must run before `Showcase/build.sh` after any app/kernel
-  change: the wasm embeds `build/kernel.vbin` + `build/disk.img`, and
-  `Showcase/build.sh` only runs the OS build when those artifacts are missing.
+- The wasm embeds `build/kernel.vbin` + `build/disk.img`, so after any
+  app/kernel change either run `OS/build.sh` first or let
+  `Showcase/build.sh` do it: it rebuilds the OS when those artifacts are
+  missing **or stale** (an OS-build input newer than the artifact).
 - The page needs the local HTTP server (it fetches `vshow.wasm`); `file://`
   does not work. No network is needed after the page loads.
 - Leave the page open but **unbooted** until the intro below. Boot to the
   shell prompt is tens of millions of emulated instructions (the canonical
-  boot-to-`exit` script totals 37,882,924 fetched), so give it the few
+  boot-to-`exit` script totals 37,914,690 fetched), so give it the few
   seconds it needs on the demo
   machine; if the machine is slow, boot during the opening sentence.
 

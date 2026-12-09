@@ -218,8 +218,9 @@ convention), compiles each through the real pipeline, assembles `rt0-halt.s` + `
 boots `vcpu` + `vdev` directly (the `vrun` timer sync is not exercised: no fixture reads time or enables interrupts), and asserts transcript and status. `tests/exec/base_slot.vl`
 is built at the app slot base `0x0015_0000` to pin `--base` biasing for aggregate addresses;
 `examples/fib.vl` must print `fib(10) = 55\nrec(10) = 55\n`; a determinism test recompiles
-`struct_copy.vl` and compares IR, asm and an FNV-1a hash. 22 fixtures cover arithmetic edges,
+`struct_copy.vl` and compares IR, asm and an FNV-1a hash. 23 fixtures cover arithmetic edges,
 control flow, recursion, >4 arguments, globals, strings, arrays, array/struct parameters, struct
 literals and copies, pointers/`p[i]`, pointer casts, sub-word accesses, bools, `sizeof`/`alignof`,
-nested arrays, large copies, linked nodes, static structs, runtime `__memset`/`__memcpy` ABIs, aggregate stack arguments
+nested arrays, large copies, linked nodes, static structs, runtime `__memset`/`__memcpy` ABIs
+(including the word fast path's unaligned/mixed-offset and neighbour-sentinel cases), aggregate stack arguments
 forwarded between aggregate parameters, and array-typed struct fields (index/copy/address).

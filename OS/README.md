@@ -80,7 +80,7 @@ sector 5..      data, one file per sector boundary
 ```
 
 The shipped image holds `/shell`, `/paint`, `/snake`, `/plasma`, `/vtext`, `/gputest` and
-`/README` (7 files, 213 sectors, 109,056 B in S7b). `vrun disk pack` sorts by name bytes, marks a file executable
+`/README` (7 files, 214 sectors, 109,568 B currently; 213 sectors/109,056 B in S7b). `vrun disk pack` sorts by name bytes, marks a file executable
 (`flags` bit0) when its first four bytes are `VBIN`, and rejects >64 files or names >15 bytes.
 The kernel presents bare disk names as absolute `/name`; `fs_init` copies the table to kernel
 memory and validates every entry (terminated non-empty name, base after sector 4, byte range
