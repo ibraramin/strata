@@ -34,6 +34,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmachine"
+version = "0.1.0"
+dependencies = [
+ "vasm",
+ "vcpu",
+ "vdev",
+ "vgpu",
+]
+
+[[package]]
 name = "vrun"
 version = "0.1.0"
 dependencies = [
@@ -42,6 +52,7 @@ dependencies = [
  "vdev",
  "vgpu",
  "vlang",
+ "vmachine",
 ]
 
 [[package]]
@@ -52,4 +63,5 @@ dependencies = [
  "vcpu",
  "vdev",
  "vgpu",
+ "vmachine",
 ]

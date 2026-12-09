@@ -5,6 +5,25 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — native↔wasm parity golden + shared `vmachine` runner core (2026-12-09)
+
+- **The duplicated vrun/vshow loader, GPU-memory view, GPU drain, and step loop are now one
+  shared crate** (`Vm/`, package `vmachine`, no_std+alloc, zero external deps): image
+  validate/boot, `GpuMemory`, `drain_gpu`, `step_tag`, and a `step_once` core preserving the
+  exact ordering (timer sync → state/WFI handling → caller budget decision → observational
+  fetch → step → immediate GPU drain). Wrapper policies stay in the wrappers: vrun keeps CLI,
+  `--max-instr` budget, `--trace`-gated fetch, diagnostics/exit codes, PNG frame-out; vshow
+  keeps the C ABI, cumulative 400M cap + slice budgets, status-int mapping, trace ring, and
+  transcript sync; GPU-drain errors return as data. The dead copies (`loader.rs`, `gpu_mem.rs`,
+  `machine.rs`) are deleted.
+- **Parity is now pinned in-repo on both sides**: `parity_golden` (native, `Tools/vrun/tests/smoke.rs`)
+  and the Node smoke (`Showcase/test/smoke.mjs`) assert identical transcript/framebuffer
+  FNV-1a constants and fetched/instr count 37,880,076 on the same canonical script — derived
+  and passing on the duplicated code first, then unchanged after extraction. Transcript
+  sha256 `6217341e…` and framebuffer sha256 `03b7ea3b…` identical to baseline; wasm module
+  now 296,658 B (`b1c80b94…`). S9 DoD gate re-run 7/7 (workspace 535/0/2); fresh boot/plasma
+  screenshots inspected PASS. No spec/contract change; the `v0.1.0` tag is unmoved (`a648f81`).
+
 ### Changed — GPU console scroll (2026-12-09)
 
 - **Console scroll is one GPU ring submit instead of a 148k-iteration pixel loop**

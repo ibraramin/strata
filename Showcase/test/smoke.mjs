@@ -42,6 +42,24 @@ function check(name, ok, detail) {
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
+// Native-vs-wasm parity golden (canonical script KEYS above). Hand-rolled FNV-1a 64, identical
+// to vrun's frame hash and to Tools/vrun/tests/smoke.rs::parity_golden_...; derived empirically
+// from BOTH sides on the pre-refactor duplicated code (they agreed exactly) and must survive the
+// shared-vmachine extraction unchanged. No external dependency.
+function fnv1a(bytes) {
+  let hash = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  const mask = (1n << 64n) - 1n;
+  for (const byte of bytes) {
+    hash ^= BigInt(byte);
+    hash = (hash * prime) & mask;
+  }
+  return hash;
+}
+const PARITY_TRANSCRIPT_FNV = 0x5577461a610535b2n;
+const PARITY_FRAMEBUFFER_FNV = 0xedd156c52ce3f205n;
+const PARITY_INSTR_COUNT = 37880076n;
+
 async function bootAndRun(label) {
   const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
   const ex = instance.exports;
@@ -88,6 +106,9 @@ async function bootAndRun(label) {
   check(`${label}: framebuffer has text pixels`, nonBackground > 1000, `${nonBackground} pixels off-background`);
   check(`${label}: framebuffer has more than one colour`, colours.size > 1, `${colours.size} colours`);
   check(`${label}: instruction count > 0`, instr > 0n, `${instr} instructions fetched`);
+  check(`${label}: parity golden transcript FNV-1a`, fnv1a(transcript) === PARITY_TRANSCRIPT_FNV, `0x${fnv1a(transcript).toString(16).padStart(16, '0')}`);
+  check(`${label}: parity golden framebuffer FNV-1a`, fnv1a(frame) === PARITY_FRAMEBUFFER_FNV, `0x${fnv1a(frame).toString(16).padStart(16, '0')}`);
+  check(`${label}: parity golden instr_count`, instr === PARITY_INSTR_COUNT, `${instr} instructions fetched`);
   check(`${label}: trace recorded steps`, traceLen > 0 && trace.toString('latin1').includes('halt'), `${traceLen} bytes`);
 
   return {

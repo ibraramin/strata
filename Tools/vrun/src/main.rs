@@ -22,10 +22,8 @@
 
 mod corpus;
 mod diskpack;
-mod gpu_mem;
 mod keys;
 mod lang;
-mod loader;
 mod png;
 mod resolver;
 mod runner;
@@ -325,7 +323,7 @@ fn command_run(arguments: &[String]) -> Result<(), CliError> {
         None => Vec::new(),
     };
     let mut machine =
-        loader::boot(&image, tick_instrs, &keys, &disk_bytes).map_err(CliError::runtime)?;
+        vmachine::boot(&image, tick_instrs, &keys, &disk_bytes).map_err(CliError::runtime)?;
     let config = runner::RunConfig {
         max_steps,
         trace,

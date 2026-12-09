@@ -143,6 +143,97 @@ fn the_canonical_boot_smoke_reaches_the_shell_and_exits_clean() {
     }
 }
 
+/// FNV-1a (64-bit), hand-rolled identically to `vrun`'s frame hash (`src/main.rs`)
+/// and to the JS side in `Showcase/test/smoke.mjs` — no external dependency.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Parses the `fnv=0x...` field `vrun` prints for `--frame-out` (as in `tests/frames.rs`).
+fn frame_fnv(output: &Output) -> u64 {
+    let text = stderr(output);
+    for field in text.split([' ', '\n']) {
+        if let Some(hex) = field.strip_prefix("fnv=0x") {
+            let hex = hex.trim_end_matches(')');
+            return u64::from_str_radix(hex, 16).expect("fnv is hex");
+        }
+    }
+    panic!("no `fnv=` field in `{text}`");
+}
+
+/// Parses the `fetched=N` field from `vrun`'s final stderr line.
+fn fetched_count(output: &Output) -> u64 {
+    let text = stderr(output);
+    for field in text.split([' ', '\n']) {
+        if let Some(value) = field.strip_prefix("fetched=") {
+            return value.parse().expect("fetched is a number");
+        }
+    }
+    panic!("no `fetched=` field in `{text}`");
+}
+
+/// Native-vs-wasm parity golden on the canonical script (`help\nls\ncat /README\nexit\n`,
+/// the same script `Showcase/test/smoke.mjs` drives through the wasm ABI). The constants were
+/// derived empirically from BOTH sides on the pre-refactor duplicated code and agreed exactly;
+/// they must survive the shared-`vmachine` extraction unchanged.
+#[test]
+fn parity_golden_canonical_script_matches_pinned_constants() {
+    const TRANSCRIPT_FNV: u64 = 0x5577_461a_6105_35b2;
+    const FRAMEBUFFER_FNV: u64 = 0xedd1_56c5_2ce3_f205;
+    const FETCHED: u64 = 37_880_076;
+
+    let root = workspace();
+    // Held for the whole test body: the run must not overlap a rival rebuild of build/.
+    let _build = build_os(&root);
+
+    let sandbox = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("parity-golden");
+    let _ = fs::remove_dir_all(&sandbox);
+    fs::create_dir_all(&sandbox).expect("creates the parity sandbox");
+    let transcript_path = sandbox.join("transcript.bin");
+    let frame_path = sandbox.join("frame.png");
+
+    let output = vrun()
+        .arg("run")
+        .arg(root.join("build/kernel.vbin"))
+        .args(["--headless", "--max-instr", "400000000", "--keys"])
+        .arg("help\\nls\\ncat /README\\nexit\\n")
+        .arg("--disk")
+        .arg(root.join("build/disk.img"))
+        .arg("--transcript")
+        .arg(&transcript_path)
+        .arg("--frame-out")
+        .arg(&frame_path)
+        .output()
+        .expect("runs vrun run");
+    assert!(
+        output.status.success(),
+        "parity golden run exited {:?}\nstderr:\n{}",
+        output.status.code(),
+        stderr(&output)
+    );
+    let transcript = fs::read(&transcript_path).expect("transcript file exists");
+    assert_eq!(
+        fnv1a(&transcript),
+        TRANSCRIPT_FNV,
+        "native transcript FNV-1a drifted from the pinned parity golden"
+    );
+    assert_eq!(
+        frame_fnv(&output),
+        FRAMEBUFFER_FNV,
+        "native framebuffer FNV-1a drifted from the pinned parity golden"
+    );
+    assert_eq!(
+        fetched_count(&output),
+        FETCHED,
+        "native fetched count drifted from the pinned parity golden"
+    );
+}
+
 /// A 24-byte `.vbin` header plus `payload` bytes; the caller decides what is valid.
 fn image_bytes(magic: &[u8; 4], entry: u32, load: u32, size: u32, stack_top: u32, payload: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();

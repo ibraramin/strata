@@ -2,6 +2,7 @@
 
 The operator CLI for the vCPU machine. It is the only place host I/O touches the stack: file reads
 for assembly and images, transcript/trace writes, stdout/stderr. Machine semantics live in `vcpu`;
+the shared loader/step core lives in `vmachine` (`Vm/`, also used by the wasm exhibit);
 the CLI is a thin, deterministic driver.
 
 ```text
@@ -86,13 +87,16 @@ silently ignored (S8 owns it).
 `vgpu` is mapped in every boot: the framebuffer device at `0x0040_0000` (640×480 RGBA, 1,228,800 B)
 and the GPU register block at `0x0060_0000` (control `0x0000`–`0x0FFF`, spark window
 `0x1000`–`0x4FFF`). `SUBMIT` is synchronous (MEMORY-MAP §3): after the step that wrote it, the
-runner borrows RAM plus both GPU regions (`Bus::split_mut`) and calls `process_pending`, which
+shared `vmachine` drain borrows RAM plus both GPU regions (`Bus::split_mut`) and calls `process_pending`, which
 drains `TAIL..HEAD` in order — spark work never advances `MTIME`. `--frame-out` reads the
 framebuffer device after the run and encodes a PNG in `src/png.rs`: RGBA8, filter 0, zlib with
 stored deflate blocks — byte-identical for identical pixels, by construction (no compressor
 version or hash seed is involved).
 
 ## Loader rules (ABI §1)
+
+Enforced by `vmachine::validate`/`boot` (`Vm/`), the shared core both this CLI and the wasm
+exhibit boot through.
 
 1. Header magic `0x4E49_4256` ("VBIN"), version 1, `image_size ≤ 4 MiB − 24`, and the declared size
    must equal the bytes after the header.
@@ -105,7 +109,7 @@ version or hash seed is involved).
 
 ## Run loop
 
-The runner owns the step loop (rather than `Machine::run_until`) so the timer's `MTIME` advances
+The shared `vmachine::step_once` core owns the step loop (rather than `Machine::run_until`) so the timer's `MTIME` advances
 with every retired CPU instruction: the timer is synced from `Machine::instr_count()` before each
 step, exactly where interrupts are sampled. The budget still counts **machine steps** — one per
 `Machine::step` call, including faulted fetches and WFI wake retires (the `run_until` rule from

@@ -2,6 +2,17 @@
 
 ## Current
 
+- **Post-v0.1.0 parity golden + shared `vmachine` core landed (2026-12-09):** founder pick-one
+  implemented golden-first — native `parity_golden` and the Node smoke now pin identical
+  transcript/framebuffer FNV-1a constants and fetched/instr count 37,880,076 on the same
+  canonical script (derived and passing on the duplicated code, then unchanged after
+  extraction) — then the duplicated loader/GpuMemory/drain/step-loop moved into one shared
+  host-I/O-free crate `Vm/` (`vmachine`); vrun/vshow keep only wrapper policies (budgets,
+  trace-fetch gating, diagnostics/status mapping). Dead copies deleted. Transcript
+  `6217341e…`/framebuffer `03b7ea3b…` identical to baseline; S9 gate 7/7, workspace 535/0/2,
+  wasm 296,658 B sha `b1c80b94…`; fresh `parity-check-*.png` @vision PASS/PASS. Tag `v0.1.0`
+  still at `a648f81`. Panel round 1: R1/R2/Q1 APPROVED (Q1 on re-verify with git evidence);
+  Q2 evidence re-run closed at reconciliation (see handoff).
 - **Post-v0.1.0 console-scroll optimisation landed (2026-12-09):** founder pick-one implemented —
   `fb_shift_up` now submits one GPU ring record pair (SPRITE 640×464 opaque from VRAM + FILL bottom
   band + PRESENT) with the old CPU pixel loop retained as the pre-`gpu_init` fallback. Canonical
@@ -109,13 +120,20 @@
   `vasm`-image unit tests (incl. post-terminal no-op), status 5 pinned by an `#[ignore]`d
   400M-step test run explicitly in release (4.86 s evidence); zero shipped-code change. The
   native↔wasm parity golden remains parked.
+- (Parity) Founder pick-one landed: parity golden pinned on both sides first (transcript FNV
+  `0x5577461a610535b2`, framebuffer FNV `0xedd156c52ce3f205`, fetched 37,880,076), then the
+  duplicated loader/GpuMemory/drain/step-loop extracted into shared `vmachine` (`Vm/`,
+  no_std+alloc, internal deps only) with wrapper policies (budget, trace-fetch gating,
+  GPU-error handling, status/exit mapping) kept in vrun/vshow; constants unchanged
+  post-extraction. R1 suggestion (recorded, not blocking): focused `step_once` unit tests
+  for WFI/budget-precedence/GPU-drain-error outcomes.
 
 ## In progress
 
 - Nothing. S9 is complete and tagged `v0.1.0` at `a648f81`; the post-v0.1.0 stale-OS
-  check, `vshow` status-path tests and console-scroll optimisation are landed and verified
-  (see Current). The post-tag verification found only the stale tag-pending record,
-  corrected in that session.
+  check, `vshow` status-path tests, console-scroll optimisation and parity golden +
+  shared `vmachine` core are landed and verified (see Current). The post-tag verification
+  found only the stale tag-pending record, corrected in that session.
 
 ## Next up (in order)
 
@@ -124,9 +142,10 @@
 2. Deferred hardening (only on a founder decision; none pulled into S9):
    register allocator, word-wise `__memcpy`, `wait` pid generation, FS
    hardening, non-blocking key poll.
-3. Parked S8 follow-up: native-vs-wasm parity golden (or a shared loop). (The stale-OS check,
-   the synthetic `vshow` status-path tests and the console-scroll optimisation landed
-   post-v0.1.0; see Current.)
+3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
+   status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop
+   (see Current). Remaining founder pick-one territory is only the deferred-hardening
+   list in item 2.
 
 ## Blockers
 

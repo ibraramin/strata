@@ -84,14 +84,15 @@ no shims at all — which is exactly what the smoke gate does.
 
 ## Machine parity with the native runner
 
-`Showcase/vshow/src/lib.rs::Show::run_slice` mirrors `Tools/vrun/src/runner.rs` operation for
-operation: MTIME is synced from `Machine::instr_count()` before every step, the halted /
-unhandled-trap / WFI states are checked in the same order, a suspended machine with `mie` bit 0 and
-an armed+enabled timer is fast-forwarded to its deadline, the step budget is counted before the
-step, the fetch word is read for the trace (the PC always lives in RAM), the CPU step runs, a
-pending GPU `SUBMIT` is drained immediately after the step that wrote it, and the next step's
-retire advances MTIME. `Showcase/vshow/src/machine.rs` mirrors the loader's validation, device
-mapping order and reset state.
+Both wrappers share one runner core, the `vmachine` crate (`Vm/`): image validation, device
+mapping order and reset state (`boot`), and the step loop (`step_once` — MTIME synced from
+`Machine::instr_count()` before every step, halted / unhandled-trap / WFI states checked in the
+same order with the WFI timer fast-forward, budget decision, trace fetch, CPU step, and an
+immediate GPU `SUBMIT` drain after the step that wrote it). Parity is structural, not a mirrored
+copy: `Showcase/vshow/src/lib.rs::Show::run_slice` and `Tools/vrun/src/runner.rs` are thin
+wrappers supplying only their own policies (slice/cumulative budgets and status mapping here;
+`--max-instr`, trace file and diagnostics in `vrun`). The wasm smoke and the native
+`parity_golden` test pin the same transcript/framebuffer FNV-1a constants and fetched count.
 
 Evidence (canonical script `help\nls\ncat /README\nexit\n`; fetched counts updated after the
 console-scroll optimisation, which left transcript and framebuffer byte-identical):

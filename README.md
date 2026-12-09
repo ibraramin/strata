@@ -35,6 +35,7 @@ toolchain is Rust; everything that runs *inside* the machine is built in this re
 | `Language/vasm/` | `vasm` — assembler, disassembler, image format |
 | `Language/vlang/` | `vlang` — V-lang compiler (frontend, backend, spark target) |
 | `OS/` | V-OS kernel, drivers, shell, apps — written in V-lang |
+| `Vm/` | `vmachine` — shared image loader/validator, GPU-memory view, and single-step core used by both runners |
 | `Tools/vrun/` | `vrun` — CLI: assemble, build, run, trace, pack disk |
 | `Showcase/` | `vshow` wasm module (`Showcase/vshow/`) + static browser exhibit (`Showcase/web/`) |
 | `docs/` | north star, roadmap, frozen contracts, session briefs, ADRs, demo runbook (`docs/DEMO.md`) |

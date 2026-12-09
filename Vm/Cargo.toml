@@ -1,0 +1,16 @@
+[package]
+name = "vmachine"
+description = "Shared host-I/O-free machine runner for the VL Stack native CLI and wasm exhibit"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "vmachine"
+path = "src/lib.rs"
+
+[dependencies]
+vcpu.workspace = true
+vasm.workspace = true
+vdev.workspace = true
+vgpu.workspace = true

@@ -8,14 +8,18 @@
 //! the OS, no CDN). `Showcase/build.sh` runs `OS/build.sh` first, which is why the embed paths
 //! under `build/` must exist before this crate compiles.
 //!
-//! **Parity contract.** [`Show::run_slice`] mirrors `Tools/vrun/src/runner.rs` line for line:
-//! MTIME is synced from `Machine::instr_count` before every step, the halted/unhandled-trap/WFI
-//! states are checked in the same order, a suspended machine with an armed+enabled timer (and
-//! `mie` bit 0) is fast-forwarded to its deadline, a GPU `SUBMIT` is drained immediately after the
-//! step that wrote it, and the budget counts machine steps. There is no host time, no thread and no
-//! randomness anywhere in the machinery; `tools`/`web` only ever observe bytes. The S8 evidence
-//! compares a native `vrun` run of the canonical smoke against the wasm module's transcript and
-//! instruction count byte for byte.
+//! **Parity contract.** Machine construction and stepping come from the shared `vmachine`
+//! crate (`Vm/`), the same core `vrun` drives natively: MTIME is synced from
+//! `Machine::instr_count` before every step, the halted/unhandled-trap/WFI states are checked
+//! in the same order, a suspended machine with an armed+enabled timer (and `mie` bit 0) is
+//! fast-forwarded to its deadline, a GPU `SUBMIT` is drained immediately after the step that
+//! wrote it, and the budget counts machine steps. What stays here is the wasm policy: the
+//! cumulative `MAX_STEPS` + slice budgets (passed to `vmachine::step_once` as a decision and
+//! mapped to the status codes below), the trace ring, transcript sync and the C ABI. There is
+//! no host time, no thread and no randomness anywhere in the machinery; `tools`/`web` only
+//! ever observe bytes. Parity is pinned by matching FNV-1a goldens on both sides
+//! (`Tools/vrun/tests/smoke.rs` and `Showcase/test/smoke.mjs`) run on the same canonical
+//! script.
 //!
 //! **Status codes** (shared by `vshow_step` and `vshow_create`):
 //!
@@ -35,11 +39,11 @@
 use core::fmt::Write as _;
 use std::cell::RefCell;
 
-use vcpu::{Machine, State, StepResult, csr};
-use vdev::{KEYBOARD_BASE, Keyboard, TIMER_BASE, TICK_INSTRS_DEFAULT, Timer, UART_BASE, Uart};
+use vcpu::Machine;
+use vdev::{KEYBOARD_BASE, Keyboard, TICK_INSTRS_DEFAULT, UART_BASE, Uart};
 use vgpu::{FB_BASE, FB_SIZE, Vram};
+use vmachine::{Budget, StepOutcome, step_once, step_tag};
 
-mod machine;
 mod trace;
 
 use trace::{Trace, TraceEntry};
@@ -116,24 +120,25 @@ impl Show {
 
     /// Executes `budget` machine steps (or stops earlier at a terminal state / [`MAX_STEPS`]).
     ///
-    /// This is `vrun`'s loop with the trace writer replaced by a 32-entry ring and the run-end
-    /// report replaced by a status word. The order of operations is load-bearing and identical:
-    /// timer sync → state inspection → WFI fast-forward → step budget → trace fetch → step → GPU
-    /// drain → trace record.
+    /// Stepping itself is `vmachine::step_once` (shared with `vrun`); this wrapper owns only
+    /// the budget policy — cumulative [`MAX_STEPS`] first, then this slice's `budget` — the
+    /// status mapping and the trace ring. A GPU-drain failure appends the diagnostic to the
+    /// transcript and reports [`STATUS_ERROR`], without recording the step (as before).
     fn run_slice(&mut self, budget: u32) -> i32 {
         if self.status != STATUS_RUNNING || budget == 0 {
             return self.status;
         }
         let mut taken: u64 = 0;
         loop {
-            // Keep MTIME in step with retired instructions before sampling the line.
-            let retired = self.machine.instr_count();
-            if let Some(timer) = self.machine.bus_mut().device_as_mut::<Timer>(TIMER_BASE) {
-                timer.set_retired(retired);
-            }
-
-            match self.machine.state() {
-                State::Halted { status } => {
+            let decision = if self.steps >= MAX_STEPS {
+                Budget::SessionExhausted
+            } else if taken >= u64::from(budget) {
+                Budget::SliceExhausted
+            } else {
+                Budget::Available
+            };
+            match step_once(&mut self.machine, true, decision) {
+                StepOutcome::Halted { status } => {
                     self.status = if status == 0 {
                         STATUS_HALTED_OK
                     } else {
@@ -141,70 +146,37 @@ impl Show {
                     };
                     return self.status;
                 }
-                State::UnhandledTrap { .. } => {
+                StepOutcome::UnhandledTrap { .. } => {
                     self.status = STATUS_UNHANDLED_TRAP;
                     return self.status;
                 }
-                State::Suspended => {
-                    if !self.machine.wake_condition() {
-                        let mie = self.machine.csr(csr::MIE).unwrap_or(0);
-                        let timer_can_assert = self
-                            .machine
-                            .bus()
-                            .device_as::<Timer>(TIMER_BASE)
-                            .is_some_and(Timer::can_assert);
-                        if mie & 1 != 0 && timer_can_assert {
-                            let moved = {
-                                let Some(timer) =
-                                    self.machine.bus_mut().device_as_mut::<Timer>(TIMER_BASE)
-                                else {
-                                    // Mirrors `vrun`'s "suspended with the timer device missing"
-                                    // deadlock (runner.rs); unreachable because `boot` maps it.
-                                    self.status = STATUS_DEADLOCK;
-                                    return self.status;
-                                };
-                                timer.set_retired(retired);
-                                timer.fast_forward_to_deadline()
-                            };
-                            if moved && self.machine.wake_condition() {
-                                continue;
-                            }
-                        }
-                        self.status = STATUS_DEADLOCK;
-                        return self.status;
-                    }
+                StepOutcome::Deadlock(_) => {
+                    self.status = STATUS_DEADLOCK;
+                    return self.status;
                 }
-                State::Running => {}
+                StepOutcome::BudgetExhausted => {
+                    self.status = STATUS_BUDGET;
+                    return self.status;
+                }
+                StepOutcome::SliceExhausted => return self.status,
+                StepOutcome::GpuDrainError { message, .. } => {
+                    self.steps += 1;
+                    self.push_diag(&message);
+                    self.status = STATUS_ERROR;
+                    return self.status;
+                }
+                StepOutcome::Stepped(record) => {
+                    self.steps += 1;
+                    taken += 1;
+                    self.trace.push(TraceEntry {
+                        steps: self.steps,
+                        pc: record.pc,
+                        word: record.word,
+                        next: record.next,
+                        tag: step_tag(record.result),
+                    });
+                }
             }
-
-            if self.steps >= MAX_STEPS {
-                self.status = STATUS_BUDGET;
-                return self.status;
-            }
-            if taken >= u64::from(budget) {
-                return self.status;
-            }
-
-            let pc = self.machine.pc();
-            // `--trace` is an observer in `vrun`; the fetch word is only read (never written back
-            // to the machine), and the PC always lives in RAM.
-            let word = self.machine.bus_mut().fetch32(pc).ok();
-            let result = self.machine.step();
-            self.steps += 1;
-            taken += 1;
-            // A SUBMIT is synchronous (MEMORY-MAP §3): drain right after the CPU step that wrote it.
-            if let Err(error) = machine::drain_gpu(&mut self.machine) {
-                self.push_diag(&error);
-                self.status = STATUS_ERROR;
-                return self.status;
-            }
-            self.trace.push(TraceEntry {
-                steps: self.steps,
-                pc,
-                word,
-                next: self.machine.pc(),
-                tag: step_tag(result),
-            });
         }
     }
 
@@ -236,19 +208,6 @@ impl Show {
     }
 }
 
-/// `vrun`'s trace tag column, verbatim.
-fn step_tag(result: StepResult) -> &'static str {
-    match result {
-        StepResult::Executed => "exec",
-        StepResult::Trapped => "trap",
-        StepResult::Interrupt => "irq",
-        StepResult::Halted => "halt",
-        StepResult::UnhandledTrap => "unhandled",
-        StepResult::Suspended => "wfi",
-        StepResult::Stopped => "stopped",
-    }
-}
-
 fn with_session<R>(f: impl FnOnce(&mut Show) -> R) -> Option<R> {
     SESSION.with(|cell| cell.borrow_mut().as_mut().map(f))
 }
@@ -266,7 +225,7 @@ fn create_from(kernel: &[u8], disk: &[u8]) -> i32 {
     let outcome = (|| {
         let image = vasm::Image::from_bytes(kernel)
             .map_err(|error| format!("kernel image: {error}"))?;
-        let machine = machine::boot(&image, TICK_INSTRS_DEFAULT, &[], disk)?;
+        let machine = vmachine::boot(&image, TICK_INSTRS_DEFAULT, &[], disk)?;
         Ok::<Show, String>(Show::new(machine))
     })();
     match outcome {
