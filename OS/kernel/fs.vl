@@ -30,6 +30,7 @@ const FS_NAME_OFFSET: u32 = 0;
 const FS_FLAGS_OFFSET: u32 = 16;
 const FS_BASE_OFFSET: u32 = 20;
 const FS_LEN_OFFSET: u32 = 24;
+const FS_RESERVED_OFFSET: u32 = 28;
 
 // One open file, owner-checked (ABI §3: fds 3+ are files).
 struct Fd {
@@ -64,6 +65,9 @@ fn fs_init() {
     let count: u32 = disk_word(8);
     if count > FS_MAX_FILES {
         panic("fs: file count");
+    }
+    if disk_word(12) != 0 {
+        panic("fs: reserved superblock word");
     }
     FS_COUNT = count;
 
@@ -115,6 +119,27 @@ fn fs_init() {
         if !terminated {
             panic("fs: name not terminated");
         }
+        var scan: u32 = 0;
+        while scan < name_len {
+            if ((entry + FS_NAME_OFFSET + scan) as *u8)[0] == 47 {
+                panic("fs: slash in name");
+            }
+            scan += 1;
+        }
+        scan = name_len + 1;
+        while scan < FS_NAME_BYTES {
+            if ((entry + FS_NAME_OFFSET + scan) as *u8)[0] != 0 {
+                panic("fs: garbage after name terminator");
+            }
+            scan += 1;
+        }
+        let flags: u32 = load_u32(entry + FS_FLAGS_OFFSET);
+        if (flags & 0xFFFFFFFE) != 0 {
+            panic("fs: unknown flags");
+        }
+        if load_u32(entry + FS_RESERVED_OFFSET) != 0 {
+            panic("fs: reserved entry word");
+        }
         let base: u32 = load_u32(entry + FS_BASE_OFFSET);
         let len: u32 = load_u32(entry + FS_LEN_OFFSET);
         if base < FS_DATA_LBA || base > sectors {
@@ -122,6 +147,38 @@ fn fs_init() {
         }
         if len > (sectors - base) * DISK_SECTOR_BYTES {
             panic("fs: bad length");
+        }
+        // Reject a duplicate name or an extent overlapping any earlier entry (≤64 entries).
+        let span: u32 = (len + DISK_SECTOR_BYTES - 1) / DISK_SECTOR_BYTES;
+        var prior: u32 = 0;
+        while prior < index {
+            let prior_entry: u32 = FS_TABLE + prior * FS_ENTRY_BYTES;
+            var k: u32 = 0;
+            var same: bool = true;
+            while k < FS_NAME_BYTES {
+                let cur_byte: u8 = ((entry + FS_NAME_OFFSET + k) as *u8)[0];
+                let prior_byte: u8 = ((prior_entry + FS_NAME_OFFSET + k) as *u8)[0];
+                if cur_byte != prior_byte {
+                    same = false;
+                    break;
+                }
+                if cur_byte == 0 {
+                    break;
+                }
+                k += 1;
+            }
+            if same {
+                panic("fs: duplicate name");
+            }
+            let prior_base: u32 = load_u32(prior_entry + FS_BASE_OFFSET);
+            let prior_len: u32 = load_u32(prior_entry + FS_LEN_OFFSET);
+            let prior_span: u32 = (prior_len + DISK_SECTOR_BYTES - 1) / DISK_SECTOR_BYTES;
+            if span != 0 && prior_span != 0 {
+                if base < prior_base + prior_span && prior_base < base + span {
+                    panic("fs: overlapping extents");
+                }
+            }
+            prior += 1;
         }
         index += 1;
     }

@@ -185,7 +185,7 @@ fn fetched_count(output: &Output) -> u64 {
 fn parity_golden_canonical_script_matches_pinned_constants() {
     const TRANSCRIPT_FNV: u64 = 0x82dd_0a77_56a2_1086;
     const FRAMEBUFFER_FNV: u64 = 0x6f5f_e13d_f452_8ec5;
-    const FETCHED: u64 = 37_914_690;
+    const FETCHED: u64 = 37_933_892;
 
     let root = workspace();
     // Held for the whole test body: the run must not overlap a rival rebuild of build/.
@@ -256,6 +256,56 @@ fn boot_with_disk(disk: &Path) -> Output {
         .arg(disk)
         .output()
         .expect("runs vrun run")
+}
+
+fn get_u32_le(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(bytes[offset..offset + 4].try_into().expect("four bytes"))
+}
+
+fn put_u32_le(bytes: &mut [u8], offset: usize, value: u32) {
+    bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+/// Byte offset of the named file's table entry (sector 1, 32-byte entries).
+fn entry_offset(bytes: &[u8], name: &str) -> usize {
+    let count = get_u32_le(bytes, 8) as usize;
+    for index in 0..count {
+        let record = 512 + index * 32;
+        let stored = &bytes[record..record + 16];
+        let end = stored.iter().position(|&byte| byte == 0).unwrap_or(16);
+        if &stored[..end] == name.as_bytes() {
+            return record;
+        }
+    }
+    panic!("no entry named `{name}` in the packed image");
+}
+
+/// Reads a packed image, applies `mutate`, and writes the result to a fresh sandbox disk.
+fn mutated_disk(base: &Path, sandbox: &str, mutate: impl Fn(&mut Vec<u8>)) -> PathBuf {
+    let mut bytes = fs::read(base).expect("reads the packed image");
+    mutate(&mut bytes);
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(sandbox);
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("creates the mutation sandbox");
+    let image = root.join("disk.img");
+    fs::write(&image, &bytes).expect("writes the mutated image");
+    image
+}
+
+/// Boots `disk`, requiring exit 1 and the specific `PANIC: fs: …` string for `case`.
+fn assert_fs_panic(disk: &Path, case: &str, panic_text: &str) {
+    let output = boot_with_disk(disk);
+    let transcript = stdout(&output);
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{case}: boot must exit 1\nstdout:\n{transcript}\nstderr:\n{}",
+        stderr(&output)
+    );
+    assert!(
+        transcript.contains(panic_text),
+        "{case}: transcript must contain `{panic_text}`\ntranscript:\n{transcript}"
+    );
 }
 
 #[test]
@@ -337,6 +387,123 @@ fn the_boot_panics_on_invalid_disks_and_unvalidated_shell_images() {
         stdout(&output).contains("PANIC: fs: bad magic"),
         "{}",
         stdout(&output)
+    );
+}
+
+/// FS hardening: hand-mutated packed images must panic in `fs_init` with the specific
+/// `PANIC: fs: …` string per case, before any spawn. Each case starts from a disk packed with
+/// the real packer carrying a valid `/shell` (the freshly built app), so disabling the one
+/// check a case targets lets the boot proceed and the case's assertion fail.
+#[test]
+fn the_boot_panics_on_fs_hardening_corruptions() {
+    let root = workspace();
+    // Held for the whole test body: the run must not overlap a rival rebuild of build/.
+    let _build = build_os(&root);
+
+    let shell = fs::read(root.join("build/apps/shell.vbin")).expect("reads the built shell app");
+    // Sorted byte order puts README before shell; `zebra` sorts after shell.
+    let shell_readme = pack_disk(
+        "fs-harden-base",
+        &[("shell", shell.clone()), ("README", b"x".to_vec())],
+    );
+
+    // Case: duplicate file names — rename README's entry to `shell`.
+    let disk = mutated_disk(&shell_readme, "fs-harden-duplicate", |bytes| {
+        let record = entry_offset(bytes, "README");
+        bytes[record..record + 16].fill(0);
+        bytes[record..record + 5].copy_from_slice(b"shell");
+    });
+    assert_fs_panic(
+        &disk,
+        "duplicate shell name",
+        "PANIC: fs: duplicate name",
+    );
+
+    // Case: overlapping extents — point shell's base at README's first sector.
+    let disk = mutated_disk(&shell_readme, "fs-harden-overlap", |bytes| {
+        let readme_base = get_u32_le(bytes, entry_offset(bytes, "README") + 20);
+        let shell_record = entry_offset(bytes, "shell");
+        put_u32_le(bytes, shell_record + 20, readme_base);
+    });
+    assert_fs_panic(
+        &disk,
+        "overlapping shell/README extents",
+        "PANIC: fs: overlapping extents",
+    );
+
+    // Case: non-zero superblock reserved word (offset 12).
+    let disk = mutated_disk(&shell_readme, "fs-harden-superblock-reserved", |bytes| {
+        put_u32_le(bytes, 12, 1);
+    });
+    assert_fs_panic(
+        &disk,
+        "non-zero superblock reserved word",
+        "PANIC: fs: reserved superblock word",
+    );
+
+    // Case: non-zero entry reserved word (offset 28) on /shell.
+    let disk = mutated_disk(&shell_readme, "fs-harden-entry-reserved", |bytes| {
+        let shell_record = entry_offset(bytes, "shell");
+        put_u32_le(bytes, shell_record + 28, 1);
+    });
+    assert_fs_panic(
+        &disk,
+        "non-zero entry reserved word on shell",
+        "PANIC: fs: reserved entry word",
+    );
+
+    // Case: unknown flag bits beyond bit0 (flags at offset 16).
+    let disk = mutated_disk(&shell_readme, "fs-harden-unknown-flags", |bytes| {
+        let shell_record = entry_offset(bytes, "shell");
+        put_u32_le(bytes, shell_record + 16, 2);
+    });
+    assert_fs_panic(
+        &disk,
+        "unknown flag bits on shell",
+        "PANIC: fs: unknown flags",
+    );
+
+    // Case: '/' in the entry name.
+    let disk = mutated_disk(&shell_readme, "fs-harden-slash-name", |bytes| {
+        let shell_record = entry_offset(bytes, "shell");
+        bytes[shell_record + 3] = b'/';
+    });
+    assert_fs_panic(&disk, "'/' in shell name", "PANIC: fs: slash in name");
+
+    // Case: non-zero bytes after the first NUL in the 16-byte name field.
+    let disk = mutated_disk(&shell_readme, "fs-harden-post-nul-garbage", |bytes| {
+        let shell_record = entry_offset(bytes, "shell");
+        bytes[shell_record + 10] = b'X';
+    });
+    assert_fs_panic(
+        &disk,
+        "post-NUL garbage in shell name",
+        "PANIC: fs: garbage after name terminator",
+    );
+
+    // Case: corrupt the NON-shell second entry (`zebra`, after `shell` in byte order) —
+    // validation must cover every entry, not just /shell.
+    let shell_zebra = pack_disk(
+        "fs-harden-nonshell-base",
+        &[("shell", shell), ("zebra", b"z".to_vec())],
+    );
+    let disk = mutated_disk(
+        &shell_zebra,
+        "fs-harden-nonshell-second-entry",
+        |bytes| {
+            let zebra_record = entry_offset(bytes, "zebra");
+            assert_eq!(
+                zebra_record,
+                512 + 32,
+                "zebra must be the second entry in this fixture"
+            );
+            put_u32_le(bytes, zebra_record + 28, 1);
+        },
+    );
+    assert_fs_panic(
+        &disk,
+        "non-zero entry reserved word on non-shell second entry (zebra)",
+        "PANIC: fs: reserved entry word",
     );
 }
 

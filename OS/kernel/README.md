@@ -16,8 +16,9 @@ uart_init → fb_init → console_init → trap_init → mem_init → timer_init
 ```
 
 `gpu_init` allocates the 128-entry ring; `disk_init` reports the image size; `fs_init` mounts
-VBFS and **panics** on a missing/empty disk (`PANIC: disk: missing or empty`) or a bad superblock
-(`PANIC: fs: bad magic` / `bad version` / `bad entry`) — OS §11. `shell_spawn` (owned by
+VBFS and **panics** on a missing/empty disk (`PANIC: disk: missing or empty`) or any invalid
+image — bad magic/version/count, malformed/duplicate names, overlapping extents, non-zero
+reserved words, unknown flag bits (`PANIC: fs: …`) — OS §11. `shell_spawn` (owned by
 `syscall.vl`) loads `/shell` from the disk as pid 1; a failure panics, because the machine is
 useless without it. There is no embedded app table any more: every app is a file in the disk
 image, and `spawn` re-validates its header at run time (OS §3).

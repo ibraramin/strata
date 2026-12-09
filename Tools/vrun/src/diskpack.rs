@@ -15,7 +15,7 @@
 //! header at spawn time, so the flag is informational in v1.
 //!
 //! Validation: at most 64 files, names 1–15 bytes with no `/` or NUL, regular files only, and the
-//! total must stay inside a `u32` sector count. The last sector is zero-padded.
+//! total must stay within the kernel's VBFS limit of 2^20 sectors (`MAX_SECTORS`). The last sector is zero-padded.
 
 use std::fs;
 use std::path::Path;
@@ -29,6 +29,7 @@ const TABLE_SECTOR: usize = 1;
 const DATA_SECTOR: usize = 5;
 const ENTRY_BYTES: usize = 32;
 const EXECUTABLE: u32 = 1;
+const MAX_SECTORS: usize = 0x0010_0000; // mirrors the kernel's FS_MAX_SECTORS (fs.vl)
 const VBIN_MAGIC: &[u8; 4] = b"VBIN";
 
 /// What one pack wrote, for the CLI's summary line.
@@ -145,8 +146,10 @@ pub fn pack(directory: &Path, output: &Path) -> Result<PackReport, String> {
         next_sector += sector_count_for(entry.bytes.len())?;
     }
     let total_sectors = next_sector;
-    if u64::try_from(total_sectors).unwrap_or(u64::MAX) > u64::from(u32::MAX) {
-        return Err(String::from("the image exceeds 2^32 sectors"));
+    if total_sectors > MAX_SECTORS {
+        return Err(format!(
+            "the image exceeds {MAX_SECTORS} sectors (the kernel's VBFS limit)"
+        ));
     }
     let image_len = total_sectors
         .checked_mul(SECTOR)

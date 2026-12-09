@@ -23,7 +23,7 @@ python3 -m http.server -d Showcase/dist 8000
   does not work. No network is needed after the page loads.
 - Leave the page open but **unbooted** until the intro below. Boot to the
   shell prompt is tens of millions of emulated instructions (the canonical
-  boot-to-`exit` script totals 37,914,690 fetched), so give it the few
+  boot-to-`exit` script totals 37,933,892 fetched), so give it the few
   seconds it needs on the demo
   machine; if the machine is slow, boot during the opening sentence.
 
