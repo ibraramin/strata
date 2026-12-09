@@ -5,6 +5,19 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — GPU console scroll (2026-12-09)
+
+- **Console scroll is one GPU ring submit instead of a 148k-iteration pixel loop**
+  (`OS/kernel/console.vl` + `OS/kernel/gpu.vl`): `fb_shift_up` submits SPRITE (640×464 text
+  area from VRAM, opaque key — the host snapshots the source, so the overlap is safe) + FILL
+  of the exposed 16px band + PRESENT in a single drain, with the previous MMIO pixel loop
+  retained verbatim as the pre-`gpu_init` fallback. Measured: canonical script fetched
+  220,884,459 → 37,880,076, `hexdump /README` 435,438,137 → 57,987,435 steps, with transcript
+  (`6217341e…`) and framebuffer (`03b7ea3b…`) hashes identical to baseline and the wasm
+  module now 296,500 B (`00c11a4b…`). S9 DoD gate re-run 7/7 (workspace 534/0/2); fresh
+  boot/plasma screenshots inspected PASS. No spec or contract change; the `v0.1.0` tag is
+  unmoved (`a648f81`).
+
 ### Added — synthetic `vshow` status-path tests (2026-12-09)
 
 - **Terminal status paths 2/3/4/5 pinned by native tests** (`Showcase/vshow/src/lib.rs`

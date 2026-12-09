@@ -2,6 +2,14 @@
 
 ## Current
 
+- **Post-v0.1.0 console-scroll optimisation landed (2026-12-09):** founder pick-one implemented —
+  `fb_shift_up` now submits one GPU ring record pair (SPRITE 640×464 opaque from VRAM + FILL bottom
+  band + PRESENT) with the old CPU pixel loop retained as the pre-`gpu_init` fallback. Canonical
+  script fetched dropped 220,884,459 → 37,880,076 with transcript/framebuffer hashes identical to
+  baseline; `hexdump /README` dropped 435,438,137 → 57,987,435 steps. S9 gate 7/7, workspace
+  534/0/2, wasm 296,500 B sha `00c11a4b…`. Fresh `scroll-check-*.png` @vision PASS/PASS. Panel:
+  R2/Q2 APPROVED under a founder-approved lighter panel (R1/Q1 lanes hit provider quota twice).
+  Tag `v0.1.0` still at `a648f81`.
 - **Post-v0.1.0 `vshow` status-path tests landed (2026-12-09):** founder pick-one implemented
   as native tests only — synthetic `vasm`-assembled images driven through `create_from` pin
   terminal statuses 2 (halt-nonzero), 3 (unhandled trap) and 4 (deadlock) as normal tests in
@@ -36,7 +44,7 @@
 - **Parity**: vshow's loop mirrors `vrun`'s (timer sync from `Machine::instr_count`, WFI
   fast-forward, budget rule, synchronous GPU drain). Native and wasm runs of
   `help\nls\ncat /README\nexit\n` produce byte-identical transcripts (sha256 `6217341e…`) and the
-  same fetched count (`220,884,459`).
+  same fetched count (`37,880,076` since the console-scroll optimisation; `220,884,459` before it).
 - **Gates (S8)**: DoD 9/9 on the final tree; workspace 531 passed + 1 ignored; smoke PASS (12 exports,
   halt 0, prompt/README, 34,744 off-background pixels, 2/2 determinism); clippy clean (host +
   wasm); clean-checkout build green; screenshots inspected **PASS** (automated Playwright);
@@ -64,7 +72,8 @@
 - (S7b) plasma's shader is compiled at build time to spark and generated into
   `build/gen/plasma_bytes.vl`; `u0 = tick << 8`; paint/snake/vtext run from the seven-file disk.
 - (S8) `vshow` is a workspace member (`cdylib` + `rlib`) built with `[profile.showcase]` (release +
-  panic=abort); native profiles untouched; the module imports nothing and is 294,080 B.
+  panic=abort); native profiles untouched; the module imports nothing and was 294,080 B at S8
+  (296,500 B since the console-scroll kernel change).
 - (S8) The ABI is exactly the brief's twelve exports; `memory` + linker symbols are documented as
   non-ABI; `create(0,0,0,0)` uses the embedded images, non-zero lengths copy from wasm memory.
 - (S8) The step loop is a deliberate line-for-line mirror of `vrun`'s runner (timer sync → state
@@ -92,6 +101,10 @@
 - (Stale-OS) Founder pick-one landed: `Showcase/build.sh` auto-rebuilds a missing-or-stale OS
   (timestamp check, `*.md` excluded, first stale input logged); no wasm/Rust/spec change, all
   baseline hashes identical. Remaining deferred/parked items still need a founder pick-one.
+- (Scroll) Founder pick-one landed: console scroll is one GPU submit (SPRITE blit of the text
+  area up one row + FILL of the exposed band + PRESENT) instead of a 148k-iteration MMIO pixel
+  loop; the CPU loop remains as the pre-`gpu_init` fallback. Output hashes unchanged, fetched
+  counts ~6× lower on the canonical script, `hexdump /README` ~7.5× lower.
 - (Status tests) Founder pick-one landed: `vshow` terminal statuses 2/3/4 pinned by synthetic
   `vasm`-image unit tests (incl. post-terminal no-op), status 5 pinned by an `#[ignore]`d
   400M-step test run explicitly in release (4.86 s evidence); zero shipped-code change. The
@@ -100,18 +113,20 @@
 ## In progress
 
 - Nothing. S9 is complete and tagged `v0.1.0` at `a648f81`; the post-v0.1.0 stale-OS
-  check is landed and verified (see Current). The post-tag verification found only the
-  stale tag-pending record, corrected in that session.
+  check, `vshow` status-path tests and console-scroll optimisation are landed and verified
+  (see Current). The post-tag verification found only the stale tag-pending record,
+  corrected in that session.
 
 ## Next up (in order)
 
 1. Done: founder applied `git tag v0.1.0` at `a648f81`. Start the next session
    fresh; do not move the tag.
 2. Deferred hardening (only on a founder decision; none pulled into S9):
-   console scroll cost, register allocator, word-wise `__memcpy`, `wait` pid
-   generation, FS hardening, non-blocking key poll.
-3. Parked S8 follow-up: native-vs-wasm parity golden (or a shared loop). (The stale-OS check
-   and the synthetic `vshow` status-path tests landed post-v0.1.0; see Current.)
+   register allocator, word-wise `__memcpy`, `wait` pid generation, FS
+   hardening, non-blocking key poll.
+3. Parked S8 follow-up: native-vs-wasm parity golden (or a shared loop). (The stale-OS check,
+   the synthetic `vshow` status-path tests and the console-scroll optimisation landed
+   post-v0.1.0; see Current.)
 
 ## Blockers
 

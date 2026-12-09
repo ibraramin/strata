@@ -55,10 +55,19 @@ fn fb_fill(color: u32) {
     }
 }
 
-// Shift the text area up by `rows` pixel rows and clear the exposed bottom band. Both loops use
-// address accumulators (one add per word) — a scroll is a 1.19 MB blit and a per-pixel
-// `y*stride` multiply would triple its cost.
-fn fb_shift_up(rows: u32) {
+// Shift the text area up by `pixel_rows` pixel rows and clear the exposed bottom band. The
+// fast path is one GPU ring submit (SPRITE + FILL + PRESENT, see gpu.vl gpu_scroll_up); before
+// gpu_init publishes the ring it falls back to the CPU pixel loop below, byte-identical.
+fn fb_shift_up(pixel_rows: u32) {
+    if gpu_scroll_up(pixel_rows, FB_HEIGHT - pixel_rows, FB_HEIGHT - pixel_rows, pixel_rows) {
+        return;
+    }
+    fb_shift_up_cpu(pixel_rows);
+}
+
+// CPU fallback (pre-gpu_init): both loops use address accumulators (one add per word) — a
+// scroll is a 1.19 MB blit and a per-pixel `y*stride` multiply would triple its cost.
+fn fb_shift_up_cpu(rows: u32) {
     var src: u32 = FB_BASE + rows * FB_STRIDE;
     var dst: u32 = FB_BASE;
     let end: u32 = FB_BASE + (FB_HEIGHT - rows) * FB_STRIDE;

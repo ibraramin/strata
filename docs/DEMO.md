@@ -21,9 +21,9 @@ python3 -m http.server -d Showcase/dist 8000
 - The page needs the local HTTP server (it fetches `vshow.wasm`); `file://`
   does not work. No network is needed after the page loads.
 - Leave the page open but **unbooted** until the intro below. Boot to the
-  shell prompt is tens of millions of emulated instructions (~52M fetched at
-  the captured prompt+`help` moment; the canonical boot-to-`exit` script
-  totals 220,884,459), so give it the few seconds it needs on the demo
+  shell prompt is tens of millions of emulated instructions (the canonical
+  boot-to-`exit` script totals 37,880,076 fetched), so give it the few
+  seconds it needs on the demo
   machine; if the machine is slow, boot during the opening sentence.
 
 ## The 60-second script

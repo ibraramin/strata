@@ -32,12 +32,16 @@ const GPU_SPARK_LEN: u32 = 0x0060100C;
 const GPU_RING_ENTRIES: u32 = 128; // one power-of-two ring (MEMORY-MAP §3 max 256).
 const GPU_RECORD_BYTES: u32 = 32;
 const GPU_RECORD_WORDS: u32 = 8;
+const GPU_OP_FILL: u32 = 1;
+const GPU_OP_SPRITE: u32 = 4;
 const GPU_OP_PRESENT: u32 = 6;
 const GPU_SPARK_SLOTS: u32 = 4;
 const GPU_SPARK_MAX: u32 = 4096;
+const GPU_KEY_OPAQUE: u32 = 0xFFFFFFFF; // SPRITE colour key: copy every source pixel.
 
 static mut GPU_RING: u32 = 0;
 static mut GPU_HEAD: u32 = 0;
+static mut GPU_SCROLL_RECORDS: u32 = 0; // 2 records pre-allocated by gpu_init (no alloc on scroll).
 
 fn gpu_init() {
     let ring: *u8 = mem_alloc(GPU_RING_ENTRIES * GPU_RECORD_BYTES);
@@ -46,6 +50,10 @@ fn gpu_init() {
     }
     GPU_RING = ring as u32;
     GPU_HEAD = 0;
+    let scroll_records: *u8 = mem_alloc(2 * GPU_RECORD_BYTES);
+    if scroll_records != null {
+        GPU_SCROLL_RECORDS = scroll_records as u32;
+    }
     mmio_write32(GPU_RING_BASE, GPU_RING);
     mmio_write32(GPU_RING_SIZE, GPU_RING_ENTRIES);
     mmio_write32(GPU_CMD_HEAD, 0);
@@ -93,6 +101,48 @@ fn gpu_submit(records: *u8, count: u32, flags: u32) -> i32 {
     mmio_write32(GPU_CMD_HEAD, GPU_HEAD);
     mmio_write32(GPU_SUBMIT, 1);
     return 0;
+}
+
+// x | y << 16 packing (MEMORY-MAP §3.1, mirrors OS/apps/libv.vl gpu_xy/gpu_wh).
+fn gpu_xy(x: u32, y: u32) -> u32 {
+    return (x & 0xFFFF) | ((y & 0xFFFF) << 16);
+}
+
+fn gpu_wh(w: u32, h: u32) -> u32 {
+    return (w & 0xFFFF) | ((h & 0xFFFF) << 16);
+}
+
+// True once gpu_init has published the ring and the pre-allocated scroll records.
+fn gpu_ready() -> bool {
+    return GPU_RING != 0 && GPU_SCROLL_RECORDS != 0;
+}
+
+// Console scroll fast path: one submit carrying SPRITE (640 wide, so the dense-packed source
+// stride equals the framebuffer stride; the host snapshots the source before writing, so the
+// overlap with the destination is safe) plus a FILL of the exposed bottom band, plus PRESENT.
+// Returns false when the ring is not ready yet (before gpu_init); the caller then falls back
+// to the CPU pixel loop. Record layout follows the app callers (paint/gputest via libv.vl):
+// SPRITE = [op, src, dst_xy, wh, key]; FILL = [op, xy, wh, colour].
+fn gpu_scroll_up(src_y: u32, h: u32, band_y: u32, band_h: u32) -> bool {
+    if !gpu_ready() {
+        return false;
+    }
+    let words: *u32 = GPU_SCROLL_RECORDS as *u32;
+    var word: u32 = 0;
+    while word < 16 {
+        words[word] = 0;
+        word += 1;
+    }
+    words[0] = GPU_OP_SPRITE;
+    words[1] = FB_BASE + src_y * FB_STRIDE;
+    words[2] = gpu_xy(0, 0);
+    words[3] = gpu_wh(FB_WIDTH, h);
+    words[4] = GPU_KEY_OPAQUE;
+    words[8] = GPU_OP_FILL;
+    words[9] = gpu_xy(0, band_y);
+    words[10] = gpu_wh(FB_WIDTH, band_h);
+    words[11] = COLOR_BG;
+    return gpu_submit(GPU_SCROLL_RECORDS as *u8, 2, 1) == 0;
 }
 
 // syscall 19 — upload a spark program (slot 0–3, 1..4096 bytes) into the device window.

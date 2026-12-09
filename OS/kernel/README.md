@@ -36,7 +36,7 @@ image, and `spawn` re-validates its header at run time (OS §3).
 | `kbd.vl` | keyboard driver: `kbd_init` installs the final `mie` mask (timer bit 0 + keyboard bit 1), `kbd_ack` writes IRQ_ACK, `kbd_pop` reads COUNT before DATA |
 | `disk.vl` | PIO disk driver (MEMORY-MAP §8): LBA + CMD + STATUS + SECTOR_COUNT, `disk_load(lba)`, `disk_word`/`disk_byte` inside the loaded sector |
 | `fs.vl` | VBFS v1 (OS §6): `fs_init` (superblock + table copy + entry validation), `fs_lookup`, `fs_entry_len`, `fs_copy`, `fs_open`/`fs_read`/`fs_close`/`fs_close_all`, `fs_readdir` |
-| `gpu.vl` | GPU driver (OS §7): 128-entry heap ring, `gpu_submit` (records + optional PRESENT, CMD_HEAD/SUBMIT), `gpu_upload_shader` (PROG_SEL/LEN/ADDR/DATA) |
+| `gpu.vl` | GPU driver (OS §7): 128-entry heap ring, `gpu_submit` (records + optional PRESENT, CMD_HEAD/SUBMIT), `gpu_upload_shader` (PROG_SEL/LEN/ADDR/DATA), `gpu_scroll_up`/`gpu_ready` console-scroll fast path |
 | `syscall.vl` | syscall 0–19 dispatch, `-EINVAL` for unknown numbers, `ps`'s ABI §3 32-byte records, spawn-from-disk validation, the boot shell spawn |
 | `sched.vl` | heap-resident PCBs, wait kinds/deadlines, round-robin switch, `sched_block`/`sched_exit`/`sched_reap`, first entry, idle |
 | `bytes.vl` | `load_u32`/`store_u32`: byte-wise little-endian access, safe on unaligned caller buffers |
@@ -144,10 +144,15 @@ image, and `spawn` re-validates its header at run time (OS §3).
   cannot be arrays): glyphs live only in VRAM, so scrolling shifts the text area up by 16 pixel
   rows and clears the bottom band, and redrawing a cell means painting its 128 pixels from the
   font table.
-- Both blits use address accumulators and the scroll copies two words per iteration: a scroll is
-  a 1.19 MB blit (~4–6 M instructions) and a full fill ~6 M. The S7a gate run is ~120 M of its
-  400 M budget; `hexdump /README` alone is ~310 M because it scrolls ~20 times — the parked S9
-  fast path.
+- Scrolling is one GPU ring submit (`gpu_scroll_up` in `gpu.vl`): a full-width SPRITE of the
+  640×464 text area up 16 rows plus a FILL of the bottom band plus PRESENT. Before `gpu_init`
+  publishes the ring, `fb_shift_up_cpu` (the old two-words-per-iteration pixel loop, ~4–6 M
+  instructions per 1.19 MB blit) is the fallback; a full fill is also ~6 M. Measured with
+  `target/release/vrun` (steps are profile-independent): the canonical boot smoke went from
+  228,949,384 to 57,382,277 steps, `hexdump /README` from 435,438,137 to 57,987,435 steps
+  (delta 377,450,702), and the wasmkeys script (`help`/`ls`/`cat /README`/`exit`) from
+  fetched 220,884,459 to fetched 37,880,076 — all with byte-identical framebuffer PNGs
+  (raw RGBA sha256 `03b7ea3b…6b96b` for the wasmkeys script) and transcripts.
 - fd 1 writes go to UART + fbcon; fd 2 writes are fbcon only. Kernel logging uses fd 1. Byte 8
   (backspace) is handled by the console itself — step left and repaint the cell blank — so the
   shell's `\b space \b` sequence erases a glyph instead of drawing `?`.
@@ -164,8 +169,9 @@ and a real app fault still reaches `panic_trap`).
 
 ## Known S7a limits
 
-- The console is pixel-painted: every scroll costs ~4–6 M instructions; output-heavy apps (S7b) want
-  the GPU fill/blit path or a text-grid fast path (S9).
+- Glyphs are still pixel-painted cell by cell, but scrolling goes through the GPU ring
+  (`gpu_scroll_up`); only the pre-`gpu_init` fallback scroll costs ~4–6 M instructions. A
+  text-grid fast path (S9) remains possible for the per-cell painting.
 - The filesystem is read-only and flat: no writes, no directories, no stat.
 - `readdir` returns the full name length even when the caller's buffer is shorter.
 - `read_key` blocking is only exercised by a run whose queue empties *and* refills; a single
