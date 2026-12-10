@@ -2,6 +2,24 @@
 
 ## Current
 
+- **Showcase P4 capabilities polish landed (2026-12-10):** research-first spec recorded
+  before implementation (casual: percent scale with "used" valence; portfolio reviewer:
+  exact fetched numerator preserved for determinism auditability; technical peer: dt stays
+  "instructions fetched" — cap enforced on steps, canonical delta 33 — used-of-cap framing,
+  compile panel never conflated). Page-only 4 files: six `Run <name>` buttons in
+  shell-canonical order (paint/snake/plasma/vtext/gputest/edit, `shell.vl:108`), budget
+  meter `N / 400,000,000 · P% used` (exact BigInt `floor(N/4,000,000)` after closure),
+  `foregroundApp`-tracked teardown (edit: Esc+`y` back-to-back per `edit.vl:411-421`;
+  others `q`; gputest self-exits). Screenshot P4 segment pins button order, dt label,
+  meter format/percent, edit→paint and paint→snake button switches. Closure: BigInt
+  percent, q-branch coverage, stale-copy fixes (README wasm pin, SVG app list, eight-file).
+  Canonical pins + wasm byte-identical (40,558,829 / `1e063461…` / FB `0x027ed128…` /
+  944,356 B `e1ab5db0…`); workspace **570/0/2**; final gate 8/8 (`p4-gate-final2.log`);
+  vision PASS 4/4 + diagram N/A (`p4-vision.txt`, png `e42a5a09…`); panel R1/R2/Q1
+  APPROVED, Q2 evidence-only gaps closed in EOL record. Alignment counter **3**. Next:
+  P5 brag GIF/video + professional README/repo (research-led). Residuals fail-safe:
+  manual `run edit` untracked switch-away timeout, stale-foreground opposite direction,
+  dump-wait transients, pre-existing Phase-C backspace race (constructed, not reproduced).
 - **Showcase P3 browser compile-and-run landed (2026-12-10):** timeboxed `vlang`→wasm32 spike
   PASSED first attempt (no frontend change; lib is BTree-only/host-I/O-free) — reported at a
   stop-gate, then founder GO for the panel. Host-side Rust `vlang` linked into the `vshow` wasm
@@ -338,9 +356,9 @@
    tuning (crossing-only, needs its own fetched-drift gate), `SLOT_COUNT`/`MAX_PROCS`
    unification, plus recorded residuals (exec-harness src over-read, Disk write8/16 wart).
    Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit DONE
-   2026-12-10 (counter reset 10 → 0, now 2 at this EOL)** — see session-state decisions; P2 editor and P3 compile-and-run landed, next is P4 capabilities polish.
+   2026-12-10 (counter reset 10 → 0, now 3 at this EOL)** — see session-state decisions; P2 editor, P3 compile-and-run and P4 capabilities polish landed, next is P5.
    Founder-approved showcase goals in order: P2 in-RAM text editor (done), P3 browser wasm
-   compile-and-run (done), P4 capabilities polish, P5 brag GIF/video + professional
+   compile-and-run (done), P4 capabilities polish (done), P5 brag GIF/video + professional
    README/repo (research-led; see handoff).
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop

@@ -11,6 +11,11 @@ then runs in a fresh session (Reset+Boot; see the note at that segment) and save
 as `/var/tmp/opencode/shots/p2-edit-screen.png` / `p2-edit-dump.png`. The P3 compile-panel
 segment then runs in the same live page (its halt-mode machine is independent of the exhibit
 session's step budget, so no Reset is needed) and saves `/var/tmp/opencode/shots/p3-compile-panel.png`.
+The P4 segment then runs in a fresh Reset+Boot session (the P2 edit segment's session already
+exited with `exit`), asserts all six run buttons in shell order plus the budget-meter format, and
+regresses the edit→paint switch-away (Esc+y teardown) and the paint→snake
+switch-away ('q' teardown via buttons) via the real page buttons, saving
+`/var/tmp/opencode/shots/p4-buttons-meter.png`.
 The sequence is
 the regression gate for the page's run buttons and idle throttle; `--no-plasma` skips it all and
 captures only the shell state.
@@ -32,6 +37,7 @@ import functools
 import hashlib
 import http.server
 import pathlib
+import re
 import socketserver
 import sys
 import threading
@@ -421,6 +427,100 @@ def main() -> int:
                         "compile panel status did not return to 'halted (exit 0)' "
                         f"after restore: {page.inner_text('#compile-status')!r}"
                     )
+
+                # P4: six run buttons + budget meter + edit switch-away
+                # teardown, in a fresh Reset+Boot session (marathon segments
+                # exhaust the previous session's budget; the P2 edit session
+                # also ended with `exit`). The edit→paint switch regresses
+                # the old 'q'-into-edit bug: edit consumes 'q' as text, so
+                # app.js now sends Esc+y for a tracked edit foreground.
+                p4_out = pathlib.Path("/var/tmp/opencode/shots/p4-buttons-meter.png")
+                p4_out.parent.mkdir(parents=True, exist_ok=True)
+
+                page.click("#reset")
+                page.click("#boot")
+                page.wait_for_function(
+                    "() => document.getElementById('terminal').textContent.includes('v-os>')",
+                    timeout=120_000,
+                )
+                p4_exit_base = page.evaluate(
+                    "() => document.getElementById('terminal').textContent"
+                    ".split('exit 0\\nv-os> ').length - 1"
+                )
+
+                run_buttons = page.evaluate(
+                    "() => [...document.querySelectorAll('button[data-run]')]"
+                    ".map((b) => [b.dataset.run, b.textContent.trim()])"
+                )
+                expected_buttons = [
+                    [name, f"Run {name}"]
+                    for name in ("paint", "snake", "plasma", "vtext", "gputest", "edit")
+                ]
+                if run_buttons != expected_buttons:
+                    failures.append(
+                        f"P4 run buttons {run_buttons!r} != shell-canonical {expected_buttons!r}"
+                    )
+
+                meter_labels = page.evaluate(
+                    "() => [...document.querySelectorAll('.meters dt')]"
+                    ".map((d) => d.textContent.trim())"
+                )
+                if "instructions fetched" not in meter_labels:
+                    failures.append(
+                        f"P4 meter dt labels {meter_labels!r} lack 'instructions fetched'"
+                    )
+
+                try:
+                    page.wait_for_function(
+                        "() => { const t = document.getElementById('instr').textContent;"
+                        " return t.includes(' / 400,000,000 · ') && t.endsWith('% used')"
+                        " && parseInt(t.replace(/,/g, ''), 10) > 0; }",
+                        timeout=120_000,
+                    )
+                except Exception:
+                    print_diagnostics(page, "P4 budget meter did not show a fetched count > 0")
+                    raise
+                meter_text = page.inner_text("#instr").strip()
+                meter_match = re.match(r"^([\d,]+) / 400,000,000 · (\d+)% used$", meter_text)
+                if not meter_match:
+                    failures.append(f"P4 budget meter {meter_text!r} does not match the expected format")
+                else:
+                    meter_count = int(meter_match.group(1).replace(",", ""))
+                    meter_pct = int(meter_match.group(2))
+                    if meter_count <= 0:
+                        failures.append(f"P4 budget meter count is not > 0: {meter_text!r}")
+                    if meter_pct != meter_count // 4_000_000:
+                        failures.append(
+                            f"P4 budget meter percent {meter_pct} != floor({meter_count}/4,000,000): {meter_text!r}"
+                        )
+                    print(f"p4-meter: {meter_text!r}")
+
+                page.click("button[data-run='edit']")
+                page.wait_for_timeout(3000)  # same in-edit signal as the P2 segment
+                page.click("button[data-run='paint']")
+                wait_for_terminal(
+                    page,
+                    "edit: exited (RAM buffer discarded, nothing saved)",
+                    "P4 edit->paint switch: edit did not exit via Esc+y",
+                )
+                wait_for_terminal(page, "paint: 4 scenes", "P4 edit->paint switch: paint did not run")
+                page.wait_for_timeout(2500)
+                capture(page, "p4-paint", p4_out, 8, failures)
+                # Non-edit teardown via buttons: clicking snake while paint
+                # is foreground sends 'q' (Phase B), paint quits, and snake
+                # launches via the injected `run snake` line. Snake with no
+                # heading established does not self-advance (snake.vl), so
+                # the keyboard 'q' below reliably quits it.
+                page.click("button[data-run='snake']")
+                wait_for_terminal(
+                    page,
+                    "snake: 20x15, w/a/s/d move, q quits",
+                    "P4 paint->snake switch: snake did not run after button 'q' teardown of paint",
+                )
+                page.keyboard.press("q")
+                # base+3: edit exit (Esc+y), paint exit (button Phase-B 'q'),
+                # snake exit (keyboard 'q').
+                wait_for_exit(page, p4_exit_base + 3)
 
             browser.close()
     finally:

@@ -69,7 +69,7 @@ Status codes (shared by `vshow_step` and `vshow_create`):
 | `2` | halted with a non-zero status |
 | `3` | unhandled trap |
 | `4` | deadlock: WFI with no interrupt source that can wake it (ISA §8) |
-| `5` | the session's instruction budget (`MAX_STEPS = 400_000_000`) was reached |
+| `5` | the session's machine-step budget (`MAX_STEPS = 400_000_000`) was reached |
 | `-1` | no session, boot failure or internal error |
 
 ### Compile & run panel
@@ -143,7 +143,7 @@ sizes only, goldens re-pinned (the +336 FS step leaves transcript/framebuffer un
 | framebuffer FNV-1a | `0x027ed1286146cb45` | `0x027ed1286146cb45` |
 | instructions fetched | `40,558,829` | `40,558,829` |
 | disk | 265 sectors / 135,680 B, 8 files | 265 sectors / 135,680 B, 8 files (embedded) |
-| wasm | 331,393 B, sha256 `035d2b8ea2520aa9f0b2b20d01bfdb5979176eccd58a62b17b1d26e3fd52414d` | same module |
+| wasm | 944,356 B, sha256 `e1ab5db0453c1fe5c6c5565a2e3396587f7b018304fcd11bebbc9e50ef94c339` | same module |
 | halt | exit 0 | status 1 (halt 0) |
 
 `vshow_instr_count` is the fetched count. `vrun`'s `steps` counter also includes WFI-wake retires,
@@ -167,8 +167,22 @@ architecture docs and no external resources. `web/app.js`:
   throttle — the machine state is untouched; the step loop is simply not called. Before the shell
   prints its prompt the throttle never engages, so boot always runs to completion.
 
-Buttons: **Boot**, **Reset**, **Run paint**, **Run plasma**, **Run snake**. The run buttons queue
-`run <app>\n` on the emulated keyboard, exactly like `vrun --keys`.
+Buttons: **Boot**, **Reset**, then all six run buttons in shell-canonical order (the order the
+shell's `help` lists in `OS/apps/shell.vl`): **Run paint**, **Run snake**, **Run plasma**,
+**Run vtext**, **Run gputest**, **Run edit**. The run buttons queue `run <app>\n` on the emulated
+keyboard, exactly like `vrun --keys`, after waiting for (or asking any foreground app to quit back
+to) the shell prompt first. Switching away from an app started via these buttons sends that app's
+quit key: `q` for paint/snake/plasma/vtext (gputest self-exits), but **Esc then `y`** for edit —
+edit consumes `q` as inserted text, while its Esc path quits immediately when unmodified and
+treats the following `y` as the discard-confirm when modified. Residual: an edit started by typing
+`run edit` manually in the terminal is not tracked as the button foreground, so switching away
+then fails safe (the page times out and injects nothing) rather than corrupting the editor.
+
+The instruction meter shows fetched instruction words against the session cap as
+`N / 400,000,000 · P% used` (percent = floor(N / 4,000,000), capped at 100). Honest wording: the
+numerator is the fetched count, while the 400,000,000 cap is `vshow`'s `MAX_STEPS` enforced on
+machine steps (`Showcase/vshow/src/lib.rs`); the fetched-vs-steps delta is tiny (canonical 33) and
+the trace pane note explains the difference.
 
 ## Tests
 
@@ -189,8 +203,11 @@ independent instance — byte-identical transcript and framebuffer plus an ident
 `s8-web.png`, then runs `plasma`, asserts a full-screen shader frame (≥ 64 canvas colours) and
 captures `s8-web-plasma.png`. The regression also includes an edit segment in a fresh Reset
 session (Reset+Boot, since the preceding segments exhaust the session step budget), with a
-Ctrl+S dump capture (`p2-edit-screen.png` / `p2-edit-dump.png`). It fails on any page/console
-error — the screenshot gate is evidence, not decoration.
+Ctrl+S dump capture (`p2-edit-screen.png` / `p2-edit-dump.png`), and a P4 segment in a fresh
+Reset+Boot session asserting the six run buttons in shell order, the budget-meter format
+(`N / 400,000,000 · P% used`), and the edit→paint switch-away (Esc+y teardown) via the real buttons
+(`p4-buttons-meter.png`). It fails on any page/console error — the screenshot gate is evidence, not
+decoration.
 
 Native unit tests (`cargo test -p vshow`) pin terminal status paths 2 (halt-nonzero), 3 (unhandled trap) and 4 (deadlock) with synthetic `vasm`-assembled images, while the status-5 budget test is `#[ignore]`d because it runs 400M steps and must be run explicitly in the release profile (`cargo test --release -p vshow --lib tests::budget_exhaustion_reports_status_5 -- --ignored --exact --nocapture`).
 

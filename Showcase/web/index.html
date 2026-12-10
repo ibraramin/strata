@@ -34,8 +34,11 @@
           <button id="reset" type="button">Reset</button>
           <span class="divider" aria-hidden="true"></span>
           <button type="button" data-run="paint">Run paint</button>
-          <button type="button" data-run="plasma">Run plasma</button>
           <button type="button" data-run="snake">Run snake</button>
+          <button type="button" data-run="plasma">Run plasma</button>
+          <button type="button" data-run="vtext">Run vtext</button>
+          <button type="button" data-run="gputest">Run gputest</button>
+          <button type="button" data-run="edit">Run edit</button>
         </div>
         <p class="hint">
           Boot the machine, click the screen and type — keystrokes are queued on the emulated
@@ -45,7 +48,7 @@
         </p>
         <dl class="meters">
           <div><dt>state</dt><dd id="state">idle</dd></div>
-          <div><dt>instructions fetched</dt><dd id="instr">0</dd></div>
+          <div><dt>instructions fetched</dt><dd id="instr">0 / 400,000,000 · 0% used</dd></div>
           <div><dt>framebuffer</dt><dd id="fb">640 × 480 · RGBA8</dd></div>
         </dl>
       </div>
@@ -145,7 +148,7 @@ fn main() -> i32 {
 
             <rect x="150" y="10" width="420" height="58" rx="8" class="box app"></rect>
             <text x="360" y="34" class="label" text-anchor="middle">apps — V-lang</text>
-            <text x="360" y="52" class="sub" text-anchor="middle">paint · snake · plasma · vtext · shell</text>
+            <text x="360" y="52" class="sub" text-anchor="middle">paint · snake · plasma · vtext · gputest · edit · shell</text>
 
             <line x1="360" y1="68" x2="360" y2="94" class="edge" marker-end="url(#arrow)"></line>
 
@@ -213,7 +216,7 @@ fn main() -> i32 {
 
           <h3>What to try</h3>
           <ul>
-            <li><code>help</code> lists the shell commands; <code>ls</code> shows the seven-file disk.</li>
+            <li><code>help</code> lists the shell commands; <code>ls</code> shows the eight-file disk.</li>
             <li><code>run plasma</code> compiles nothing at run time — it uploads the shader the build
               produced and shades 640 × 480 pixels on the emulated GPU.</li>
             <li><code>run snake</code> uses the timer and the keyboard queue; <code>w/a/s/d</code>

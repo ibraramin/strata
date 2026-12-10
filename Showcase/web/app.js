@@ -18,6 +18,10 @@ const CHUNK_STEPS = 500_000;   // ~15–25 ms of emulation per call
 const STEP_MS = 28;            // emulation budget per animation frame
 const RENDER_MS = 60;          // repaint at most ~16 Hz
 const IDLE_MS = 1000;          // stop stepping after this long without console output
+// Session cap shown by the budget meter. The cap is vshow's MAX_STEPS enforced on steps
+// (vshow/src/lib.rs:66,140) while the meter numerator is fetched words; the delta is tiny
+// (canonical 33) and the trace pane note already explains fetched-vs-steps.
+const SESSION_CAP = 400_000_000;
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -59,6 +63,7 @@ let transcriptText = '';
 let lastRender = 0;
 let dirty = true;
 let bootRequested = false;     // Boot clicked before the module finished instantiating
+let foregroundApp = null;      // app last launched by a run button (quit-key choice on switch-away)
 let idle = false;              // stopped stepping because the machine produced no output
 let lastActivity = performance.now();
 let sawPrompt = false;         // V-OS reached its shell at least once
@@ -152,7 +157,9 @@ function updateStatus() {
   if (!exportsRef) return;
   const count = exportsRef.vshow_instr_count();
   if (count !== lastInstr) {
-    el.instr.textContent = count.toLocaleString('en-US');
+    const pct = Math.min(100, Number(count / 4_000_000n));
+    el.instr.textContent =
+      `${count.toLocaleString('en-US')} / ${SESSION_CAP.toLocaleString('en-US')} · ${pct}% used`;
     lastInstr = count;
   }
   if (sessionStatus === 0) {
@@ -191,6 +198,7 @@ let runGeneration = 0;
 
 function resetMachine() {
   runGeneration++; // cancel any pending run-button sequence
+  foregroundApp = null;
   if (!exportsRef) return;
   sessionStatus = exportsRef.vshow_reset();
   started = false;
@@ -381,7 +389,22 @@ for (const button of document.querySelectorAll('button[data-run]')) {
       // Phase B: a foreground app may be running (and swallowing the typed
       // `run ...` line into itself); ask it to quit, then wait for the shell.
       if (!prompt) {
-        exportsRef.vshow_key(113); // 'q'
+        // Quit keys differ per foreground app. 'q' (113) quits
+        // paint/plasma/snake/vtext (gputest self-exits), but edit consumes
+        // 'q' as inserted text: edit.vl's Esc path (411-421) quits when
+        // unmodified, and when modified consumes the following byte as the
+        // discard-confirm ('y' quits, anything else cancels — harmless when
+        // unmodified). Send Esc then 'y' back-to-back in one synchronous
+        // loop, never with a delay between them, so edit's short poll window
+        // sees 'y' as the confirm byte. Residual: an app started by typing
+        // `run edit` manually in the terminal is not tracked in
+        // foregroundApp, so switch-away then fails safe (times out, injects
+        // nothing) rather than corrupting the editor.
+        if (foregroundApp === 'edit') {
+          for (const byte of [27, 121]) exportsRef.vshow_key(byte); // Esc, then 'y'
+        } else {
+          exportsRef.vshow_key(113); // 'q'
+        }
         prompt = await waitForShellPrompt(20000, generation);
       }
       if (generation !== runGeneration) return;
@@ -403,6 +426,7 @@ for (const button of document.querySelectorAll('button[data-run]')) {
       if (!prompt || !atShellPrompt()) return;
       const line = `run ${button.dataset.run}\n`;
       for (const byte of encoder.encode(line)) exportsRef.vshow_key(byte);
+      foregroundApp = button.dataset.run;
       started = true;
       running = true;
       dirty = true;

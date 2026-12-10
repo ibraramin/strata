@@ -5,6 +5,25 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — showcase capabilities polish: all-app buttons + budget meter (2026-12-10)
+
+- Research-first presentation spec (per viewer type, recorded in the P4 handoff):
+  meter shows `N / 400,000,000 · P% used` under the unchanged `instructions fetched`
+  label — the numerator is fetched words while the cap is `MAX_STEPS` enforced on
+  machine steps (canonical delta 33, disclosed in code/README/trace note) — and the
+  six run buttons keep exact `Run <name>` labels in shell-canonical order.
+- All six guest apps are now launchable by button (**Run paint/snake/plasma/vtext/
+  gputest/edit** after Boot/Reset), joining the machine controls behind the divider.
+  Switching away from a button-launched app sends its real quit key: `q` for
+  paint/snake/plasma/vtext (gputest self-exits), but Esc+`y` back-to-back for `edit`,
+  which consumes `q` as inserted text. A manually typed `run edit` is not tracked, so
+  switching away then fails safe (timeout, nothing injected) — documented residual.
+- `screenshot.py` P4 segment (fresh Reset+Boot session) asserts button order/labels,
+  the meter label + format + percent, and both button switch-aways (edit→paint via
+  Esc+y, paint→snake via q). Panel closure: exact BigInt percent math, stale-copy
+  fixes (wasm pin, SVG app list, eight-file disk). Page-only change: canonical pins
+  and the wasm module are byte-identical to P3 (fetched 40,558,829, wasm 944,356 B).
+
 ### Added — browser compile-and-run panel (host-side vlang→wasm32, halt-mode session) (2026-12-10)
 
 - Timeboxed spike passed on the first attempt: the `vlang` library compiles for
