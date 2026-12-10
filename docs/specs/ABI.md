@@ -1,6 +1,7 @@
-# ABI & Image Format v1.1 (FROZEN)
+# ABI & Image Format v1.2 (FROZEN)
 
-Status: **frozen v1.1 (S0; v1.1 = ADR-0003 additive minor bump: syscall 20 `poll_key`, error −8)**.
+Status: **frozen v1.2 (S0; v1.2 = ADR-0004 additive minor bump: syscalls 21 `wait_gen`, 22
+`pid_gen`; v1.1 was ADR-0003 syscall 20 `poll_key`, error −8)**.
 Changes require an ADR in `docs/adr/` + a version bump in this header.
 Covers the binary image header, boot protocol, calling convention, syscall ABI, and the build
 pipeline contract. Instruction semantics: ISA.md. Devices: MEMORY-MAP.md. The CLI surface is
@@ -72,7 +73,7 @@ FDs: `1` = serial+fbcon (mirrored), `2` = fbcon only, `3+` = files. `0` is inval
 | 6 | read | a0 = fd, a1 = buf ptr, a2 = len | bytes read (0 = EOF) or negative error |
 | 7 | close | a0 = fd | 0 or negative error |
 | 8 | spawn | a0 = path ptr (absolute `/name`) | pid ≥ 1 or negative error |
-| 9 | wait | a0 = pid | exit status or negative error |
+| 9 | wait | a0 = pid | exit status or negative error; binds the pid's current holder generation implicitly (ADR-0004) |
 | 10 | time | — | ticks since boot (i32, wraps) |
 | 11 | alloc | a0 = bytes | pointer to 4-byte-aligned block, or 0 |
 | 12 | free | a0 = block ptr | 0 |
@@ -84,10 +85,14 @@ FDs: `1` = serial+fbcon (mirrored), `2` = fbcon only, `3+` = files. `0` is inval
 | 18 | meminfo | a0 = buffer ptr (2 × u32: used, free) | 0 or negative error |
 | 19 | gpu_upload_shader | a0 = slot (0–3), a1 = program ptr, a2 = byte length | 0 or negative error |
 | 20 | poll_key | — | next byte 0–255, or −8 EAGAIN if the queue is empty (never blocks) |
+| 21 | wait_gen | a0 = pid, a1 = generation (≥ 1) | exit status or negative error; the generation must exactly match the pid's current holder or the call returns −7 ECHILD immediately and never blocks (ADR-0004) |
+| 22 | pid_gen | a0 = pid | the generation of the pid's current holder (> 0), or −7 ECHILD if there is no holder (ADR-0004) |
 
 Error values: `-1` ENOENT, `-2` EBADF, `-3` ENOMEM, `-4` EINVAL, `-5` EBUSY, `-6` ENOSPC,
 `-7` ECHILD (wait on non-child / unknown pid), `-8` EAGAIN (`poll_key` on an empty queue).
-New syscalls are append-only (20, 21, …).
+New syscalls are append-only (20, 21, …). Syscalls 21/22 reuse −7 ECHILD; no new error code
+(ADR-0004). Syscall 9 (`wait`) is unchanged: it binds the pid's current holder generation
+implicitly, whereas `wait_gen` (21) requires the caller to name that generation exactly.
 
 `ps` entry format (32 bytes, packed): `pid u32`, `state u32` (0 FREE, 1 READY, 2 RUNNING,
 3 WAITING, 4 ZOMBIE), `name[16]` (NUL-padded), `slot u32`, `exit_code u32`.

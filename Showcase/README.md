@@ -143,24 +143,24 @@ and +19,202 after FS hardening, which left transcript and framebuffer byte-ident
 +148 B (snake +232 B), so the transcript differs in the boot `syscalls:` line, the `disk:`
 sector count and the `ls` sizes only; goldens re-pinned — and +217,733 after two-class
 register allocation (`s0`–`s5` for barrier-crossing intervals; cumulative fetched chain:
-37,933,892 +98,125 (poll_key) = 38,032,017, +217,733 (regalloc `s0`–`s5`) = 38,249,750, +336 (FS reserved-name check/boot path), +2,245,529 (`edit` app + shell help/disk) = 40,495,615, +19,780 (`edit` burst-batched key loop, +240 B image) = 40,515,395, +4,136 (`edit` 80-col line-length guard, +48 B image) = 40,519,531, +39,298 (`edit` join guard, `ls` edit size 22404→22866 B, disk 264→265 sectors) = 40,558,829, +378,938 (OS/fs/README edit app-list fix, +31 B) = 40,937,767);
+37,933,892 +98,125 (poll_key) = 38,032,017, +217,733 (regalloc `s0`–`s5`) = 38,249,750, +336 (FS reserved-name check/boot path), +2,245,529 (`edit` app + shell help/disk) = 40,495,615, +19,780 (`edit` burst-batched key loop, +240 B image) = 40,515,395, +4,136 (`edit` 80-col line-length guard, +48 B image) = 40,519,531, +39,298 (`edit` join guard, `ls` edit size 22404→22866 B, disk 264→265 sectors) = 40,558,829, +378,938 (OS/fs/README edit app-list fix, +31 B) = 40,937,767, +227,780 (ADR-0004 `wait_gen`/`pid_gen` syscalls 21/22; `libv`/shell growth, disk 265→270 sectors) = 41,165,547);
 the regalloc step's per-function save/restore slots grow every app image (kernel +856 B,
 disk 218→220 sectors), so its transcript diff is the `disk:` sector count and the `ls`
 sizes only, goldens re-pinned (the +336 FS step leaves transcript/framebuffer unchanged):
 
 | | native `vrun` | wasm `vshow` |
 |---|---|---|
-| transcript sha256 | `7c9f140cf7c0db3ac98f3b9a4f8575fbcf851b6235cfb46f2f2a142436d2bdf6` | `7c9f140cf7c0db3ac98f3b9a4f8575fbcf851b6235cfb46f2f2a142436d2bdf6` (byte-identical) |
-| transcript FNV-1a | `0xa4906126db4382c4` | `0xa4906126db4382c4` |
-| framebuffer FNV-1a | `0x7c3286993036d665` | `0x7c3286993036d665` |
-| instructions fetched | `40,937,767` | `40,937,767` |
-| disk | 265 sectors / 135,680 B, 8 files | 265 sectors / 135,680 B, 8 files (embedded) |
-| wasm | 945,681 B, sha256 `812e6963767debc00c4b0cdf3473783dbef7838ac06a93311867b07ce9218b42` | same module |
+| transcript sha256 | `6a3463d880de0e02f308a9e693c14225419972336f6fc049608c67eb225fc331` | `6a3463d880de0e02f308a9e693c14225419972336f6fc049608c67eb225fc331` (byte-identical) |
+| transcript FNV-1a | `0x3c1e22b53ea71c98` | `0x3c1e22b53ea71c98` |
+| framebuffer FNV-1a | `0xf1dcfcf9a8c42be5` | `0xf1dcfcf9a8c42be5` |
+| instructions fetched | `41,165,547` | `41,165,547` |
+| disk | 270 sectors / 138,240 B, 8 files | 270 sectors / 138,240 B, 8 files (embedded) |
+| wasm | 951,497 B, sha256 `e733ff58f637bcd92a492061e191d1fd9ee047de6f2a0b3a937fadce7bb8d1a8` | same module |
 | halt | exit 0 | status 1 (halt 0) |
 
 `vshow_instr_count` is the fetched count. `vrun`'s `steps` counter also includes WFI-wake retires,
 which retire without a fetch (`Cpu/README.md` v1 semantics note 9); the canonical run shows
-`steps=40,937,800`, `fetched=40,937,767` (was `220,884,459` fetched before the GPU scroll submit; the +2,848 since is the wait pid-generation kernel paths, and word-wise `__memcpy` added a further +31,766 fetched — every app image +52 B; FS hardening added a further +19,202 fetched — transcript/framebuffer unchanged; ADR-0003 `poll_key` added a further +98,125 fetched — every app image +148 B (snake +232 B), disk 214→218 sectors, transcript/framebuffer re-pinned; two-class regalloc `s0`–`s5` added a further +217,733 fetched — per-function save/restore slots grow every app image, disk 218→220 sectors, transcript/framebuffer re-pinned; FS reserved-name check/boot path added a further +336 fetched — transcript/framebuffer unchanged; the `edit` app (with shell help/disk changes) added a further +2,245,529 fetched — disk 220→264 sectors, 8 files, transcript/framebuffer re-pinned; the `edit` burst-batched key loop added a further +19,780 fetched — `ls` edit size 22116→22356 B only, transcript/framebuffer re-pinned; the `edit` 80-col line-length guard added a further +4,136 fetched — `ls` edit size 22356→22404 B only, transcript/framebuffer re-pinned; the `edit` join guard added a further +39,298 fetched — `ls` edit size 22404→22866 B, disk 264→265 sectors, transcript/framebuffer re-pinned; the `OS/fs/README` edit app-list fix added a further +378,938 fetched — `ls` size and `cat /README` output changed (file +31 B, now 720 B), transcript/framebuffer re-pinned).
+`steps=41,165,580`, `fetched=41,165,547` (was `220,884,459` fetched before the GPU scroll submit; the +2,848 since is the wait pid-generation kernel paths, and word-wise `__memcpy` added a further +31,766 fetched — every app image +52 B; FS hardening added a further +19,202 fetched — transcript/framebuffer unchanged; ADR-0003 `poll_key` added a further +98,125 fetched — every app image +148 B (snake +232 B), disk 214→218 sectors, transcript/framebuffer re-pinned; two-class regalloc `s0`–`s5` added a further +217,733 fetched — per-function save/restore slots grow every app image, disk 218→220 sectors, transcript/framebuffer re-pinned; FS reserved-name check/boot path added a further +336 fetched — transcript/framebuffer unchanged; the `edit` app (with shell help/disk changes) added a further +2,245,529 fetched — disk 220→264 sectors, 8 files, transcript/framebuffer re-pinned; the `edit` burst-batched key loop added a further +19,780 fetched — `ls` edit size 22116→22356 B only, transcript/framebuffer re-pinned; the `edit` 80-col line-length guard added a further +4,136 fetched — `ls` edit size 22356→22404 B only, transcript/framebuffer re-pinned; the `edit` join guard added a further +39,298 fetched — `ls` edit size 22404→22866 B, disk 264→265 sectors, transcript/framebuffer re-pinned; the `OS/fs/README` edit app-list fix added a further +378,938 fetched — `ls` size and `cat /README` output changed (file +31 B, now 720 B), transcript/framebuffer re-pinned; ADR-0004 `wait_gen`/`pid_gen` (syscalls 21/22) added a further +227,780 fetched — `libv`/shell growth, disk 265→270 sectors, transcript/framebuffer re-pinned).
 Both machines expose the same fetched count.
 
 ## The page
@@ -248,5 +248,5 @@ Native unit tests (`cargo test -p vshow`) pin terminal status paths 2 (halt-nonz
   smoke gate).
 - The kernel and disk images are compiled in; changing the OS changes the wasm hash.
 - One session per page load: `MAX_STEPS` (400 M) bounds a runaway program, and `Reset` always
-  recovers. The canonical boot-to-`exit` script spends 40,937,767 of it.
+  recovers. The canonical boot-to-`exit` script spends 41,165,547 of it.
 - The trace is a 32-entry ring, formatted on demand; the full native trace remains `vrun --trace`.

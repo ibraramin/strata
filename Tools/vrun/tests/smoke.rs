@@ -183,9 +183,9 @@ fn fetched_count(output: &Output) -> u64 {
 /// they must survive the shared-`vmachine` extraction unchanged.
 #[test]
 fn parity_golden_canonical_script_matches_pinned_constants() {
-    const TRANSCRIPT_FNV: u64 = 0xa490_6126_db43_82c4;
-    const FRAMEBUFFER_FNV: u64 = 0x7c32_8699_3036_d665;
-    const FETCHED: u64 = 40_937_767;
+    const TRANSCRIPT_FNV: u64 = 0x3c1e_22b5_3ea7_1c98;
+    const FRAMEBUFFER_FNV: u64 = 0xf1dc_fcf9_a8c4_2be5;
+    const FETCHED: u64 = 41_165_547;
 
     let root = workspace();
     // Held for the whole test body: the run must not overlap a rival rebuild of build/.
@@ -519,7 +519,7 @@ fn snake_poll_key_accepted_a_after_up_turns_left_frame_pinned() {
 
 /// Poll-key syscall-level probe (gaps 3+4): one boot on a custom temp disk (waitgen pattern —
 /// shell image from the OS build plus the probe fixture packed in, never the shipped disk).
-/// The probe polls twice, then issues raw syscall 21, then `sys_exit(0)`. Keys are exactly
+/// The probe polls twice, then issues raw syscall 23, then `sys_exit(0)`. Keys are exactly
 /// `run probe\n\0`: the queued NUL is poll0's byte (0, not EAGAIN), and the drained queue
 /// makes poll1 return -8. A trailing shell `exit\n` cannot be queued here — `--keys` preloads
 /// the whole queue at boot, so those bytes would be consumed by poll1 as `e` (101) instead of
@@ -527,7 +527,7 @@ fn snake_poll_key_accepted_a_after_up_turns_left_frame_pinned() {
 /// shell's `exit 0` line and the run then ends on the budget (shell starved), as in Run A.
 /// `put_i32` (libv) renders -8/-4 as `-8`/`-4`, pinned by the fragments below.
 #[test]
-fn poll_key_probe_reports_nul_empty_and_unknown_syscall_21() {
+fn poll_key_probe_reports_nul_empty_and_unknown_syscall_23() {
     let root = workspace();
     // Held for the whole test body: the run must not overlap a rival rebuild of build/.
     let _build = build_os(&root);
@@ -597,7 +597,7 @@ fn poll_key_probe_reports_nul_empty_and_unknown_syscall_21() {
         err.contains("instruction budget exhausted"),
         "probe run must end on the budget, not a trap:\n{err}"
     );
-    for fragment in ["poll0=0", "poll1=-8", "sys21=-4", "exit 0"] {
+    for fragment in ["poll0=0", "poll1=-8", "sys23=-4", "exit 0"] {
         assert!(
             transcript.contains(fragment),
             "probe transcript is missing `{fragment}`\ntranscript:\n{transcript}"
@@ -983,5 +983,126 @@ fn wait_pid_reuse_cannot_collect_stale_child() {
     assert!(
         !transcript.contains("wait3=7"),
         "waiter collected the stale child's status\ntranscript:\n{transcript}"
+    );
+}
+
+/// Same-parent stale generation (ADR-0004): sameparent spawns genchild7 (sleeps, then exit 7),
+/// snapshots its generation via `pid_gen`, and reaps it via `wait_gen` with that exact
+/// generation (blocking while the child sleeps). It then spawns genchild9 (sleeps 40 ticks,
+/// then exit 9) into the reused pid (asserted `same=1`) and snapshots the new generation: a
+/// `wait_gen` with the *stale* generation — and one with generation 0 — must return -ECHILD
+/// (-7) immediately while the child is still alive (transcript ordering against the child's
+/// post-sleep marker proves it never blocked, never reaped 9), while `wait_gen` with the
+/// current generation blocks and reaps 9, and `pid_gen` on the reaped pid returns -7.
+/// Temp-disk harness cloned from `wait_pid_reuse_cannot_collect_stale_child` (ad-hoc disk;
+/// shipped goldens untouched by fixture).
+#[test]
+fn wait_same_parent_stale_generation_cannot_reap() {
+    let root = workspace();
+    // Held for the whole test body: the run must not overlap a rival rebuild of build/.
+    let _build = build_os(&root);
+
+    let tmp = PathBuf::from(format!("/var/tmp/opencode/waitgen-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(tmp.join("fs")).expect("creates the sameparent temp fs tree");
+
+    // sameparent sits at slot 5 (0x00150000); genchild7/genchild9 share slot 6 (run sequentially).
+    for (name, base) in [
+        ("sameparent", "0x00150000"),
+        ("genchild7", "0x00160000"),
+        ("genchild9", "0x00160000"),
+    ] {
+        let output = vrun()
+            .args(["lang", "build"])
+            .arg(root.join("tests/waitgen").join(format!("{name}.vl")))
+            .arg("-o")
+            .arg(tmp.join(format!("{name}.vbin")))
+            .arg("--base")
+            .arg(base)
+            .output()
+            .expect("runs vrun lang build");
+        assert!(
+            output.status.success(),
+            "building {name} failed\nstderr:\n{}",
+            stderr(&output)
+        );
+    }
+
+    fs::copy(root.join("build/apps/shell.vbin"), tmp.join("fs/shell"))
+        .expect("copies shell.vbin into the temp fs tree");
+    for name in ["sameparent", "genchild7", "genchild9"] {
+        fs::copy(tmp.join(format!("{name}.vbin")), tmp.join("fs").join(name))
+            .expect("copies a test app into the temp fs tree");
+    }
+    let disk = tmp.join("disk.img");
+    let pack = vrun()
+        .args(["disk", "pack"])
+        .arg(tmp.join("fs"))
+        .arg("-o")
+        .arg(&disk)
+        .output()
+        .expect("runs vrun disk pack");
+    assert!(
+        pack.status.success(),
+        "vrun disk pack failed\nstderr:\n{}",
+        stderr(&pack)
+    );
+
+    let output = vrun()
+        .arg("run")
+        .arg(root.join("build/kernel.vbin"))
+        .args(["--headless", "--max-instr", "400000000", "--keys"])
+        .arg("run sameparent\\nexit\\n")
+        .arg("--disk")
+        .arg(&disk)
+        .output()
+        .expect("runs vrun run");
+    let transcript = stdout(&output);
+    let status = output.status;
+    let err = stderr(&output);
+    let _ = fs::remove_dir_all(&tmp);
+
+    assert!(
+        status.success(),
+        "sameparent run exited {:?}\nstderr:\n{err}\ntranscript:\n{transcript}",
+        status.code()
+    );
+    assert!(
+        transcript.contains("first=7"),
+        "exact-generation wait_gen must reap genchild7's status 7\ntranscript:\n{transcript}"
+    );
+    assert!(
+        transcript.contains("same=1"),
+        "genchild9 must reuse genchild7's pid (the stale check is a same-pid ABA)\ntranscript:\n{transcript}"
+    );
+    assert!(
+        transcript.contains("stale=-7"),
+        "stale-generation wait_gen must return -ECHILD\ntranscript:\n{transcript}"
+    );
+    assert!(
+        transcript.contains("badgen=-7"),
+        "generation 0 wait_gen must return -ECHILD\ntranscript:\n{transcript}"
+    );
+    assert!(
+        transcript.contains("current=9"),
+        "current-generation wait_gen must reap genchild9's status 9\ntranscript:\n{transcript}"
+    );
+    assert!(
+        transcript.contains("free=-7"),
+        "pid_gen on the reaped (free) pid must return -ECHILD\ntranscript:\n{transcript}"
+    );
+    let stale_at = transcript.find("stale=-7").expect("stale line present");
+    let marker_at = transcript
+        .find("genchild9 running")
+        .expect("genchild9 marker present");
+    let current_at = transcript.find("current=9").expect("current line present");
+    assert!(
+        stale_at < marker_at && marker_at < current_at,
+        "stale=-7 must print before the sleeping child's marker and current=9 after it \
+         (stale returned immediately; current blocked and reaped)\ntranscript:\n{transcript}"
+    );
+    assert!(
+        !transcript.contains("stale=9") && !transcript.contains("badgen=9") && !transcript.contains("same=0"),
+        "a stale/bad-generation wait_gen collected the reused pid's status, or the pid was not reused\ntranscript:\n{transcript}"
     );
 }

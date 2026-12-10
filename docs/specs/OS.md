@@ -1,7 +1,8 @@
-# V-OS v1.1 (FROZEN)
+# V-OS v1.2 (FROZEN)
 
-Status: **frozen v1.1 (S0; contract-panel revisions folded in before S1; v1.1 = ADR-0003 additive
-minor bump: syscall 20 `poll_key` + snake self-advance)**. Changes require an ADR +
+Status: **frozen v1.2 (S0; contract-panel revisions folded in before S1; v1.2 = ADR-0004 additive
+minor bump: syscalls 21 `wait_gen`, 22 `pid_gen`; v1.1 was ADR-0003 syscall 20 `poll_key` +
+snake self-advance)**. Changes require an ADR +
 a version bump in this header. Kernel, drivers, shell, and apps are written in V-lang (assembly only
 for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMORY-MAP.md, ABI.md.
 
@@ -62,9 +63,17 @@ for boot/trap shims per the language contract). Machine contracts: ISA.md, MEMOR
   States: FREE=0, READY=1, RUNNING=2, WAITING=3, ZOMBIE=4. `wait(pid)` reaps zombies; `exit` frees
   non-shell slots.
 - Kernel is single-threaded on one stack; interrupts are disabled in the trap handler; all
-  scheduling happens at trap exit. Blocking kernel calls: `read_key`, `wait`, `sleep` — each yields
+  scheduling happens at trap exit. Blocking kernel calls: `read_key`, `wait`, `wait_gen`
+  (exact match only — next bullet), `sleep` — each yields
   in a loop. `poll_key` (syscall 20, ADR-0003) is explicitly non-blocking — it returns −8 EAGAIN
   on an empty queue instead of yielding — and is not a blocking kernel call.
+- `wait_gen(pid, gen)` (syscall 21, ADR-0004) is the generation-exact form of `wait`: the named
+  generation must exactly match the generation of the pid's current holder, otherwise the call
+  returns −7 ECHILD immediately and never blocks; on an exact match it reaps a zombie or blocks
+  exactly like `wait` (syscall 9 unchanged, binding the current holder implicitly). `pid_gen(pid)`
+  (syscall 22) is a non-blocking snapshot query returning the generation of the pid's current
+  holder at the call instant (> 0, or −7 ECHILD when there is no holder); that generation is
+  stable while the holder stays alive and unreaped.
 - `spawn` validates: magic/version, `load_addr == slot base`, payload within 49,128 B
   (48 KiB − 24 B header), entry 4-byte aligned and inside the image. Any mismatch → `-EINVAL`
   (or panic at boot for shell).

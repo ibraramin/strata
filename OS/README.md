@@ -56,7 +56,7 @@ A run **without** `--disk` (or with an unreadable/foreign image) panics in `fs_i
 | `kernel/disk.vl` | PIO disk driver (MEMORY-MAP §8): LBA/CMD/STATUS/SECTOR_COUNT, 512-byte DATA window, sector loads |
 | `kernel/fs.vl` | VBFS v1 (OS §6): superblock + 64-entry table in kernel memory, `fs_init` (panics on a missing/bad disk), lookup, open/read/close/readdir, owned descriptors, `fs_copy` for spawn |
 | `kernel/gpu.vl` | GPU driver (OS §7): one 128-entry ring in kernel heap, `gpu_submit` + PRESENT, `gpu_upload_shader` through the spark window |
-| `kernel/syscall.vl` | syscall 0–20 dispatch over the FS/GPU drivers, spawn-from-disk validation, boot shell spawn |
+| `kernel/syscall.vl` | syscall 0–22 dispatch over the FS/GPU drivers, spawn-from-disk validation, boot shell spawn |
 | `kernel/sched.vl` | heap-resident PCBs (OS.md §3), wait kinds/deadlines, round-robin switch, block/exit/reap, first entry + idle |
 | `kernel/bytes.vl` | `load_u32`/`store_u32`: alignment-free little-endian access for ABI-frozen fields |
 | `kernel/errors.vl` | the ABI §3 negative error constants, shared by syscall/fs/gpu |
@@ -81,7 +81,7 @@ sector 5..      data, one file per sector boundary
 ```
 
 The shipped image holds `/shell`, `/paint`, `/snake`, `/plasma`, `/vtext`, `/gputest`, `/edit` and
-`/README` (8 files, 265 sectors, 135,680 B currently; 213 sectors/109,056 B in S7b). `vrun disk pack` sorts by name bytes, marks a file executable
+`/README` (8 files, 270 sectors, 138,240 B currently; 213 sectors/109,056 B in S7b). `vrun disk pack` sorts by name bytes, marks a file executable
 (`flags` bit0) when its first four bytes are `VBIN`, and rejects >64 files or names >15 bytes.
 The kernel presents bare disk names as absolute `/name`; `fs_init` copies the table to kernel
 memory and validates every entry (terminated non-empty name, base after sector 4, byte range
@@ -107,14 +107,14 @@ visible on screen, OS §7), space-split into at most 4 arguments.
 | `ls` | syscall 16 listing + a size per file from `open` + read-to-EOF (ABI §3 has no stat) |
 | `cat <file>` | open `/name`, stream it to fd 1 (mirrored) |
 | `hexdump <file>` | 16 bytes/line: offset, hex pairs, printable ASCII |
-| `run <app>` | syscall 8 + 9: spawn `/app` from the disk, wait, print `exit <status>`; joins an already-live instance instead of failing `-EBUSY`; reaps a stale zombie first |
+| `run <app>` | syscalls 8 + 22 + 21: spawn `/app` from the disk, snapshot its generation (`pid_gen`), generation-exact wait (`wait_gen`, ADR-0004), print `exit <status>`; joins an already-live instance instead of failing `-EBUSY`; reaps a stale zombie first (legacy `wait` on the ps-scanned pid) |
 | `<app>` | alias for `run <app>` |
 | `exit` | print `goodbye`, `HALT(0)` (pid 1 only) |
 
 Unknown command → `unknown: <cmd>` (a bare token is tried as an app first). `cat`/`hexdump`
 require an absolute `/name`; `ls` takes no argument.
 
-## Syscall table (ABI §3; full 0–20 table implemented)
+## Syscall table (ABI §3; full 0–22 table implemented)
 
 | # | Name | S7a/S7b behaviour |
 |---|---|---|
@@ -138,6 +138,9 @@ require an absolute `/name`; `ls` takes no argument.
 | 17 | `console_clear` | blank the framebuffer text area, home the cursor |
 | 18 | `meminfo` | two u32s: used, free |
 | 19 | `gpu_upload_shader` | slot 0–3, 1..4096 bytes into the spark window; `-EINVAL` otherwise |
+| 20 | `poll_key` | next queued key byte, or `-EAGAIN` when empty; never blocks (ADR-0003) |
+| 21 | `wait_gen` | `wait` pinned to an exact holder generation; mismatch → `-ECHILD` immediately, never blocks (ADR-0004) |
+| 22 | `pid_gen` | generation of the pid's current holder, or `-ECHILD` if none; non-blocking snapshot (ADR-0004) |
 
 Unknown syscall numbers return `-EINVAL` without trapping. Apps never touch MMIO: every device
 effect goes through these calls (OS §7's driver boundary).

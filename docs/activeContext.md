@@ -2,6 +2,20 @@
 
 ## Current
 
+- **Bare-pid wait ADR-0004 landed (2026-12-11):** founder pick 1 + Option A GO
+  (oracle devil's-advocate: document-only strongest, spawn-`a1` unworkable since
+  `syscall()` returns only `a0`): append-only syscall 21 `wait_gen` (exact generation;
+  mismatch/gen<1 → −7 immediately, never blocks; blocked frames re-execute the ECALL
+  rechecking gen) + 22 `pid_gen` snapshot query; syscall 9 unchanged binding the current
+  holder; ABI/OS v1.1→v1.2 via ADR-0004 (MEMORY-MAP v1 untouched); shell `run_app`
+  migrated to `pid_gen`+`wait_gen`, ps-scan reap stays legacy `wait`. Sleeping-fixture
+  same-parent test proves `stale=-7` before the child marker and `current=9` after it
+  (block path deterministic), plus `same=1`/`badgen=-7`/`free=-7`; poll probe unknown
+  moved 21→23. Drift measured +227,780: fetched **41,165,547**, transcript `6a3463d8…` /
+  FB `0xf1dcfcf9…`, disk 270/8, wasm 951,497 B `e733ff58…`, capture golden 9/26 lines
+  re-pinned; workspace **572/0/2**; gate3 **9/9**; vision PASS; panel R1/R2/Q1/Q2
+  APPROVED + R1/R2 closure re-runs APPROVED + fresh APPROVED. Alignment counter **9**.
+  Next is founder pick only (kernel gutter; P3 panel residuals).
 - **P3 alloc-export hardening landed (2026-12-11):** founder delegated the pick
   ("Whatever you think is best" among P3 hardening / bare-pid ADR / kernel gutter)
   and GO'd the presented plan: picked P3 (only live failure mode). `checked_range`
@@ -417,6 +431,11 @@
   separate and behaviour-neutral (goldens/exec unchanged); closure probe/tests/docs from panel
   notes; Q2 evidence-only gaps closed by persisted artifacts (evidence/vision/screenshot logs +
   gate-8 specs-diff) before re-review APPROVED.
+- (Bare-pid wait_gen) Founder pick 1 + Option A GO: ADR-0004 appends syscalls 21
+  `wait_gen` (exact-generation, mismatch −7 immediate) + 22 `pid_gen`, ABI/OS v1.2;
+  oracle-corrected discovery (`pid_gen` query, since `syscall()` returns only `a0`);
+  sleeping-fixture ordering proof + mutation kills; poll probe 21→23; measured drift
+  +227,780 re-pinned. Panel R1/R2/Q1/Q2 + closure re-runs + fresh APPROVED.
 
 ## In progress
 
@@ -433,18 +452,17 @@
    fresh; do not move the tag.
 2. Deferred territory (only on a founder decision): the follow-ups burst landed the whole
    handoff territory list (FS follow-ups, poll/regalloc test-strength, adjacent tests/docs);
-   what remains is the explicitly excluded set — bare-pid `wait` same-incarnation ambiguity
-   (needs ADR), orphan-zombie reparenting, canvas double-strike fix, regalloc starvation
+   what remains is the explicitly excluded set — orphan-zombie reparenting, canvas double-strike fix, regalloc starvation
    tuning (crossing-only, needs its own fetched-drift gate), `SLOT_COUNT`/`MAX_PROCS`
    unification, plus recorded residuals (exec-harness src over-read, Disk write8/16 wart).
-   Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit DONE
-   2026-12-10 (counter reset 10 → 0, now 8 at this EOL)** — see session-state decisions;
+   Contracts are ABI/OS **v1.2** (syscalls 0–22), MEMORY-MAP v1. **Alignment audit DONE
+   2026-12-10 (counter reset 10 → 0, now 9 at this EOL)** — see session-state decisions;
    P2 editor, P3 compile-and-run, P4 capabilities polish, P5 brag assets/README, the
-   founder-pick #5 capture gate golden, P4-residuals switch-away, P4 #6+#8 cap-export
-   and P3 alloc-export hardening all landed. Founder-approved showcase goals P2–P5 are
-   complete; remaining territory is founder-pick only (bare-pid wait ADR, kernel gutter;
-   P4 #4/#7 accepted-as-documented; regalloc-starvation + orphan-reparenting retired
-   at the audit).
+   founder-pick #5 capture gate golden, P4-residuals switch-away, P4 #6+#8 cap-export,
+   P3 alloc-export hardening and bare-pid wait ADR-0004 all landed. Founder-approved
+   showcase goals P2–P5 are complete; remaining territory is founder-pick only (kernel
+   gutter; P3 panel residuals; P4 #4/#7 accepted-as-documented; regalloc-starvation +
+   orphan-reparenting retired at the audit).
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop
    (see Current). Remaining founder pick-one territory is only the deferred-hardening

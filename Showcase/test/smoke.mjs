@@ -56,9 +56,9 @@ function fnv1a(bytes) {
   }
   return hash;
 }
-const PARITY_TRANSCRIPT_FNV = 0xa4906126db4382c4n;
-const PARITY_FRAMEBUFFER_FNV = 0x7c3286993036d665n;
-const PARITY_INSTR_COUNT = 40937767n;
+const PARITY_TRANSCRIPT_FNV = 0x3c1e22b53ea71c98n;
+const PARITY_FRAMEBUFFER_FNV = 0xf1dcfcf9a8c42be5n;
+const PARITY_INSTR_COUNT = 41165547n;
 // The page budget meter reads the cap from this export instead of a JS literal; pin the
 // value here so an export change cannot silently desync the meter from MAX_STEPS.
 const EXPECTED_MAX_STEPS = 400_000_000n;

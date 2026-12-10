@@ -1,6 +1,6 @@
 // probe — poll_key syscall-level probe (test fixture only; never packed into the shipped OS
 // disk). First poll returns the queued NUL byte (0), second poll on the drained queue returns
-// ERR_EAGAIN (-8), and raw syscall 21 (unallocated after the append-only syscall 20) must
+// ERR_EAGAIN (-8), and raw syscall 23 (unallocated after the append-only syscalls 20-22) must
 // return ERR_EINVAL (-4) rather than aliasing poll_key.
 import "../../OS/apps/libv.vl";
 
@@ -12,8 +12,8 @@ fn main() -> void {
     puts("poll1=");
     put_i32(sys_poll_key());
     putc(10);
-    puts("sys21=");
-    put_i32(syscall(21, 0, 0, 0, 0));
+    puts("sys23=");
+    put_i32(syscall(23, 0, 0, 0, 0));
     putc(10);
     sys_exit(0);
 }

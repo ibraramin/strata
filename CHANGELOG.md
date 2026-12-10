@@ -5,6 +5,29 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — Bare-pid wait: ADR-0004 `wait_gen`/`pid_gen` syscalls 21/22, ABI/OS v1.2 (2026-12-11)
+
+- `docs/adr/0004-wait-generation-syscalls.md` + additive ABI/OS v1.1→v1.2 bump
+  (MEMORY-MAP v1 untouched): syscall 21 `wait_gen(pid, gen)` requires the exact
+  generation of the pid's current holder — a generation below 1, a mismatch, a free
+  pid, or a non-child returns −7 ECHILD immediately and never blocks, while an exact
+  match reaps/blocks exactly like syscall 9 (which is unchanged and binds the current
+  holder implicitly). Syscall 22 `pid_gen(pid)` returns the current holder's
+  generation (> 0) or −7; no new error code.
+- Kernel (`OS/kernel/syscall.vl`): append-only dispatch 21/22 after 20, boot log
+  `syscalls: 0-22`; `sched.vl` untouched (existing generation accessors reused).
+  `OS/apps/libv.vl` gains `sys_wait_gen`/`sys_pid_gen`; the shell's `run_app` now
+  snapshots the generation right after spawn/join and waits generation-exactly, while
+  the ps-scan stale-reap path stays on legacy `wait`.
+- Tests: new temp-disk `wait_same_parent_stale_generation_cannot_reap` with sleeping
+  fixtures proves `first=7` (blocked reap), `same=1` pid reuse, `stale=-7`/`badgen=-7`
+  returned immediately (transcript ordering against the child's post-sleep marker),
+  `current=9`, and `free=-7`; mutation (generation check disabled) flips stale to 9.
+  The poll probe's unknown-syscall check moves 21→23 (`sys23=-4`).
+- Measured drift re-pinned: fetched 41,165,547 (+227,780), transcript `6a3463d8…`,
+  framebuffer FNV `0xf1dcfcf9a8c42be5`, disk 270 sectors / 8 files, wasm 951,497 B
+  `e733ff58…`, capture golden 9/26 lines regenerated and PASS. Tag `v0.1.0` unmoved.
+
 ### Added — P3 hardening: bounds-validated wasm copy surface + compile-instance isolation (2026-12-11)
 
 - `Showcase/vshow/src/lib.rs`: the raw-pointer copy helper now validates

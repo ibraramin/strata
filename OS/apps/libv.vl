@@ -25,6 +25,8 @@ const SYS_CONSOLE_CLEAR: u32 = 17;
 const SYS_MEMINFO: u32 = 18;
 const SYS_GPU_UPLOAD: u32 = 19;
 const SYS_POLL_KEY: u32 = 20;
+const SYS_WAIT_GEN: u32 = 21;
+const SYS_PID_GEN: u32 = 22;
 
 const FD_OUT: i32 = 1; // mirrored UART + fbcon (OS §7)
 const FD_ERR: i32 = 2; // fbcon only
@@ -83,6 +85,17 @@ fn sys_spawn(path: *u8) -> i32 {
 
 fn sys_wait(pid: i32) -> i32 {
     return syscall(SYS_WAIT, pid, 0, 0, 0);
+}
+
+// Generation-exact sibling of sys_wait (ADR-0004): reaps/blocks only when `gen` is the exact
+// generation of pid's current holder; a stale (or < 1) generation returns ERR_ECHILD at once.
+fn sys_wait_gen(pid: i32, gen: i32) -> i32 {
+    return syscall(SYS_WAIT_GEN, pid, gen, 0, 0);
+}
+
+// The generation of pid's current holder (> 0), or ERR_ECHILD when no holder exists (ADR-0004).
+fn sys_pid_gen(pid: i32) -> i32 {
+    return syscall(SYS_PID_GEN, pid, 0, 0, 0);
 }
 
 fn sys_time() -> i32 {

@@ -1,0 +1,11 @@
+// genchild7 — same-parent stale-generation child A: sleeps 20 ticks, prints a marker, exits 7.
+// The sleep makes sameparent's first wait_gen deterministically take the block → wake →
+// re-execute path (the child is still alive when the parent calls wait_gen).
+import "../../OS/apps/libv.vl";
+
+#[entry]
+fn main() -> void {
+    sys_sleep(20);
+    println("genchild7 running");
+    sys_exit(7);
+}

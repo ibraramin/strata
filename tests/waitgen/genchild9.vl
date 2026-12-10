@@ -1,0 +1,12 @@
+// genchild9 — same-parent stale-generation child B: sleeps 40 ticks, prints a marker, exits 9.
+// The sleep keeps it alive while sameparent issues its stale/bad-generation wait_gen calls,
+// so the transcript ordering (stale=-7 before this marker, current=9 after it) proves those
+// calls returned immediately instead of blocking until this exit.
+import "../../OS/apps/libv.vl";
+
+#[entry]
+fn main() -> void {
+    sys_sleep(40);
+    println("genchild9 running");
+    sys_exit(9);
+}

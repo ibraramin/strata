@@ -1,4 +1,4 @@
-// OS/kernel/syscall.vl — the frozen syscall table 0–20 (ABI §3) over the VBFS disk and GPU driver.
+// OS/kernel/syscall.vl — the frozen syscall table 0–22 (ABI §3) over the VBFS disk and GPU driver.
 //
 // The trap handler calls syscall_dispatch(frame) on an ECALL (cause 11). Registers arrive in the
 // 33-word frame: frame[4..8] = a0..a3, frame[30] = sn, frame[32] = mepc. A completed syscall
@@ -44,7 +44,7 @@ fn syscall_init() {
         panic("syscall: no memory for the spawn header");
     }
     SPAWN_HEADER = header as u32;
-    console_write("syscalls: 0-20 (vbfs + gpu)\n");
+    console_write("syscalls: 0-22 (vbfs + gpu)\n");
 }
 
 fn streq(a: *u8, b: *u8) -> bool {
@@ -210,6 +210,12 @@ fn syscall_dispatch(frame: *u32) -> *u32 {
     if number == 20 {
         return sys_poll_key(frame);
     }
+    if number == 21 {
+        return sys_wait_gen(frame);
+    }
+    if number == 22 {
+        return sys_pid_gen(frame);
+    }
     return sys_return(frame, ERR_EINVAL);
 }
 
@@ -313,6 +319,65 @@ fn sys_wait(frame: *u32) -> *u32 {
     }
     sched_set_wait_target_gen(parent, sched_pid_gen(pid));
     return sched_block(frame, WAIT_CHILD, 0);
+}
+
+// syscall 21 — wait_gen(pid, gen): like wait (syscall 9), but the caller must name the exact
+// generation of the pid's current holder (ADR-0004). A generation below 1, or any mismatch with
+// the holder's generation, returns -ECHILD immediately and never blocks, so a stale generation
+// can never reap (or wait on) a later holder that reused the same pid. On an exact match the
+// checks and the reap/block paths are identical to sys_wait; a blocked frame re-executes this
+// ECALL on wake, so the exact-generation check applies again then.
+fn sys_wait_gen(frame: *u32) -> *u32 {
+    let pid: u32 = frame[4];
+    let gen: u32 = frame[5];
+    let parent: u32 = sched_current();
+    if pid == 0 || pid > SLOT_COUNT {
+        return sys_return(frame, ERR_ECHILD);
+    }
+    let child: *Pcb = pcb_at(pid);
+    if child[0].state == STATE_FREE {
+        if parent != 0 {
+            sched_clear_wait_target_gen(parent);
+        }
+        return sys_return(frame, ERR_ECHILD);
+    }
+    if frame[5] as i32 < 1 || gen != sched_pid_gen(pid) {
+        sched_clear_wait_target_gen(parent);
+        return sys_return(frame, ERR_ECHILD);
+    }
+    if child[0].parent != parent as i32 || parent == 0 {
+        return sys_return(frame, ERR_ECHILD);
+    }
+    if sched_parent_gen(pid) != sched_pid_gen(parent) {
+        sched_clear_wait_target_gen(parent);
+        return sys_return(frame, ERR_ECHILD);
+    }
+    let recorded: u32 = sched_wait_target_gen(parent);
+    if recorded != 0 && recorded != sched_pid_gen(pid) {
+        sched_clear_wait_target_gen(parent);
+        return sys_return(frame, ERR_ECHILD);
+    }
+    if child[0].state == STATE_ZOMBIE {
+        sched_clear_wait_target_gen(parent);
+        return sys_return(frame, sched_reap(pid));
+    }
+    sched_set_wait_target_gen(parent, sched_pid_gen(pid));
+    return sched_block(frame, WAIT_CHILD, 0);
+}
+
+// syscall 22 — pid_gen(pid): the generation of the pid's current holder (> 0), or -ECHILD when
+// the pid is out of range or free (ADR-0004). A non-blocking snapshot query: the returned
+// generation is stable while that holder stays alive and unreaped.
+fn sys_pid_gen(frame: *u32) -> *u32 {
+    let pid: u32 = frame[4];
+    if pid == 0 || pid > SLOT_COUNT {
+        return sys_return(frame, ERR_ECHILD);
+    }
+    let child: *Pcb = pcb_at(pid);
+    if child[0].state == STATE_FREE {
+        return sys_return(frame, ERR_ECHILD);
+    }
+    return sys_return(frame, sched_pid_gen(pid) as i32);
 }
 
 // syscall 11 — alloc(bytes): the S6a first-fit heap.

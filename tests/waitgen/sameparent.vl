@@ -1,0 +1,45 @@
+// sameparent — same-parent stale-generation regression (ADR-0004): spawn genchild7 (sleep 20,
+// exit 7), snapshot its generation with pid_gen, reap it via wait_gen with that exact
+// generation (blocks while the child sleeps, then reaps on wake); spawn genchild9 (sleep 40,
+// exit 9) into the reused pid, snapshot the new generation via pid_gen, then prove the stale
+// generation and generation 0 return -7 immediately (child still alive) while the current
+// generation blocks and reaps 9, and pid_gen on the reaped pid returns -7. Statuses are
+// captured before printing so the labels never interleave with a child's marker while the
+// parent is blocked in wait_gen.
+import "../../OS/apps/libv.vl";
+
+#[entry]
+fn main() -> void {
+    let pid: i32 = sys_spawn("/genchild7");
+    let gen: i32 = sys_pid_gen(pid);
+    let first: i32 = sys_wait_gen(pid, gen);
+    puts("first=");
+    put_i32(first);
+    putc(10);
+    let pid2: i32 = sys_spawn("/genchild9");
+    puts("same=");
+    if pid2 == pid {
+        put_i32(1);
+    } else {
+        put_i32(0);
+    }
+    putc(10);
+    let gen2: i32 = sys_pid_gen(pid2);
+    let stale: i32 = sys_wait_gen(pid2, gen);
+    puts("stale=");
+    put_i32(stale);
+    putc(10);
+    let badgen: i32 = sys_wait_gen(pid2, 0);
+    puts("badgen=");
+    put_i32(badgen);
+    putc(10);
+    let current: i32 = sys_wait_gen(pid2, gen2);
+    puts("current=");
+    put_i32(current);
+    putc(10);
+    let free: i32 = sys_pid_gen(pid2);
+    puts("free=");
+    put_i32(free);
+    putc(10);
+    sys_exit(0);
+}

@@ -452,7 +452,8 @@ fn run_app(name: *u8, path: *u8, ps_buf: *u8) {
         putc(10);
         return;
     }
-    let status: i32 = sys_wait(pid);
+    let gen: i32 = sys_pid_gen(pid);
+    let status: i32 = sys_wait_gen(pid, gen);
     puts("exit ");
     put_i32(status);
     putc(10);
