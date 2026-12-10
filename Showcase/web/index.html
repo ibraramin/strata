@@ -207,8 +207,8 @@ fn main() -> i32 {
 
           <h3>Why a raw C ABI</h3>
           <p>
-            <code>vshow</code> exports twelve plain machine functions — create, step, framebuffer,
-            transcript, trace, key, instruction count, reset, free — plus nine compile functions
+            <code>vshow</code> exports thirteen plain machine functions — create, step, framebuffer,
+            transcript, trace, key, instruction count, session cap, reset, free — plus nine compile functions
             for the panel above, and imports nothing. No
             wasm-bindgen, no JS glue beyond copying byte ranges out of linear memory, no CDN, no
             bundler. A static file server is the whole deployment story.

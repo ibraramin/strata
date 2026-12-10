@@ -59,6 +59,7 @@ those are not part of the C ABI.
 | `vshow_transcript_len` | `() -> u32` | Transcript length in bytes. |
 | `vshow_key` | `(byte) -> i32` | Enqueues one keyboard byte (the device drops it when its 256-byte queue is full). Returns the queue length or `-1`. |
 | `vshow_instr_count` | `() -> u64` | Instruction words fetched since `vshow_create` (`Machine::instr_count`, the number `vrun` prints as `fetched`). |
+| `vshow_max_steps` | `() -> u64` | The session cap `MAX_STEPS` (in machine steps). The page's budget meter reads it from here instead of duplicating the literal. |
 | `vshow_trace_ptr` | `() -> u32` | Pointer to the formatted last-32 trace lines (UTF-8; same columns as `vrun --trace`). |
 | `vshow_trace_len` | `() -> u32` | Trace text length in bytes. |
 | `vshow_reset` | `() -> i32` | Recreates the machine from the embedded images (fresh RAM, VRAM, disk, buffers). |
@@ -108,7 +109,7 @@ tests in `vshow/src/compile.rs` (`cargo test -p vshow`), and the compile-panel s
 The machine is a pure, deterministic step function over memory, so the boundary is a handful of
 integers — no strings, objects, closures or async. `wasm-bindgen` would add a generated JS glue
 layer, a build-time dependency on `wasm-bindgen-cli` matching the crate version, and a toolchain
-that changes between releases, all for twelve machine functions (plus nine compile functions
+that changes between releases, all for thirteen machine functions (plus nine compile functions
 for the compile panel above). The raw ABI keeps `vshow.wasm` a normal,
 inspectable wasm module (`WebAssembly.instantiate(bytes, {})`) and the page's JS a few dozen lines
 that copy byte ranges out of `memory.buffer`. It also means the module can be driven from Node with
@@ -147,7 +148,7 @@ sizes only, goldens re-pinned (the +336 FS step leaves transcript/framebuffer un
 | framebuffer FNV-1a | `0x7c3286993036d665` | `0x7c3286993036d665` |
 | instructions fetched | `40,937,767` | `40,937,767` |
 | disk | 265 sectors / 135,680 B, 8 files | 265 sectors / 135,680 B, 8 files (embedded) |
-| wasm | 944,356 B, sha256 `ae417b1bb0db7f49e271d855abbf065a47b6f8bd41540e4a659454a91604b81d` | same module |
+| wasm | 944,402 B, sha256 `c8918f1c780f239874647ab3cdcadffd38decd7aa682a11c0268a34bf392fe05` | same module |
 | halt | exit 0 | status 1 (halt 0) |
 
 `vshow_instr_count` is the fetched count. `vrun`'s `steps` counter also includes WFI-wake retires,
@@ -194,7 +195,8 @@ settle loop. Clearing a partial shell line before injecting the run line is a bo
 that re-snapshots the prompt line after each round of backspaces.
 
 The instruction meter shows fetched instruction words against the session cap as
-`N / 400,000,000 · P% used` (percent = floor(N / 4,000,000), capped at 100). Honest wording: the
+`N / 400,000,000 · P% used` (percent = floor(N × 100 / cap), capped at 100; the cap is read from
+the module's `vshow_max_steps` export, smoke-pinned to `MAX_STEPS`). Honest wording: the
 numerator is the fetched count, while the 400,000,000 cap is `vshow`'s `MAX_STEPS` enforced on
 machine steps (`Showcase/vshow/src/lib.rs`); the fetched-vs-steps delta is tiny (canonical 33) and
 the trace pane note explains the difference.

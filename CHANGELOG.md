@@ -5,6 +5,26 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — P4 residuals #6+#8: budget-meter cap single-sourced from the wasm module (2026-12-11)
+
+- `Showcase/vshow/src/lib.rs` gains a `vshow_max_steps() -> u64` export (machine export
+  surface twelve → thirteen) returning `MAX_STEPS`; the status-5 doc wording is corrected
+  to "machine-step budget exhausted" (#8 — the cap is enforced on steps, the meter counts
+  fetched words). `Showcase/web/app.js` now reads the cap from that export after
+  instantiate and derives its percent from it (BigInt `floor(count×100/cap)`), so the
+  page no longer duplicates `400_000_000` as shipped logic (#6; the pre-boot literals in
+  `index.html`/app.js remain as documented placeholders until the module loads).
+- `Showcase/test/smoke.mjs` pins the export surface and the value `400_000_000n`;
+  a host test pins `vshow_max_steps() == MAX_STEPS` before any session exists.
+  Mutation-verified both ways: returning `MAX_STEPS-1` failed the smoke and showed
+  `399,999,999` in the live page meter; restored, the rebuild is byte-identical.
+- This supersedes the #6/#8 exclusions recorded under the switch-away entry below.
+  #4 (by-design modified-edit discard) and #7 (meter 99% at exhaustion — fetched
+  numerator vs step-enforced cap) remain accepted-as-documented. Guest pins are
+  unchanged (fetched 40,937,767, transcript `7c9f140c…`, framebuffer FNV
+  `0x7c3286993036d665`); the wasm module is re-pinned at **944,402 B `c8918f1c…`**
+  (was 944,356 B `ae417b1b…`, +46 B for the new export).
+
 ### Added — P4-residuals switch-away hardening: terminal-started apps switch cleanly (2026-12-11)
 
 - Page-only (`Showcase/web/app.js`): the run buttons now track apps started from the

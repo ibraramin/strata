@@ -6,7 +6,7 @@
 //   * the transcript contains the shell prompt (`v-os>`) and the README text,
 //   * the framebuffer has the console's white-on-#101018 text (non-background pixels),
 //   * the instruction count is non-zero and the machine halted cleanly (status 0),
-//   * the export surface is the documented twelve machine functions (plus nine compile functions, subset-checked here),
+//   * the export surface is the documented thirteen machine functions (plus nine compile functions, subset-checked here),
 //   * a second, independent instance produces byte-identical transcript + framebuffer and the same
 //     instruction count (the ABI §6 determinism requirement, observed from the wasm boundary).
 //
@@ -26,7 +26,7 @@ const BACKGROUND = [0x10, 0x10, 0x18];
 const EXPORTS = [
   'vshow_create', 'vshow_step', 'vshow_fb_ptr', 'vshow_fb_len',
   'vshow_transcript_ptr', 'vshow_transcript_len', 'vshow_key',
-  'vshow_instr_count', 'vshow_trace_ptr', 'vshow_trace_len',
+  'vshow_instr_count', 'vshow_max_steps', 'vshow_trace_ptr', 'vshow_trace_len',
   'vshow_reset', 'vshow_free',
 ];
 
@@ -59,6 +59,9 @@ function fnv1a(bytes) {
 const PARITY_TRANSCRIPT_FNV = 0xa4906126db4382c4n;
 const PARITY_FRAMEBUFFER_FNV = 0x7c3286993036d665n;
 const PARITY_INSTR_COUNT = 40937767n;
+// The page budget meter reads the cap from this export instead of a JS literal; pin the
+// value here so an export change cannot silently desync the meter from MAX_STEPS.
+const EXPECTED_MAX_STEPS = 400_000_000n;
 
 async function bootAndRun(label) {
   const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
@@ -66,6 +69,8 @@ async function bootAndRun(label) {
 
   const missing = EXPORTS.filter((name) => typeof ex[name] !== 'function');
   check(`${label}: export surface`, missing.length === 0, missing.length ? `missing ${missing.join(', ')}` : `${EXPORTS.length} exports`);
+  const maxSteps = typeof ex.vshow_max_steps === 'function' ? ex.vshow_max_steps() : null;
+  check(`${label}: session cap export`, maxSteps === EXPECTED_MAX_STEPS, `${maxSteps} steps`);
 
   const created = ex.vshow_create(0, 0, 0, 0);
   check(`${label}: create from embedded images`, created === 0, `status ${created}`);

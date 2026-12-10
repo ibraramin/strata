@@ -19,9 +19,14 @@ const STEP_MS = 28;            // emulation budget per animation frame
 const RENDER_MS = 60;          // repaint at most ~16 Hz
 const IDLE_MS = 1000;          // stop stepping after this long without console output
 // Session cap shown by the budget meter. The cap is vshow's MAX_STEPS enforced on steps
-// (vshow/src/lib.rs:66,140) while the meter numerator is fetched words; the delta is tiny
-// (canonical 33) and the trace pane note already explains fetched-vs-steps.
-const SESSION_CAP = 400_000_000;
+// (vshow/src/lib.rs) while the meter numerator is fetched words; the delta is tiny
+// (canonical 33) and the trace pane note already explains fetched-vs-steps. After the
+// module instantiates the cap is read from its vshow_max_steps export (the single source
+// of truth); the literal here is only the pre-boot placeholder index.html paints first.
+// smoke.mjs pins the export value and screenshot.py pins the displayed meter text, so a
+// drift in either fails the gate loudly.
+let SESSION_CAP = 400_000_000;
+let SESSION_CAP_BIGINT = 400_000_000n;
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -167,7 +172,7 @@ function updateStatus() {
   if (!exportsRef) return;
   const count = exportsRef.vshow_instr_count();
   if (count !== lastInstr) {
-    const pct = Math.min(100, Number(count / 4_000_000n));
+    const pct = Math.min(100, Number((count * 100n) / SESSION_CAP_BIGINT));
     el.instr.textContent =
       `${count.toLocaleString('en-US')} / ${SESSION_CAP.toLocaleString('en-US')} · ${pct}% used`;
     lastInstr = count;
@@ -450,6 +455,14 @@ async function bootPage() {
     }
     exportsRef = result.instance.exports;
     memory = exportsRef.memory;
+    if (typeof exportsRef.vshow_max_steps === 'function') {
+      const cap = exportsRef.vshow_max_steps();
+      if (cap > 0n) {
+        SESSION_CAP = Number(cap);
+        SESSION_CAP_BIGINT = cap;
+        lastInstr = -1n; // force the meter to repaint with the module-sourced cap
+      }
+    }
     sessionStatus = exportsRef.vshow_create(0, 0, 0, 0);
     started = false;
     running = false;

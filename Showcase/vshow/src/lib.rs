@@ -29,7 +29,7 @@
 //! | `2` | halted with non-zero status |
 //! | `3` | unhandled trap |
 //! | `4` | deadlock (WFI with no wake source) |
-//! | `5` | instruction budget exhausted ([`MAX_STEPS`]) |
+//! | `5` | machine-step budget exhausted ([`MAX_STEPS`]) |
 //! | `0` | still running (slice exhausted, call again) |
 //! | `-1` | no session, boot failure or internal error |
 //!
@@ -371,6 +371,13 @@ pub extern "C" fn vshow_instr_count() -> u64 {
     with_session(|show| show.machine.instr_count()).unwrap_or(0)
 }
 
+/// Session machine-step cap ([`MAX_STEPS`]; a `u64`, JavaScript BigInt). The page reads this
+/// for its budget meter instead of duplicating the literal across the wasm boundary.
+#[unsafe(no_mangle)]
+pub extern "C" fn vshow_max_steps() -> u64 {
+    MAX_STEPS
+}
+
 /// Pointer to the formatted last-[`trace::TRACE_CAP`] trace lines (UTF-8, one line per step,
 /// the same columns `vrun --trace` writes). Rebuilt on call; re-read the length after each call.
 #[unsafe(no_mangle)]
@@ -452,6 +459,8 @@ mod tests {
         vshow_free();
         assert_eq!(vshow_step(1), STATUS_ERROR);
         assert_eq!(vshow_instr_count(), 0);
+        // The cap export is session-independent: it must answer before any create.
+        assert_eq!(vshow_max_steps(), MAX_STEPS);
         assert_eq!(vshow_key(u32::from(b'h')), STATUS_ERROR);
     }
 

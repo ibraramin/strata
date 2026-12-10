@@ -2,6 +2,23 @@
 
 ## Current
 
+- **P4 residuals #6+#8 cap-export landed (2026-12-11):** founder delegated the pick
+  ("Choose whatever you think is best" among P3 alloc hardening / P4 residuals /
+  bare-pid ADR / kernel gutter) and GO'd the presented plan: picked #6+#8 only.
+  `vshow_max_steps()` export in `Showcase/vshow/src/lib.rs` (session-independent,
+  returns `MAX_STEPS`; surface twelve→thirteen) + status-5 wording "machine-step
+  budget"; `app.js` meter sources `SESSION_CAP` from the export post-instantiate
+  (percent BigInt `floor(count*100/cap)`, pre-boot literals documented placeholders);
+  `smoke.mjs` pins `400_000_000n` (named FAIL if missing, closure), host test pins
+  pre-session value (closure); README/index.html counts + wasm re-pin **944,402 B
+  `c8918f1c…`** (+46 B, the only canonical change). Guest pins unchanged
+  (40,937,767 / `7c9f140c…` / FB `0x7c3286993036d665` / disk 265/8); workspace
+  **570/0/2**; mutant `MAX_STEPS-1` failed smoke + live meter probe, restored
+  byte-identical; gate **9/9** (`p6-gate1.log`) + closure re-verification; vision
+  PASS (meter `82,973,448 / 400,000,000 · 20% used`, png `7d39be56…`); panel
+  R1/R2/Q1/Q2 APPROVED + closure re-reviews + fresh APPROVED. #4/#7
+  accepted-as-documented. Alignment counter **7**. Next is founder pick only
+  (P3 alloc-export hardening founder-gated, bare-pid wait ADR, kernel gutter).
 - **P4-residuals switch-away hardening landed (2026-12-11):** founder delegated the pick
   ("Pick one yourself" among P3-hardening / P4-residuals / bare-pid ADR / kernel gutter;
   3 explorer lanes scoped all four — gutter needs ADR+COLS 80→79+re-pin, bare-pid ADR+
@@ -398,12 +415,13 @@
    tuning (crossing-only, needs its own fetched-drift gate), `SLOT_COUNT`/`MAX_PROCS`
    unification, plus recorded residuals (exec-harness src over-read, Disk write8/16 wart).
    Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit DONE
-   2026-12-10 (counter reset 10 → 0, now 6 at this EOL)** — see session-state decisions;
-   P2 editor, P3 compile-and-run, P4 capabilities polish, P5 brag assets/README and the
-   founder-pick #5 capture gate golden all landed. Founder-approved showcase goals P2–P5
-   are complete; remaining territory is founder-pick only (P3 alloc-export hardening,
-   bare-pid wait ADR, P4 residuals #4/#6/#7/#8, kernel gutter; regalloc-starvation +
-   orphan-reparenting retired at the audit).
+   2026-12-10 (counter reset 10 → 0, now 7 at this EOL)** — see session-state decisions;
+   P2 editor, P3 compile-and-run, P4 capabilities polish, P5 brag assets/README, the
+   founder-pick #5 capture gate golden, P4-residuals switch-away and P4 #6+#8 cap-export
+   all landed. Founder-approved showcase goals P2–P5 are complete; remaining territory
+   is founder-pick only (P3 alloc-export hardening, bare-pid wait ADR, kernel gutter;
+   P4 #4/#7 accepted-as-documented; regalloc-starvation + orphan-reparenting retired
+   at the audit).
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop
    (see Current). Remaining founder pick-one territory is only the deferred-hardening
