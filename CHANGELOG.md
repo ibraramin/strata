@@ -5,6 +5,29 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — P3 hardening: bounds-validated wasm copy surface + compile-instance isolation (2026-12-11)
+
+- `Showcase/vshow/src/lib.rs`: the raw-pointer copy helper now validates
+  `(ptr, len)` against linear memory before dereferencing (null-with-length,
+  `ptr+len` u32 overflow, and out-of-bounds end rejected; zero length keeps its
+  existing embedded-image behaviour; host builds fail closed). A bad range in
+  `vshow_create` returns `-1` with a diagnostic instead of trapping;
+  `vcompile_run` returns status 7 (invalid input) for the same shapes, covered
+  by wasm-boundary Node negatives plus a host unit test.
+- `Showcase/web/app.js`: the compile panel now runs on a second, lazily
+  instantiated compile-only wasm instance (the boot module is retained; the
+  instance never boots a machine). A compile-side panic/trap discards only that
+  disposable instance — the next run respawns clean — while the machine
+  instance, its memory and session are untouched. The JS scratch protocol is
+  retained on the compile instance's own memory; no alloc export was added and
+  the export surface is unchanged (13 machine + 9 compile).
+- Mutation-verified both ways: bypassing the range check traps both Node
+  smokes (`memory access out of bounds`); a forced compile panic on the live
+  page leaves the machine bootable and the compile panel respawns to
+  `halted (exit 0)`. Guest pins unchanged (fetched 40,937,767, transcript
+  `7c9f140c…`, framebuffer FNV `0x7c3286993036d665`); wasm re-pinned at
+  **945,681 B `812e6963…`** (was 944,402 B `c8918f1c…`).
+
 ### Added — P4 residuals #6+#8: budget-meter cap single-sourced from the wasm module (2026-12-11)
 
 - `Showcase/vshow/src/lib.rs` gains a `vshow_max_steps() -> u64` export (machine export

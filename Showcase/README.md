@@ -85,6 +85,13 @@ image (`rt0-halt` + `mem` runtime, then HALT) in a halt-mode session on the emul
 is **not** inside V-OS: no kernel, shell, syscalls or disk filesystem, and nothing is saved.
 Exports (9): `vcompile_run`, `vcompile_status`, `vcompile_diag_ptr`/`_len`, `vcompile_asm_ptr`/`_len`,
 `vcompile_transcript_ptr`/`_len`, `vcompile_instr_count`. Caps: 64 KiB source, 10M steps.
+Caller-supplied pointer/length pairs (`vshow_create` kernel/disk, `vcompile_run` source) are
+bounds-validated against current linear memory before any copy: null-with-length, `ptr+len`
+overflow, or an out-of-bounds end is rejected without dereferencing (`-1` for `vshow_create`,
+status `7` for `vcompile_run`); zero length keeps its embedded/empty meaning. The page runs
+compiles on a second, lazily instantiated compile-only instance of the same module (never
+`vshow_create`), discarded and respawned after any thrown error, so compile-side state or
+memory growth cannot poison the machine instance.
 
 Its status codes are a distinct namespace from the `vshow_*` codes above:
 
@@ -97,7 +104,7 @@ Its status codes are a distinct namespace from the `vshow_*` codes above:
 | `4` | unhandled trap |
 | `5` | step budget exhausted |
 | `6` | WFI with no wake source (deadlock) |
-| `7` | non-UTF-8 or oversized source |
+| `7` | non-UTF-8, oversized or out-of-bounds source |
 | `-1` | boot/GPU-drain/internal failure (see diag buffer) |
 
 Tested by `test/compile-smoke.mjs` (Node, incl. the status-7 invalid-UTF-8 check), the native
@@ -148,7 +155,7 @@ sizes only, goldens re-pinned (the +336 FS step leaves transcript/framebuffer un
 | framebuffer FNV-1a | `0x7c3286993036d665` | `0x7c3286993036d665` |
 | instructions fetched | `40,937,767` | `40,937,767` |
 | disk | 265 sectors / 135,680 B, 8 files | 265 sectors / 135,680 B, 8 files (embedded) |
-| wasm | 944,402 B, sha256 `c8918f1c780f239874647ab3cdcadffd38decd7aa682a11c0268a34bf392fe05` | same module |
+| wasm | 945,681 B, sha256 `812e6963767debc00c4b0cdf3473783dbef7838ac06a93311867b07ce9218b42` | same module |
 | halt | exit 0 | status 1 (halt 0) |
 
 `vshow_instr_count` is the fetched count. `vrun`'s `steps` counter also includes WFI-wake retires,
@@ -161,7 +168,8 @@ Both machines expose the same fetched count.
 `web/index.html` is a 640 × 480 `<canvas>` plus a terminal and a trace pane, with inline SVG
 architecture docs and no external resources. `web/app.js`:
 
-- instantiates the module once and calls `vshow_create(0, 0, 0, 0)` (embedded images);
+- instantiates the machine module once and calls `vshow_create(0, 0, 0, 0)` (embedded images)
+  (plus a second, lazily instantiated compile-only instance — see the compile panel above);
 - pumps `vshow_step(500_000)` in `requestAnimationFrame` slices for at most ~28 ms per frame;
 - copies the framebuffer into an `ImageData`, the transcript bytes into the terminal, and the
   trace text into the trace pane;

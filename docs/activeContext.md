@@ -2,6 +2,22 @@
 
 ## Current
 
+- **P3 alloc-export hardening landed (2026-12-11):** founder delegated the pick
+  ("Whatever you think is best" among P3 hardening / bare-pid ADR / kernel gutter)
+  and GO'd the presented plan: picked P3 (only live failure mode). `checked_range`
+  bounds-validates `copy_in` (null/u32-overflow/OOB; zero-len preserved; host
+  fail-closed) → `vshow_create` -1, `vcompile_run` status 7; `app.js` compile panel
+  runs on a second lazily-instantiated compile-only instance (trap discards +
+  respawns; machine untouched; scratch retained, no alloc export). Orchestrator
+  probe caught + fixed an `instantiate(Module)` result-shape bug (`app.js:709-711`)
+  that Node smokes cannot see. Mutants: validation bypass → RuntimeError traps
+  exit 1; forced compile panic → contained, machine survived, compile respawned;
+  both restores reproduced wasm **945,681 B `812e6963…`** (the only canonical
+  change). Guest pins unchanged (40,937,767 / `7c9f140c…` / FB `0x7c3286993036d665`
+  / disk 265/8); workspace **571/0/2**; gate **9/9** (`p3-gate.log`); vision PASS
+  (`p3hard-vision.txt`, png `b40ae799…`); panel R1/R2/Q1 APPROVED + Q2 closure
+  APPROVED + fresh APPROVED. #4/#7 still accepted-as-documented. Alignment counter
+  **8**. Next is founder pick only (bare-pid wait ADR, kernel gutter).
 - **P4 residuals #6+#8 cap-export landed (2026-12-11):** founder delegated the pick
   ("Choose whatever you think is best" among P3 alloc hardening / P4 residuals /
   bare-pid ADR / kernel gutter) and GO'd the presented plan: picked #6+#8 only.
@@ -94,6 +110,13 @@
   vision PASS 7/7 twice (final png `d6326c33…`); panel R1/R2/Q1 + Q2/R1/R2 re-reviews + fresh
   APPROVED. Alignment counter **2**. Next: P4 capabilities polish (all-app buttons incl. edit,
   budget meter); fallback interpreter playground correctly not built (spike passed).
+- (P3 hardening) Founder-delegated pick + GO: second-instance isolation chosen over
+  unwind (wasm32 unwind limits + profile size cost + poisoned-state risk) and over
+  JS-validation-only; `copy_in` bounds validation landed host-tested + wasm-boundary
+  Node negatives; forced-panic page probe caught an `instantiate(Module)` shape bug
+  in `app.js` invisible to Node smokes — page-level probes are required evidence for
+  page-only instance plumbing. Panel residuals (re-entrancy guard, exact export-set
+  assert, disk-OOB Node case) recorded non-blocking in handoff open risks.
 - **Alignment audit + Showcase P2 editor landed (2026-12-10):** audit ran FIRST (counter
   10 → 0 at session start; all 5 north-star metrics already met at v0.1.0 so P2–P5 deepen
   metrics 2/4/5; regalloc-starvation + orphan-reparenting retired from the active queue,
@@ -415,11 +438,11 @@
    tuning (crossing-only, needs its own fetched-drift gate), `SLOT_COUNT`/`MAX_PROCS`
    unification, plus recorded residuals (exec-harness src over-read, Disk write8/16 wart).
    Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit DONE
-   2026-12-10 (counter reset 10 → 0, now 7 at this EOL)** — see session-state decisions;
+   2026-12-10 (counter reset 10 → 0, now 8 at this EOL)** — see session-state decisions;
    P2 editor, P3 compile-and-run, P4 capabilities polish, P5 brag assets/README, the
-   founder-pick #5 capture gate golden, P4-residuals switch-away and P4 #6+#8 cap-export
-   all landed. Founder-approved showcase goals P2–P5 are complete; remaining territory
-   is founder-pick only (P3 alloc-export hardening, bare-pid wait ADR, kernel gutter;
+   founder-pick #5 capture gate golden, P4-residuals switch-away, P4 #6+#8 cap-export
+   and P3 alloc-export hardening all landed. Founder-approved showcase goals P2–P5 are
+   complete; remaining territory is founder-pick only (bare-pid wait ADR, kernel gutter;
    P4 #4/#7 accepted-as-documented; regalloc-starvation + orphan-reparenting retired
    at the audit).
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`

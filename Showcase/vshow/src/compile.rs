@@ -19,7 +19,7 @@
 //! | `4` | [`COMPILE_TRAP`] | unhandled trap |
 //! | `5` | [`COMPILE_BUDGET`] | step budget exhausted |
 //! | `6` | [`COMPILE_DEADLOCK`] | WFI with no wake source |
-//! | `7` | [`COMPILE_INVALID_INPUT`] | non-UTF-8 or oversized source passed to `vcompile_run` |
+//! | `7` | [`COMPILE_INVALID_INPUT`] | non-UTF-8, oversized or out-of-bounds source passed to `vcompile_run` |
 //! | `-1` | [`COMPILE_INTERNAL`] | boot/GPU-drain/internal failure (see diag buffer) |
 //!
 //! Empty source is not special-cased: it goes through the pipeline and fails the frontend
@@ -57,7 +57,7 @@ pub(crate) const COMPILE_TRAP: i32 = 4;
 pub(crate) const COMPILE_BUDGET: i32 = 5;
 /// WFI with no wake source (deadlock).
 pub(crate) const COMPILE_DEADLOCK: i32 = 6;
-/// Non-UTF-8 or oversized source passed to `vcompile_run`.
+/// Non-UTF-8, oversized or out-of-bounds source passed to `vcompile_run`.
 pub(crate) const COMPILE_INVALID_INPUT: i32 = 7;
 /// Boot/GPU-drain/internal failure.
 pub(crate) const COMPILE_INTERNAL: i32 = -1;
@@ -281,8 +281,9 @@ fn store(outcome: &Outcome) {
 /// # Safety
 ///
 /// The JavaScript caller must pass a pointer/length pair valid in the module's current
-/// linear memory for the duration of the call. Sources over [`MAX_SOURCE_BYTES`] or with
-/// non-UTF-8 bytes return [`COMPILE_INVALID_INPUT`] (7) without running the pipeline.
+/// linear memory for the duration of the call. Sources over [`MAX_SOURCE_BYTES`], with
+/// non-UTF-8 bytes, or with an out-of-bounds pointer/length return
+/// [`COMPILE_INVALID_INPUT`] (7) without running the pipeline.
 #[unsafe(no_mangle)]
 pub extern "C" fn vcompile_run(src_ptr: u32, src_len: u32) -> i32 {
     if src_len as usize > MAX_SOURCE_BYTES {
@@ -298,8 +299,23 @@ pub extern "C" fn vcompile_run(src_ptr: u32, src_len: u32) -> i32 {
         store(&outcome);
         return outcome.status;
     }
-    // SAFETY: raw C ABI; the caller upholds the pointer/length contract documented above.
-    let bytes = unsafe { super::copy_in(src_ptr, src_len) };
+    // SAFETY: raw C ABI; the range is bounds-checked before any dereference.
+    let bytes = match unsafe { super::copy_in(src_ptr, src_len) } {
+        Some(bytes) => bytes,
+        None => {
+            let outcome = Outcome {
+                status: COMPILE_INVALID_INPUT,
+                diag: format!(
+                    "source pointer/length out of bounds: ptr {src_ptr} len {src_len}\n"
+                ),
+                asm: String::new(),
+                transcript: Vec::new(),
+                instr_count: 0,
+            };
+            store(&outcome);
+            return outcome.status;
+        }
+    };
     let source = match core::str::from_utf8(&bytes) {
         Ok(source) => source.to_owned(),
         Err(_) => {

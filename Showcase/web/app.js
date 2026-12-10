@@ -55,6 +55,8 @@ const encoder = new TextEncoder();
 
 let exportsRef = null;
 let memory = null;
+let wasmModule = null;        // compiled module retained from boot, for the compile-only instance
+let compileInstance = null;   // lazily instantiated, compile-only instance (never boots a machine)
 let started = false;          // has the user pressed Boot / a run button
 let running = false;          // should animation frames execute steps
 let sessionStatus = -1;       // last vshow status code (0 = running)
@@ -453,6 +455,7 @@ async function bootPage() {
       if (!response.ok) throw new Error(`vshow.wasm: HTTP ${response.status}`);
       result = await WebAssembly.instantiate(await response.arrayBuffer(), {});
     }
+    wasmModule = result.module;
     exportsRef = result.instance.exports;
     memory = exportsRef.memory;
     if (typeof exportsRef.vshow_max_steps === 'function') {
@@ -688,19 +691,31 @@ for (const button of document.querySelectorAll('button[data-run]')) {
   });
 }
 
-function readCompileText(ptrFn, lenFn) {
+function readCompileText(ptrFn, lenFn, mem) {
   const len = lenFn();
   if (!len) return '';
   const ptr = ptrFn();
   if (!ptr) return '';
   // Always build the view from the current memory.buffer: a grow (ours or the
   // module's, during vcompile_run) detaches the previous ArrayBuffer.
-  return decoder.decode(new Uint8Array(memory.buffer, ptr, len));
+  return decoder.decode(new Uint8Array(mem.buffer, ptr, len));
 }
 
-function runCompileSnippet() {
+// Lazily instantiates a separate compile-only instance from the module retained
+// at boot. It never calls vshow_create, so a compile-side trap/abort or memory
+// growth cannot poison the machine instance.
+async function ensureCompileInstance() {
+  if (!compileInstance) {
+    // instantiate(Module) resolves to the Instance itself (unlike the
+    // instantiate(bytes) form, which resolves to {instance, module}).
+    compileInstance = await WebAssembly.instantiate(wasmModule, {});
+  }
+  return compileInstance;
+}
+
+async function runCompileSnippet() {
   el.compileRun.blur();
-  if (!exportsRef || !memory || typeof exportsRef.vcompile_run !== 'function') {
+  if (!exportsRef || !wasmModule || typeof exportsRef.vcompile_run !== 'function') {
     el.compileStatus.textContent = 'module not loaded yet — try again in a moment';
     el.compileStatus.dataset.tone = 'warn';
     return;
@@ -721,15 +736,23 @@ function runCompileSnippet() {
   el.compileStatus.dataset.tone = '';
 
   let status;
+  let compileExports;
+  let compileMemory;
   try {
+    const instance = await ensureCompileInstance();
+    compileExports = instance.exports;
+    compileMemory = compileExports.memory;
     // Mirror compile-smoke.mjs: fresh scratch pages at the end of exported
     // memory, grown from JS first so the module allocator can only extend
     // memory beyond them, never into them.
-    const ptr = memory.buffer.byteLength;
-    memory.grow(Math.ceil(bytes.length / 65536) + 1);
-    new Uint8Array(memory.buffer, ptr, bytes.length).set(bytes);
-    status = exportsRef.vcompile_run(ptr, bytes.length);
+    const ptr = compileMemory.buffer.byteLength;
+    compileMemory.grow(Math.ceil(bytes.length / 65536) + 1);
+    new Uint8Array(compileMemory.buffer, ptr, bytes.length).set(bytes);
+    status = compileExports.vcompile_run(ptr, bytes.length);
   } catch (error) {
+    // Discard the compile instance so the next run respawns clean; the
+    // machine instance is untouched.
+    compileInstance = null;
     el.compileStatus.textContent = 'internal error — see diagnostics';
     el.compileStatus.dataset.tone = 'error';
     el.compileDiag.textContent = `${error && error.message ? error.message : error}\n`;
@@ -740,24 +763,25 @@ function runCompileSnippet() {
 
   // vcompile_run may have grown (and detached) memory: re-read memory.buffer
   // via the fresh `memory` export before decoding any ptr/len buffers.
-  memory = exportsRef.memory;
+  compileMemory = compileExports.memory;
   const [label, tone] = COMPILE_STATUS_LABEL[status] || [`status ${status}`, 'warn'];
   el.compileStatus.textContent =
-    `${label} · ${String(exportsRef.vcompile_instr_count())} instructions`;
+    `${label} · ${String(compileExports.vcompile_instr_count())} instructions`;
   el.compileStatus.dataset.tone = tone;
 
-  const diag = readCompileText(exportsRef.vcompile_diag_ptr, exportsRef.vcompile_diag_len);
-  const asm = readCompileText(exportsRef.vcompile_asm_ptr, exportsRef.vcompile_asm_len);
+  const diag = readCompileText(compileExports.vcompile_diag_ptr, compileExports.vcompile_diag_len, compileMemory);
+  const asm = readCompileText(compileExports.vcompile_asm_ptr, compileExports.vcompile_asm_len, compileMemory);
   const transcript = readCompileText(
-    exportsRef.vcompile_transcript_ptr,
-    exportsRef.vcompile_transcript_len,
+    compileExports.vcompile_transcript_ptr,
+    compileExports.vcompile_transcript_len,
+    compileMemory,
   );
   el.compileTranscript.textContent = transcript || '(no output)';
   el.compileDiag.textContent = diag || '(no diagnostics)';
   el.compileAsm.textContent = asm || '(no assembly)';
 }
 
-el.compileRun.addEventListener('click', runCompileSnippet);
+el.compileRun.addEventListener('click', () => { void runCompileSnippet(); });
 
 window.addEventListener('keydown', (event) => {
   // Typing in the compile panel (above all the source textarea) edits text —

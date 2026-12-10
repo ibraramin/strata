@@ -155,6 +155,29 @@ const invalidDiag = readText(ex.vcompile_diag_ptr, ex.vcompile_diag_len);
 check('invalid UTF-8: status 7 (COMPILE_INVALID_INPUT)', invalidStatus === 7 && ex.vcompile_status() === 7, `status ${invalidStatus}`);
 check('invalid UTF-8: diag mentions UTF-8', invalidDiag.includes('UTF-8'), JSON.stringify(invalidDiag));
 
+// Out-of-bounds pointer/length negatives (each len ≤ 64 KiB so the size cap does
+// not mask the bounds check): must return status 7, not trap.
+function badRun(ptr, len) {
+  const status = ex.vcompile_run(ptr, len);
+  return { status, diag: readText(ex.vcompile_diag_ptr, ex.vcompile_diag_len) };
+}
+const beyond = badRun(ex.memory.buffer.byteLength + 65536, 16);
+check('OOB ptr beyond memory: status 7', beyond.status === 7 && ex.vcompile_status() === 7, `status ${beyond.status} diag=${JSON.stringify(beyond.diag)}`);
+check('OOB ptr beyond memory: diag mentions bounds', beyond.diag.includes('out of bounds'), JSON.stringify(beyond.diag));
+
+const overflow = badRun(0xfffffff0, 0x20);
+check('OOB ptr+len overflow: status 7', overflow.status === 7 && ex.vcompile_status() === 7, `status ${overflow.status} diag=${JSON.stringify(overflow.diag)}`);
+check('OOB ptr+len overflow: diag mentions bounds', overflow.diag.includes('out of bounds'), JSON.stringify(overflow.diag));
+
+const nullPtr = badRun(0, 16);
+check('OOB null ptr with len>0: status 7', nullPtr.status === 7 && ex.vcompile_status() === 7, `status ${nullPtr.status} diag=${JSON.stringify(nullPtr.diag)}`);
+check('OOB null ptr with len>0: diag mentions bounds', nullPtr.diag.includes('out of bounds'), JSON.stringify(nullPtr.diag));
+
+// Instance unpoisoned: a valid run still succeeds after the negatives.
+const afterBad = compileAndRun('after OOB', PRESET);
+check('after OOB negatives: valid run status 0', afterBad.status === 0 && afterBad.storedStatus === 0, `status ${afterBad.status}`);
+check('after OOB negatives: transcript exact', afterBad.transcript === EXPECTED_TRANSCRIPT, JSON.stringify(afterBad.transcript));
+
 console.log('');
 if (failures > 0) {
   console.error(`compile-smoke: FAIL (${failures} assertion(s))`);

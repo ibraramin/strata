@@ -248,18 +248,64 @@ fn create_from(kernel: &[u8], disk: &[u8]) -> i32 {
     }
 }
 
-/// Copies `len` bytes from a caller-supplied wasm linear-memory pointer.
+/// Validates a caller-supplied `(ptr, len)` pair against the linear-memory length.
+///
+/// Zero length always succeeds as an empty range at `ptr` (preserving the existing
+/// zero-length behaviour, where callers substitute the embedded images / empty source).
+/// A non-zero length rejects a null pointer, `ptr + len` overflow, and any range whose
+/// end exceeds `mem_len`.
+fn checked_range(ptr: u32, len: u32, mem_len: usize) -> Option<(usize, usize)> {
+    let start = ptr as usize;
+    if len == 0 {
+        return Some((start, 0));
+    }
+    if ptr == 0 {
+        return None;
+    }
+    // Checked in the u32 domain first: on a 64-bit host a `usize` add would not
+    // overflow for a near-`u32::MAX` pointer, but the wasm32 ABI pointer must not wrap.
+    let end = ptr.checked_add(len)? as usize;
+    if end > mem_len {
+        return None;
+    }
+    Some((start, len as usize))
+}
+
+/// Current wasm linear-memory length in bytes.
+#[cfg(target_arch = "wasm32")]
+fn linear_mem_len() -> usize {
+    // Memory 0 is the module's sole linear memory; `memory_size` is a pure query.
+    let pages = core::arch::wasm32::memory_size(0);
+    pages.saturating_mul(65536)
+}
+
+/// Host (non-wasm) linear-memory length.
+///
+/// The raw-pointer exports are a wasm32 surface; host tests drive the internal
+/// `create_from` / `compile_and_run` paths and never a real non-zero-length raw
+/// pointer, so fail closed with length 0 (a non-zero `copy_in` is always rejected).
+#[cfg(not(target_arch = "wasm32"))]
+fn linear_mem_len() -> usize {
+    0
+}
+
+/// Copies `len` bytes from a caller-supplied wasm linear-memory pointer, if the
+/// `(ptr, len)` pair is in bounds (see [`checked_range`]).
 ///
 /// # Safety
 ///
-/// The JavaScript caller must pass a pointer/length pair that is valid in the module's current
-/// linear memory for the duration of the call (the page passes `0, 0` to use the embedded images).
-unsafe fn copy_in(ptr: u32, len: u32) -> Vec<u8> {
+/// On wasm32 the caller must pass a pointer/length pair valid in the module's current
+/// linear memory for the duration of the call (the page passes `0, 0` to use the embedded
+/// images); the checked range is then dereferenced. On host targets the length check
+/// fails closed, so no non-zero range is ever dereferenced.
+unsafe fn copy_in(ptr: u32, len: u32) -> Option<Vec<u8>> {
+    let (start, len) = checked_range(ptr, len, linear_mem_len())?;
     if len == 0 {
-        return Vec::new();
+        return Some(Vec::new());
     }
-    // SAFETY: upheld by the caller; the slice never outlives this call.
-    unsafe { core::slice::from_raw_parts(ptr as *const u8, len as usize) }.to_vec()
+    // SAFETY: `checked_range` proved `[start, start+len)` lies inside linear memory.
+    let slice = unsafe { core::slice::from_raw_parts(start as *const u8, len) };
+    Some(slice.to_vec())
 }
 
 /// Creates the machine from a caller-supplied kernel/disk **or** the embedded images.
@@ -277,17 +323,31 @@ pub extern "C" fn vshow_create(
     len_kernel: u32,
     len_disk: u32,
 ) -> i32 {
-    // SAFETY: raw C ABI; the caller upholds the pointer/length contract documented above.
+    // SAFETY: raw C ABI; the range is bounds-checked before any dereference.
     let kernel = if len_kernel == 0 {
         KERNEL_VBIN.to_vec()
     } else {
-        unsafe { copy_in(kernel_ptr, len_kernel) }
+        match unsafe { copy_in(kernel_ptr, len_kernel) } {
+            Some(bytes) => bytes,
+            None => {
+                SESSION.with(|cell| *cell.borrow_mut() = None);
+                set_diag("kernel image: pointer/length out of bounds");
+                return STATUS_ERROR;
+            }
+        }
     };
-    // SAFETY: same contract for the disk image.
+    // SAFETY: same bounds-checked contract for the disk image.
     let disk = if len_disk == 0 {
         DISK_IMG.to_vec()
     } else {
-        unsafe { copy_in(disk_ptr, len_disk) }
+        match unsafe { copy_in(disk_ptr, len_disk) } {
+            Some(bytes) => bytes,
+            None => {
+                SESSION.with(|cell| *cell.borrow_mut() = None);
+                set_diag("disk image: pointer/length out of bounds");
+                return STATUS_ERROR;
+            }
+        }
     };
     create_from(&kernel, &disk)
 }
@@ -452,6 +512,24 @@ mod tests {
             "unexpected diagnostic: {diagnostic}"
         );
         vshow_free();
+    }
+
+    #[test]
+    fn checked_range_validates_bounds() {
+        // Valid interior range and a range ending exactly at mem_len.
+        assert_eq!(checked_range(16, 32, 1024), Some((16, 32)));
+        assert_eq!(checked_range(992, 32, 1024), Some((992, 32)));
+        // Null pointer with non-zero length.
+        assert_eq!(checked_range(0, 1, 1024), None);
+        // ptr+len overflow (near u32::MAX).
+        assert_eq!(checked_range(u32::MAX - 8, 16, usize::MAX), None);
+        assert_eq!(checked_range(u32::MAX, 1, usize::MAX), None);
+        // Out-of-bounds end.
+        assert_eq!(checked_range(1000, 32, 1024), None);
+        assert_eq!(checked_range(1024, 1, 1024), None);
+        // Zero length preserves the existing behaviour at any ptr.
+        assert_eq!(checked_range(0, 0, 0), Some((0, 0)));
+        assert_eq!(checked_range(123, 0, 0), Some((123, 0)));
     }
 
     #[test]

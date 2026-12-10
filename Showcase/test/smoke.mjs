@@ -145,6 +145,22 @@ if (first && second) {
   );
 }
 
+// Bad-image negative on a FRESH instance: an out-of-bounds kernel ptr/len>0 must
+// return -1 (not trap), and the instance must still boot from embedded images.
+{
+  const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
+  const ex = instance.exports;
+  const oobPtr = ex.memory.buffer.byteLength + 65536;
+  const badCreated = ex.vshow_create(oobPtr, 0, 16, 0);
+  check('bad image: OOB kernel ptr returns -1', badCreated === -1, `status ${badCreated}`);
+  const diagLen = ex.vshow_transcript_len();
+  const diag = Buffer.from(new Uint8Array(ex.memory.buffer, ex.vshow_transcript_ptr(), diagLen)).toString('latin1');
+  check('bad image: diag mentions bounds', diag.includes('out of bounds'), JSON.stringify(diag));
+  const recovered = ex.vshow_create(0, 0, 0, 0);
+  check('bad image: embedded create recovers (status 0)', recovered === 0, `status ${recovered}`);
+  ex.vshow_free();
+}
+
 console.log('');
 if (failures > 0) {
   console.error(`smoke: FAIL (${failures} assertion(s))`);
