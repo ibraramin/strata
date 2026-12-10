@@ -5,6 +5,21 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — browser compile-and-run panel (host-side vlang→wasm32, halt-mode session) (2026-12-10)
+
+- Timeboxed spike passed on the first attempt: the `vlang` library compiles for
+  `wasm32-unknown-unknown` unchanged. `Showcase/vshow/src/compile.rs` adds nine additive
+  `vcompile_*` exports (distinct status namespace; the twelve machine exports and all parity
+  pins are unchanged): host-side Rust `vlang` in the same wasm module compiles a preset
+  snippet in halt mode (`rt0-halt` + `mem.s`, no kernel image loaded) and runs it on the
+  emulated vCPU. The page panel (preset textarea, status/transcript/diagnostics/asm panes)
+  is labelled everywhere as **not** compiling inside V-OS. Fallback interpreter playground
+  not built (spike passed). Wasm 944,356 B (frontend+backend linked in).
+- Founder-authorized clippy tidy in `backend/regalloc.rs` (5 pre-existing lints,
+  behaviour-neutral; goldens/exec unchanged) — workspace clippy `-D warnings` green.
+- Closure from panel notes: budget-boundary halt probe (1192 OK / 1191 BUDGET pinned),
+  status-3/7 tests, README compile section.
+
 ### Added — in-RAM text editor app (`edit`, slot 6); north-star alignment audit (2026-12-10)
 
 - Alignment audit ran first (counter 10 → 0; next due at ≥10): all five north-star metrics

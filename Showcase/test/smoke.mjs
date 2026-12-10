@@ -6,7 +6,7 @@
 //   * the transcript contains the shell prompt (`v-os>`) and the README text,
 //   * the framebuffer has the console's white-on-#101018 text (non-background pixels),
 //   * the instruction count is non-zero and the machine halted cleanly (status 0),
-//   * the export surface is the documented twelve-function ABI,
+//   * the export surface is the documented twelve machine functions (plus nine compile functions, subset-checked here),
 //   * a second, independent instance produces byte-identical transcript + framebuffer and the same
 //     instruction count (the ABI §6 determinism requirement, observed from the wasm boundary).
 //

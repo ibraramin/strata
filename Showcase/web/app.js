@@ -29,6 +29,12 @@ const el = {
   fb: $('fb'),
   terminal: $('terminal'),
   trace: $('trace'),
+  compileSource: $('compile-source'),
+  compileRun: $('compile-run'),
+  compileStatus: $('compile-status'),
+  compileTranscript: $('compile-transcript'),
+  compileDiag: $('compile-diag'),
+  compileAsm: $('compile-asm'),
 };
 
 const ctx = el.screen.getContext('2d', { alpha: false });
@@ -65,6 +71,20 @@ const STATUS_LABEL = {
   4: ['deadlock (WFI)', 'error'],
   5: ['step budget reached', 'warn'],
   '-1': ['error', 'error'],
+};
+
+// vcompile_* status namespace (compile.rs) — distinct from STATUS_LABEL above.
+const COMPILE_MAX_SOURCE_BYTES = 64 * 1024;
+const COMPILE_STATUS_LABEL = {
+  0: ['halted (exit 0)', 'ok'],
+  1: ['compile error — see diagnostics', 'error'],
+  2: ['assembly error — see diagnostics', 'error'],
+  3: ['halted with non-zero status', 'warn'],
+  4: ['unhandled trap', 'error'],
+  5: ['step budget exhausted', 'warn'],
+  6: ['deadlock (suspended)', 'error'],
+  7: ['invalid input', 'error'],
+  '-1': ['internal error — see diagnostics', 'error'],
 };
 
 function setState(text, tone) {
@@ -392,7 +412,82 @@ for (const button of document.querySelectorAll('button[data-run]')) {
   });
 }
 
+function readCompileText(ptrFn, lenFn) {
+  const len = lenFn();
+  if (!len) return '';
+  const ptr = ptrFn();
+  if (!ptr) return '';
+  // Always build the view from the current memory.buffer: a grow (ours or the
+  // module's, during vcompile_run) detaches the previous ArrayBuffer.
+  return decoder.decode(new Uint8Array(memory.buffer, ptr, len));
+}
+
+function runCompileSnippet() {
+  el.compileRun.blur();
+  if (!exportsRef || !memory || typeof exportsRef.vcompile_run !== 'function') {
+    el.compileStatus.textContent = 'module not loaded yet — try again in a moment';
+    el.compileStatus.dataset.tone = 'warn';
+    return;
+  }
+  const bytes = encoder.encode(el.compileSource.value);
+  if (bytes.length > COMPILE_MAX_SOURCE_BYTES) {
+    el.compileStatus.textContent =
+      `invalid input — source too large: ${bytes.length} bytes (max ${COMPILE_MAX_SOURCE_BYTES})`;
+    el.compileStatus.dataset.tone = COMPILE_STATUS_LABEL[7][1];
+    el.compileDiag.textContent =
+      `source too large: ${bytes.length} bytes (max ${COMPILE_MAX_SOURCE_BYTES})\n`;
+    el.compileTranscript.textContent = '(no output)';
+    el.compileAsm.textContent = '(no assembly)';
+    return;
+  }
+
+  el.compileStatus.textContent = 'compiling and running…';
+  el.compileStatus.dataset.tone = '';
+
+  let status;
+  try {
+    // Mirror compile-smoke.mjs: fresh scratch pages at the end of exported
+    // memory, grown from JS first so the module allocator can only extend
+    // memory beyond them, never into them.
+    const ptr = memory.buffer.byteLength;
+    memory.grow(Math.ceil(bytes.length / 65536) + 1);
+    new Uint8Array(memory.buffer, ptr, bytes.length).set(bytes);
+    status = exportsRef.vcompile_run(ptr, bytes.length);
+  } catch (error) {
+    el.compileStatus.textContent = 'internal error — see diagnostics';
+    el.compileStatus.dataset.tone = 'error';
+    el.compileDiag.textContent = `${error && error.message ? error.message : error}\n`;
+    el.compileTranscript.textContent = '(no output)';
+    el.compileAsm.textContent = '(no assembly)';
+    return;
+  }
+
+  // vcompile_run may have grown (and detached) memory: re-read memory.buffer
+  // via the fresh `memory` export before decoding any ptr/len buffers.
+  memory = exportsRef.memory;
+  const [label, tone] = COMPILE_STATUS_LABEL[status] || [`status ${status}`, 'warn'];
+  el.compileStatus.textContent =
+    `${label} · ${String(exportsRef.vcompile_instr_count())} instructions`;
+  el.compileStatus.dataset.tone = tone;
+
+  const diag = readCompileText(exportsRef.vcompile_diag_ptr, exportsRef.vcompile_diag_len);
+  const asm = readCompileText(exportsRef.vcompile_asm_ptr, exportsRef.vcompile_asm_len);
+  const transcript = readCompileText(
+    exportsRef.vcompile_transcript_ptr,
+    exportsRef.vcompile_transcript_len,
+  );
+  el.compileTranscript.textContent = transcript || '(no output)';
+  el.compileDiag.textContent = diag || '(no diagnostics)';
+  el.compileAsm.textContent = asm || '(no assembly)';
+}
+
+el.compileRun.addEventListener('click', runCompileSnippet);
+
 window.addEventListener('keydown', (event) => {
+  // Typing in the compile panel (above all the source textarea) edits text —
+  // it must never reach the emulated keyboard or be swallowed by it.
+  const target = event.target;
+  if (target && typeof target.closest === 'function' && target.closest('#compile')) return;
   if (!exportsRef || !started) return;
   const bytes = keyBytes(event);
   if (!bytes) return;

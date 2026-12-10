@@ -19,6 +19,7 @@ vasm = { path = "Language/vasm" }
 vdev = { path = "Drivers" }
 vgpu = { path = "Gpu" }
 vmachine = { path = "Vm" }
+vlang = { path = "Language/vlang" }
 
 [profile.release]
 lto = "thin"

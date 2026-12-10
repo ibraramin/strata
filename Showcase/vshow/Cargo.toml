@@ -16,3 +16,4 @@ vdev = { workspace = true }
 vgpu = { workspace = true }
 vasm = { workspace = true }
 vmachine = { workspace = true }
+vlang = { workspace = true }

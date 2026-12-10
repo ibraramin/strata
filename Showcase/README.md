@@ -72,12 +72,40 @@ Status codes (shared by `vshow_step` and `vshow_create`):
 | `5` | the session's instruction budget (`MAX_STEPS = 400_000_000`) was reached |
 | `-1` | no session, boot failure or internal error |
 
+### Compile & run panel
+
+The page's compile panel is host-side: the Rust `vlang` compiler is compiled to wasm in this
+same module, compiles the snippet on the host side of the boundary, and runs the halt-mode
+image (`rt0-halt` + `mem` runtime, then HALT) in a halt-mode session on the emulated vCPU. It
+is **not** inside V-OS: no kernel, shell, syscalls or disk filesystem, and nothing is saved.
+Exports (9): `vcompile_run`, `vcompile_status`, `vcompile_diag_ptr`/`_len`, `vcompile_asm_ptr`/`_len`,
+`vcompile_transcript_ptr`/`_len`, `vcompile_instr_count`. Caps: 64 KiB source, 10M steps.
+
+Its status codes are a distinct namespace from the `vshow_*` codes above:
+
+| Code | Meaning |
+|---|---|
+| `0` | ran and halted with status 0 |
+| `1` | V-lang frontend/backend error (see diag buffer) |
+| `2` | `vasm` assembly error (see diag buffer) |
+| `3` | ran and halted with a non-zero status |
+| `4` | unhandled trap |
+| `5` | step budget exhausted |
+| `6` | WFI with no wake source (deadlock) |
+| `7` | non-UTF-8 or oversized source |
+| `-1` | boot/GPU-drain/internal failure (see diag buffer) |
+
+Tested by `test/compile-smoke.mjs` (Node, incl. the status-7 invalid-UTF-8 check), the native
+tests in `vshow/src/compile.rs` (`cargo test -p vshow`), and the compile-panel segment of
+`screenshot.py`.
+
 ## Why no wasm-bindgen
 
 The machine is a pure, deterministic step function over memory, so the boundary is a handful of
 integers — no strings, objects, closures or async. `wasm-bindgen` would add a generated JS glue
 layer, a build-time dependency on `wasm-bindgen-cli` matching the crate version, and a toolchain
-that changes between releases, all for twelve functions. The raw ABI keeps `vshow.wasm` a normal,
+that changes between releases, all for twelve machine functions (plus nine compile functions
+for the compile panel above). The raw ABI keeps `vshow.wasm` a normal,
 inspectable wasm module (`WebAssembly.instantiate(bytes, {})`) and the page's JS a few dozen lines
 that copy byte ranges out of `memory.buffer`. It also means the module can be driven from Node with
 no shims at all — which is exactly what the smoke gate does.

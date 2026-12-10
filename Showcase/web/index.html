@@ -67,6 +67,67 @@
       </div>
     </section>
 
+    <section class="pane compile" id="compile" aria-label="compile and run a V-lang snippet">
+      <h2>Compile &amp; run <span>a halt-mode session on the emulated vCPU</span></h2>
+      <p class="compile-honesty">Edit the preset V-lang snippet and run it. The Rust V-lang compiler, compiled to WebAssembly and running in this tab, compiles it on your machine; the result runs on the emulated vCPU in a halt-mode session (the tiny rt0-halt runtime, then HALT). This is not compiling inside V-OS — no kernel, shell, syscall or disk filesystem is involved, and nothing is saved.</p>
+      <textarea id="compile-source" rows="14" spellcheck="false" aria-label="V-lang snippet source">
+
+const UART_TX: u32 = 0x701000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+fn putu(n: i32) {
+    if n >= 10 {
+        putu(n / 10);
+    }
+    putc((n % 10 + 48) as u8);
+}
+
+#[entry]
+fn main() -> i32 {
+    var a: i32 = 0;
+    var b: i32 = 1;
+    for i in 0..10 {
+        let next: i32 = a + b;
+        a = b;
+        b = next;
+    }
+    puts("fib(10)=");
+    putu(a);
+    putc('\n');
+    return 0;
+}
+</textarea>
+      <div class="compile-bar">
+        <button id="compile-run" type="button" class="primary">Compile &amp; run</button>
+        <p id="compile-status" aria-live="polite">ready — the preset prints fib(10)</p>
+      </div>
+      <div class="compile-outputs">
+        <div class="compile-output">
+          <h3>Program output (UART)</h3>
+          <pre id="compile-transcript">(no output yet)</pre>
+        </div>
+        <div class="compile-output">
+          <h3>Diagnostics</h3>
+          <pre id="compile-diag">(no diagnostics yet)</pre>
+        </div>
+        <div class="compile-output compile-asm-output">
+          <h3>Generated assembly</h3>
+          <pre id="compile-asm">(no assembly yet)</pre>
+        </div>
+      </div>
+    </section>
+
     <section class="docs" id="docs">
       <h2>What is actually running</h2>
       <div class="docs-grid">
@@ -143,8 +204,9 @@
 
           <h3>Why a raw C ABI</h3>
           <p>
-            <code>vshow</code> exports twelve plain functions — create, step, framebuffer,
-            transcript, trace, key, instruction count, reset, free — and imports nothing. No
+            <code>vshow</code> exports twelve plain machine functions — create, step, framebuffer,
+            transcript, trace, key, instruction count, reset, free — plus nine compile functions
+            for the panel above, and imports nothing. No
             wasm-bindgen, no JS glue beyond copying byte ranges out of linear memory, no CDN, no
             bundler. A static file server is the whole deployment story.
           </p>

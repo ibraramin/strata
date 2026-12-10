@@ -35,6 +35,12 @@
 //!
 //! A failed `vshow_create` leaves the diagnostic text in the transcript buffer so the page can show
 //! it; `vshow_step` after a terminal status is a no-op that returns the same status.
+//!
+//! **Compile-and-run exports** (`mod compile`, P3 Stage-1 spike): `vcompile_run` and the
+//! `vcompile_*` accessors compile host-side V-lang source (the Rust `vlang` compiler linked into
+//! this same wasm module) in halt mode and run the resulting image on a fresh emulated machine
+//! with no kernel image loaded. Their status codes are a distinct namespace documented in
+//! `compile.rs` and deliberately do not reuse the `vshow_step` meanings above.
 
 use core::fmt::Write as _;
 use std::cell::RefCell;
@@ -44,6 +50,7 @@ use vdev::{KEYBOARD_BASE, Keyboard, TICK_INSTRS_DEFAULT, UART_BASE, Uart};
 use vgpu::{FB_BASE, FB_SIZE, Vram};
 use vmachine::{Budget, StepOutcome, step_once, step_tag};
 
+mod compile;
 mod trace;
 
 use trace::{Trace, TraceEntry};

@@ -63,5 +63,6 @@ dependencies = [
  "vcpu",
  "vdev",
  "vgpu",
+ "vlang",
  "vmachine",
 ]

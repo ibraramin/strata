@@ -2,6 +2,21 @@
 
 ## Current
 
+- **Showcase P3 browser compile-and-run landed (2026-12-10):** timeboxed `vlang`→wasm32 spike
+  PASSED first attempt (no frontend change; lib is BTree-only/host-I/O-free) — reported at a
+  stop-gate, then founder GO for the panel. Host-side Rust `vlang` linked into the `vshow` wasm
+  module (`Showcase/vshow/src/compile.rs`, 9 additive `vcompile_*` exports in a distinct status
+  namespace; existing 12 machine exports + parity pins unchanged: fetched 40,558,829 / transcript
+  `1e063461…` / FB `0x027ed128…`) compiles the preset fib snippet in halt mode (rt0-halt+mem.s,
+  NO kernel image) and runs it on the emulated vCPU via `vmachine::boot`; page panel shows
+  status/transcript/diag/asm with the verbatim honesty label (host-side, halt-mode, NOT inside
+  V-OS, nothing saved). Founder-authorized regalloc clippy tidy (5 pre-existing lints,
+  behaviour-neutral, goldens unchanged) makes workspace clippy green. Closure: budget-boundary
+  probe (1192 OK / 1191 BUDGET pinned), status-3/7 tests, README compile section. Wasm
+  944,356 B `e1ab5db0…` (+612,963 B linked frontend+backend); workspace **570/0/2**; gate 8/8;
+  vision PASS 7/7 twice (final png `d6326c33…`); panel R1/R2/Q1 + Q2/R1/R2 re-reviews + fresh
+  APPROVED. Alignment counter **2**. Next: P4 capabilities polish (all-app buttons incl. edit,
+  budget meter); fallback interpreter playground correctly not built (spike passed).
 - **Alignment audit + Showcase P2 editor landed (2026-12-10):** audit ran FIRST (counter
   10 → 0 at session start; all 5 north-star metrics already met at v0.1.0 so P2–P5 deepen
   metrics 2/4/5; regalloc-starvation + orphan-reparenting retired from the active queue,
@@ -297,6 +312,11 @@
   wait-for-prompt run buttons with reset/halt generation abort and pre-load replay, mobile
   first-viewport layout, screenshot.py same-session regression. Machine bytes identical;
   editor (in-RAM) and browser compile-and-run (wasm spike) are the founder-picked next briefs.
+- (Showcase P3) Spike-first discipline held: wasm32 build green on attempt 1 → stop-and-report →
+  founder GO → panel + screenshot segment + vision; founder-authorized regalloc clippy tidy kept
+  separate and behaviour-neutral (goldens/exec unchanged); closure probe/tests/docs from panel
+  notes; Q2 evidence-only gaps closed by persisted artifacts (evidence/vision/screenshot logs +
+  gate-8 specs-diff) before re-review APPROVED.
 
 ## In progress
 
@@ -318,9 +338,9 @@
    tuning (crossing-only, needs its own fetched-drift gate), `SLOT_COUNT`/`MAX_PROCS`
    unification, plus recorded residuals (exec-harness src over-read, Disk write8/16 wart).
    Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit DONE
-   2026-12-10 (counter reset 10 → 0, now 1 at this EOL)** — see session-state decisions; P2 editor landed, next is the P3 wasm spike.
-   Founder-approved showcase goals in order: P2 in-RAM text editor, P3 browser wasm
-   compile-and-run spike, P4 capabilities polish, P5 brag GIF/video + professional
+   2026-12-10 (counter reset 10 → 0, now 2 at this EOL)** — see session-state decisions; P2 editor and P3 compile-and-run landed, next is P4 capabilities polish.
+   Founder-approved showcase goals in order: P2 in-RAM text editor (done), P3 browser wasm
+   compile-and-run (done), P4 capabilities polish, P5 brag GIF/video + professional
    README/repo (research-led; see handoff).
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop

@@ -8,7 +8,10 @@ a second screenshot showing the GPU shader frame in the browser (`s8-web-plasma.
 the same session — runs paint (scenes 1-2), snake, vtext and gputest, saving derived captures
 next to --out (`<stem>-paint.png`, `-paint2`, `-snake`, `-vtext`, `-gputest`). The edit segment
 then runs in a fresh session (Reset+Boot; see the note at that segment) and saves its screens
-as `/var/tmp/opencode/shots/p2-edit-screen.png` / `p2-edit-dump.png`. The sequence is
+as `/var/tmp/opencode/shots/p2-edit-screen.png` / `p2-edit-dump.png`. The P3 compile-panel
+segment then runs in the same live page (its halt-mode machine is independent of the exhibit
+session's step budget, so no Reset is needed) and saves `/var/tmp/opencode/shots/p3-compile-panel.png`.
+The sequence is
 the regression gate for the page's run buttons and idle throttle; `--no-plasma` skips it all and
 captures only the shell state.
 
@@ -338,6 +341,86 @@ def main() -> int:
                 # Clean end: exit the fresh session's shell.
                 page.keyboard.type("exit\n")
                 wait_for_terminal(page, "goodbye", "edit fresh session did not print goodbye")
+
+                # P3 compile panel: runs in whichever live page exists (the
+                # same page just used for edit — it is not closed until
+                # browser.close() below). Its halt-mode session uses its own
+                # emulated machine inside the module and does not consume
+                # the exhibit session's step budget, so no Reset is needed.
+                compile_out = pathlib.Path("/var/tmp/opencode/shots/p3-compile-panel.png")
+                compile_out.parent.mkdir(parents=True, exist_ok=True)
+                page.locator("#compile").scroll_into_view_if_needed()
+                compile_preset = page.input_value("#compile-source")
+                if not compile_preset.strip() or "fib" not in compile_preset:
+                    failures.append(
+                        "compile panel preset source is empty or lacks 'fib': "
+                        f"{compile_preset[:120]!r}"
+                    )
+                page.click("#compile-run")
+                try:
+                    page.wait_for_function(
+                        "() => document.getElementById('compile-status').textContent"
+                        ".includes('halted (exit 0)')",
+                        timeout=30_000,
+                    )
+                except Exception:
+                    failures.append(
+                        "compile panel status did not reach 'halted (exit 0)': "
+                        f"{page.inner_text('#compile-status')!r}"
+                    )
+                compile_transcript = page.inner_text("#compile-transcript")
+                if "fib(10)=55" not in compile_transcript:
+                    failures.append(
+                        f"compile panel transcript lacks 'fib(10)=55': {compile_transcript!r}"
+                    )
+                compile_diag = page.inner_text("#compile-diag")
+                # app.js renders '(no diagnostics)' when the diag buffer is
+                # empty, so that placeholder is the empty/whitespace case.
+                if compile_diag.strip() not in ("", "(no diagnostics)"):
+                    failures.append(f"compile panel diag is not empty on success: {compile_diag!r}")
+                compile_asm = page.inner_text("#compile-asm")
+                if "_start:" not in compile_asm:
+                    failures.append("compile panel asm lacks '_start:'")
+                page.locator("#compile").screenshot(path=str(compile_out))
+                print(f"compile-panel: status={page.inner_text('#compile-status')!r}")
+                print(f"screenshot.py: wrote {compile_out} sha256={sha256(compile_out)}")
+
+                # Error path, without overwriting the good capture above:
+                # mirror the TYPE_ERROR snippet in vshow compile.rs tests.
+                type_error_source = '#[entry]\nfn main() -> i32 { return "x"; }\n'
+                page.fill("#compile-source", type_error_source)
+                page.click("#compile-run")
+                try:
+                    page.wait_for_function(
+                        "() => document.getElementById('compile-status').textContent"
+                        ".includes('compile error')",
+                        timeout=30_000,
+                    )
+                except Exception:
+                    failures.append(
+                        "compile panel error path status did not contain 'compile error': "
+                        f"{page.inner_text('#compile-status')!r}"
+                    )
+                error_diag = page.inner_text("#compile-diag")
+                if "snippet.vl" not in error_diag:
+                    failures.append(
+                        f"compile panel error diag lacks 'snippet.vl': {error_diag!r}"
+                    )
+                # Restore the preset and re-run so the panel is left in the
+                # good state (capture is still from the first good run).
+                page.fill("#compile-source", compile_preset)
+                page.click("#compile-run")
+                try:
+                    page.wait_for_function(
+                        "() => document.getElementById('compile-status').textContent"
+                        ".includes('halted (exit 0)')",
+                        timeout=30_000,
+                    )
+                except Exception:
+                    failures.append(
+                        "compile panel status did not return to 'halted (exit 0)' "
+                        f"after restore: {page.inner_text('#compile-status')!r}"
+                    )
 
             browser.close()
     finally:

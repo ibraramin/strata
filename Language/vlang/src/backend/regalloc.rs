@@ -148,18 +148,16 @@ struct Block {
     end: usize, // inclusive
 }
 
-/// Backward liveness over the blocks of `function`; returns block ranges, the block index of
-/// each op position, live-in and live-out sets per block.
-fn liveness(
-    function: &Function,
-    defs: &[Option<VReg>],
-    uses: &[Vec<VReg>],
-) -> (
+type Liveness = (
     Vec<Block>,
     Vec<usize>,
     Vec<BTreeSet<VReg>>,
     Vec<BTreeSet<VReg>>,
-) {
+);
+
+/// Backward liveness over the blocks of `function`; returns block ranges, the block index of
+/// each op position, live-in and live-out sets per block.
+fn liveness(function: &Function, defs: &[Option<VReg>], uses: &[Vec<VReg>]) -> Liveness {
     let ops = &function.ops;
     let n = ops.len();
     let mut leaders = vec![false; n];
@@ -191,8 +189,8 @@ fn liveness(
             pos += 1;
         }
         let index = blocks.len();
-        for p in start..=pos {
-            block_of[p] = index;
+        for slot in &mut block_of[start..=pos] {
+            *slot = index;
         }
         blocks.push(Block { start, end: pos });
         pos += 1;
@@ -271,10 +269,8 @@ pub(crate) fn allocate(function: &Function) -> RegAlloc {
     for (pos, op) in ops.iter().enumerate() {
         let def = op_def(op);
         defs.push(def);
-        if let Some(dst) = def {
-            if (dst as usize) < nregs {
-                def_count[dst as usize] += 1;
-            }
+        if let Some(dst) = def && (dst as usize) < nregs {
+            def_count[dst as usize] += 1;
         }
         let mut op_uses_vec = Vec::new();
         op_uses(op, &mut op_uses_vec);
@@ -341,8 +337,8 @@ pub(crate) fn allocate(function: &Function) -> RegAlloc {
     // Crossing intervals are s-only (a `t` register would be clobbered by the barrier);
     // non-crossing intervals prefer `t` and only overflow into `s` under pressure.
     let mut eligible: Vec<(usize, u32, usize, bool)> = Vec::new(); // (start, vreg, end, crosses)
-    for reg in 0..nregs {
-        let Some((start, end)) = intervals[reg] else {
+    for (reg, interval) in intervals.iter().enumerate() {
+        let Some((start, end)) = *interval else {
             continue;
         };
         let spans_barrier = barriers
@@ -396,7 +392,7 @@ pub(crate) fn allocate(function: &Function) -> RegAlloc {
     let used_s: Vec<&'static str> = S_POOL
         .iter()
         .copied()
-        .filter(|name| phys.iter().any(|assigned| *assigned == Some(*name)))
+        .filter(|name| phys.contains(&Some(*name)))
         .collect();
 
     // Compact spill slots over every unassigned vreg, in vreg order.
