@@ -46,6 +46,8 @@ let sessionStatus = -1;       // last vshow status code (0 = running)
 let renderedStatus = null;
 
 let lastInstr = -1n;
+let lastFbSample = -1;
+let lastFbAt = 0;
 let transcriptLen = -1;
 let transcriptText = '';
 let lastRender = 0;
@@ -81,6 +83,18 @@ function drawFrame() {
   if (imageData.data.length !== len) imageData = ctx.createImageData(WIDTH, HEIGHT);
   imageData.data.set(new Uint8Array(memory.buffer, ptr, len));
   ctx.putImageData(imageData, 0, 0);
+  // Sampled checksum over every pixel: the idle throttle below pauses only
+  // when neither the transcript nor the framebuffer is making visible
+  // progress. (A sparse stride was tried first and could miss small
+  // framebuffer-only changes; R1 review.)
+  let sample = 0;
+  for (let i = 0; i < imageData.data.length; i += 4) {
+    sample = (sample * 31 + imageData.data[i] + imageData.data[i + 1] * 3 + imageData.data[i + 2] * 7) >>> 0;
+  }
+  if (sample !== lastFbSample) {
+    lastFbSample = sample;
+    lastFbAt = performance.now();
+  }
 }
 
 function readTranscript(force) {
@@ -140,7 +154,23 @@ function render(force) {
   dirty = false;
 }
 
+function atShellPrompt() {
+  return transcriptText.endsWith('v-os> ');
+}
+
+function lastLine() {
+  const index = transcriptText.lastIndexOf('\n');
+  return index === -1 ? transcriptText : transcriptText.slice(index + 1);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+let runGeneration = 0;
+
 function resetMachine() {
+  runGeneration++; // cancel any pending run-button sequence
   if (!exportsRef) return;
   sessionStatus = exportsRef.vshow_reset();
   started = false;
@@ -150,6 +180,8 @@ function resetMachine() {
   lastActivity = performance.now();
   transcriptLen = -1;
   lastInstr = -1n;
+  lastFbSample = -1;
+  lastFbAt = performance.now();
   el.terminal.textContent = '(press Boot)';
   el.trace.textContent = '(no steps yet)';
   render(true);
@@ -190,7 +222,13 @@ function stepFrame() {
 function loop(now) {
   requestAnimationFrame(loop);
   if (!exportsRef) return;
-  if (running && sessionStatus === 0 && sawPrompt && !idle && now - lastActivity > IDLE_MS) {
+  // Pause only when the machine is making no visible progress: neither the
+  // transcript nor the framebuffer has changed for IDLE_MS. This covers the
+  // shell prompt and apps blocked silently on a key (paint), while snake
+  // turns and plasma frames keep changing the framebuffer and never pause.
+  // (A prompt-only rule was tried first and burned the 400M step budget
+  // while a silent app sat open; see the P1 screenshot-sequence gate.)
+  if (running && sessionStatus === 0 && sawPrompt && !idle && now - Math.max(lastActivity, lastFbAt) > IDLE_MS) {
     idle = true;  // waiting on input: pause the clock instead of burning the step budget
     dirty = true;
   }
@@ -243,6 +281,12 @@ async function bootPage() {
       bootRequested = false;
       ensureSession();
     }
+    if (pendingRunApp) {
+      const app = pendingRunApp;
+      pendingRunApp = null;
+      const button = document.querySelector(`button[data-run="${app}"]`);
+      if (button) button.click(); // replay through the normal handler
+    }
   } catch (error) {
     setState('failed to load', 'error');
     el.terminal.textContent = `Could not start the machine: ${error.message}\n`;
@@ -258,16 +302,88 @@ el.reset.addEventListener('click', () => {
   resetMachine();
 });
 
-for (const button of document.querySelectorAll('button[data-run]')) {
-  button.addEventListener('click', () => {
-    if (!exportsRef) return;
-    ensureSession();
-    if (sessionStatus !== 0) return;
-    const line = `run ${button.dataset.run}\n`;
-    for (const byte of encoder.encode(line)) exportsRef.vshow_key(byte);
-    started = true;
-    running = true;
+let runPending = false;
+let pendingRunApp = null;
+
+async function waitForShellPrompt(timeoutMs, generation) {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
+    if (generation !== runGeneration || sessionStatus !== 0) return false;
+    // Keep stepping while polling: a foreground app blocked on a key is
+    // idle-paused, and without resuming it would never consume the quit
+    // key below — the prompt could never arrive.
+    running = sessionStatus === 0;
+    idle = false;
+    lastActivity = performance.now();
     dirty = true;
+    render(false);
+    if (atShellPrompt()) return true;
+    await sleep(120);
+  }
+  render(false);
+  return atShellPrompt();
+}
+
+for (const button of document.querySelectorAll('button[data-run]')) {
+  button.addEventListener('click', async () => {
+    if (runPending) return;
+    if (!exportsRef) {
+      // Module still loading: remember the intent and replay it on boot
+      // (bootPage re-clicks the button once exports exist).
+      pendingRunApp = button.dataset.run;
+      ensureSession();
+      return;
+    }
+    ensureSession();
+    if (sessionStatus !== 0 || !exportsRef) return;
+    runPending = true;
+    const generation = runGeneration;
+    try {
+      el.screen.focus({ preventScroll: true });
+      started = true;
+      running = true;
+      idle = false;
+      lastActivity = performance.now();
+      dirty = true;
+      button.blur();
+
+      // Phase A: the shell may already be at its prompt. Before the first
+      // prompt the machine is still booting, so wait much longer — sending
+      // 'q' into the boot stream would corrupt the queued run line.
+      let prompt = await waitForShellPrompt(sawPrompt ? 600 : 60000, generation);
+      if (generation !== runGeneration) return;
+
+      // Phase B: a foreground app may be running (and swallowing the typed
+      // `run ...` line into itself); ask it to quit, then wait for the shell.
+      if (!prompt) {
+        exportsRef.vshow_key(113); // 'q'
+        prompt = await waitForShellPrompt(20000, generation);
+      }
+      if (generation !== runGeneration) return;
+
+      // Phase C: the quit key may have been queued at the shell as a partial
+      // line (`v-os> q`); clear the typed remainder with backspaces.
+      if (!prompt) {
+        const partial = lastLine();
+        if (partial.startsWith('v-os>')) {
+          const backspaces = Math.max(0, partial.length - 6); // chars past 'v-os> '
+          for (let i = 0; i < backspaces; i++) exportsRef.vshow_key(8);
+          prompt = await waitForShellPrompt(3000, generation);
+        }
+      }
+      if (generation !== runGeneration) return;
+
+      // Inject nothing unless the shell prompt is really showing: typing
+      // into a foreground app would corrupt it instead of running the app.
+      if (!prompt || !atShellPrompt()) return;
+      const line = `run ${button.dataset.run}\n`;
+      for (const byte of encoder.encode(line)) exportsRef.vshow_key(byte);
+      started = true;
+      running = true;
+      dirty = true;
+    } finally {
+      runPending = false;
+    }
   });
 }
 

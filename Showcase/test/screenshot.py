@@ -4,7 +4,11 @@
 Serves `Showcase/dist/` on an ephemeral loopback port (no network), opens the page, boots V-OS,
 types `help` on the emulated keyboard, asserts the prompt/help appear in the terminal pane, and
 writes `/var/tmp/opencode/shots/s8-web.png` (override with --out). It also runs `plasma` and saves
-a second screenshot showing the GPU shader frame in the browser (`s8-web-plasma.png`).
+a second screenshot showing the GPU shader frame in the browser (`s8-web-plasma.png`), then — in
+the same session — runs paint (scenes 1-2), snake, vtext and gputest, saving derived captures
+next to --out (`<stem>-paint.png`, `-paint2`, `-snake`, `-vtext`, `-gputest`). The sequence is
+the regression gate for the page's run buttons and idle throttle; `--no-plasma` skips it all and
+captures only the shell state.
 
 The script fails (exit 1) when the page reports a JavaScript error, when the machine does not reach
 the shell, or when the canvas is blank — the screenshot gate is evidence, not decoration.
@@ -82,6 +86,60 @@ def sha256(path: pathlib.Path) -> str:
     return digest.hexdigest()
 
 
+def print_diagnostics(page, label: str) -> None:
+    print(
+        f"screenshot.py: {label}; state={page.inner_text('#state')} "
+        f"instr={page.inner_text('#instr')} tail={page.inner_text('#terminal')[-300:]!r}",
+        file=sys.stderr,
+    )
+
+
+def wait_for_terminal(page, fragment: str, label: str) -> None:
+    try:
+        page.wait_for_function(
+            f"() => document.getElementById('terminal').textContent.includes({fragment!r})",
+            timeout=120_000,
+        )
+    except Exception:
+        print_diagnostics(page, label)
+        raise
+
+
+def wait_for_exit(page, count: int, timeout_ms: int = 120_000, quiet: bool = False) -> None:
+    """Wait for the `count`-th app `exit 0` and the shell prompt returning."""
+    try:
+        # Count only shell 'exit 0' returns to the prompt: app banners such
+        # as paint's 'gallery ok, exit 0' must not inflate the count.
+        page.wait_for_function(
+            "() => document.getElementById('terminal').textContent"
+            f".split('exit 0\\nv-os> ').length - 1 >= {count}",
+            timeout=timeout_ms,
+        )
+        page.wait_for_function(
+            "() => document.getElementById('terminal').textContent.endsWith('v-os> ')",
+            timeout=timeout_ms,
+        )
+    except Exception:
+        if not quiet:
+            print_diagnostics(page, f"app #{count} did not exit 0 back to the shell prompt")
+        raise
+
+
+def capture(page, label: str, path: pathlib.Path, min_colours: int, failures: list[str]) -> None:
+    stats = canvas_stats(page)
+    if stats["colours"] < min_colours:
+        failures.append(
+            f"{label} canvas has only {stats['colours']} colours (expected at least {min_colours})"
+        )
+    if stats["nonBackground"] < 1000:
+        failures.append(
+            f"{label} canvas has only {stats['nonBackground']} non-background pixels (expected at least 1000)"
+        )
+    page.screenshot(path=str(path))
+    print(f"{label}: canvas colours={stats['colours']} non-background={stats['nonBackground']}")
+    print(f"screenshot.py: wrote {path} sha256={sha256(path)}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Capture the VL Stack browser exhibit")
     parser.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
@@ -94,6 +152,7 @@ def main() -> int:
         return 2
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.plasma_out.parent.mkdir(parents=True, exist_ok=True)
     httpd = serve(DIST)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     errors: list[str] = []
@@ -166,6 +225,52 @@ def main() -> int:
                 page.screenshot(path=str(args.plasma_out))
                 print(f"plasma: canvas colours={plasma_stats['colours']} "
                       f"non-background={plasma_stats['nonBackground']}")
+
+                # Regression sequence in the same session: every app must
+                # still reach the shell prompt via its Run button / typing,
+                # draw a non-blank canvas, and quit back to the shell.
+                paint_out = args.out.with_name(args.out.stem + "-paint.png")
+                paint2_out = args.out.with_name(args.out.stem + "-paint2.png")
+                snake_out = args.out.with_name(args.out.stem + "-snake.png")
+                vtext_out = args.out.with_name(args.out.stem + "-vtext.png")
+                gputest_out = args.out.with_name(args.out.stem + "-gputest.png")
+
+                page.keyboard.press("q")
+                wait_for_exit(page, 1)
+
+                page.click("button[data-run='paint']")
+                page.wait_for_timeout(2500)
+                capture(page, "paint", paint_out, 8, failures)
+                page.keyboard.press("2")
+                page.wait_for_timeout(1500)
+                capture(page, "paint2", paint2_out, 8, failures)
+                page.keyboard.press("q")
+                wait_for_exit(page, 2)
+
+                page.click("button[data-run='snake']")
+                page.wait_for_timeout(2000)
+                page.keyboard.press("s")
+                page.wait_for_timeout(1200)
+                capture(page, "snake", snake_out, 4, failures)
+                # Snake may already have hit the wall and exited by itself;
+                # only press q if it is still running, or the q would land
+                # in the shell line buffer ('qrun vtext').
+                try:
+                    wait_for_exit(page, 3, timeout_ms=6_000, quiet=True)
+                except Exception:
+                    page.keyboard.press("q")
+                    wait_for_exit(page, 3)
+
+                page.keyboard.type("run vtext\n")
+                wait_for_terminal(page, "vtext: end of", "vtext did not reach its end")
+                capture(page, "vtext", vtext_out, 2, failures)
+                page.keyboard.press("q")
+                wait_for_exit(page, 4)
+
+                page.keyboard.type("run gputest\n")
+                wait_for_terminal(page, "gputest: 7 records", "gputest did not report its records")
+                wait_for_exit(page, 5)
+                capture(page, "gputest", gputest_out, 4, failures)
 
             browser.close()
     finally:

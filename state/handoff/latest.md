@@ -1,168 +1,148 @@
-# Handoff — Post-v0.1.0 — Follow-ups burst (FS + poll/regalloc tests + adjacent)
+# Handoff — Post-v0.1.0 — Showcase P0+P1 (diagnose + fix the browser exhibit)
 
-> Regenerated at the END of the follow-ups-burst session from `state/handoff/TEMPLATE.md`. It
-> supersedes the burst-2 handoff as the current entry point; earlier records are preserved in
-> `state/session-state.json` decisions and git history (`a648f81` = `v0.1.0`, `9e91d44`
-> poll_key, `fd57b25` regalloc s0–s5, then this burst: `50c9075`, `668af09`, `a1f2fe3`,
-> `4f8cd4c`, `ab9d12c`, plus this EOL commit). The `v0.1.0` tag is unchanged.
+> Regenerated at the END of the showcase-fix session from `state/handoff/TEMPLATE.md`. It
+> supersedes the follow-ups-burst handoff as the current entry point; earlier records are preserved
+> in `state/session-state.json` decisions and git history (`a648f81` = `v0.1.0`, `9e91d44` poll_key,
+> `fd57b25` regalloc s0–s5, `50c9075`…`1bdad1e` follow-ups burst, then this session's P1 commit).
+> The `v0.1.0` tag is unchanged.
 
 ## Objective (what this session was asked to deliver)
 
-Session-start founder pick-one, answered **"picking all"**: work every remaining territory item
-sequentially — FS follow-ups, recorded poll/regalloc test-strength follow-ups, demo/portfolio
-close-out — plus the cheap adjacent tests/docs-only follow-ups named at the approval gate.
-Approved plan T1–T6 (commit + parallel panel per task, fetched/transcript drift presented to the
-founder before any re-pin, ADR/behaviour-change/founder-owned items excluded). Founder approved
-the plan ("go"), then Option A at the single T2 drift gate. Contracts: **none touched** (T2 is
-additive inside frozen OS §6 per panel R2 determination; ABI/OS remain v1.1 from ADR-0003);
-`MEMORY-MAP`, `docs/NORTH-STAR.md` untouched; tag unmoved throughout.
+Founder reported the localhost:8000 showcase "still a bit broken" and directed: inspect
+**everything** with a vision model, then — as the next goals — add a text editor, a way to compile
+our language and run it, more capability showcase, plus a brag video/GIF and professional
+README/repo. Founder decisions locked at the approval gate: editor = **in-RAM scratchpad**
+(no ADR, no persistence claim); compile-and-run = **browser wasm-compiler spike** (honestly
+labelled halt-mode session on the emulated vCPU, never "inside V-OS"). This session delivered
+**P0** (research + diagnosis) and **P1** (page-only fix) under the research-first gate; P2–P5
+remain as approved future briefs. Contracts: **none touched**; `MEMORY-MAP`, `docs/NORTH-STAR.md`
+untouched; tag unmoved.
 
 ## Phase / status
 
-- Phase: Post-v0.1.0 follow-ups burst (T1–T6) — **GREEN**. All five tasks committed and
-  panel-approved; final S9 DoD gate 7/7 on the burst tree (workspace 563/0/2); fresh screenshots
-  inspected (boot PASS with known smear, plasma PASS, snake guest frame PASS).
-- Commits: `50c9075` Drivers: Disk instance-base offset + packer-cap layout pin ·
-  `668af09` OS: FS reserved-name rejection + spawn copy before PCB ·
-  `a1f2fe3` Tests: close poll_key test-strength gaps ·
-  `4f8cd4c` Tests: pin regalloc s-pool spill, overflow, shared epilogue ·
-  `ab9d12c` Tests/docs: memcpy sentinels, MMIO caveat, step_once + waitgen pins ·
-  this EOL commit (state/handoff/activeContext/CHANGELOG only).
-- Contracts touched: **none** — no ADR, no version bump, no spec edits. T2's kernel changes are
-  additive inside frozen OS §6/§11 (same precedent as FS hardening `c1b815f`). `Cargo.toml/lock`
-  diffs empty; no dependencies added; `Showcase/dist/` remains gitignored/untracked. Wasm module
-  now 308,353 B sha256 `6b553806ea5a3494d94105813c3abb0ef6c48d54dc591b43121abc029cf550b2`.
+- Phase: Showcase P0+P1 — **GREEN**. Diagnosis complete (vision 20 frames + pixel crops +
+  explorer file:line + presentation research); P1 fix landed page-only (3 files), panel-approved,
+  vision PASS twice including a final-tree anchor re-check.
+- Commit: this P1 commit (Showcase/web/app.js, Showcase/web/style.css,
+  Showcase/test/screenshot.py + state/handoff/activeContext/CHANGELOG EOL files).
+- Machine unchanged: fetched **38,250,086** (steps 38,250,115), transcript sha256 `eeaaa1ff…` /
+  FNV `0x32b54c12d00acc71`, framebuffer FNV `0x86df10cbcd989335`, disk 220 sectors, wasm
+  308,353 B sha256 `6b553806ea5a3494d94105813c3abb0ef6c48d54dc591b43121abc029cf550b2` (identical
+  on every build — the page-only nature is proven, not asserted).
 
 ## Decisions made (append-only; also mirrored into state/session-state.json)
 
-- **① FS host-side (`50c9075`).** `Disk::offset` subtracts `self.base` (was const `DISK_BASE`;
-  latent — the loader always maps at `DISK_BASE`, `Vm/src/lib.rs:136`), pinned by a custom-base
-  test with 32-bit accesses only. The pre-existing `write8`/`write16` relative-word wart is
-  untouched (identical before/after; same offset pattern in keyboard/timer/uart). Diskpack layout
-  extracted to pure `image_layout(lengths)` (cap error string preserved, check still before
-  allocation) with fabricated-length boundary tests at `MAX_SECTORS`/`+1` — no 512 MiB fixture.
-- **② FS kernel (`668af09`).** (a) `fs_init` panics `fs: reserved name` on `.`/`..` entries
-  (packer parity; defence-in-depth, unreachable from a packed disk). (b) Spawn copies the payload
-  into the slot **before** `sched_spawn`; a copy failure returns `-EINVAL` instead of panicking
-  after a READY PCB + gen bumps leaked. Slot-busy still precedes the copy; boot `shell_spawn`
-  still panics via its wrapper. The failure arm is defensive — `fs_init` bounds already exclude
-  it — and is honestly disclosed in code, not faked with a test. **Drift (founder Option A):**
-  fetched +336 = 48/entry × 7 files, re-pinned both runners + current-value docs before commit;
-  transcript/FB byte-identical, disk still 220 sectors.
-- **③ Poll test-strength (`a1f2fe3`, tests only).** `ad` run (rejected first `a`, then accepted
-  `d` walks to the wall); accepted-`a` run pinned by guest-frame FNV (`0x5ae1552bc5abbee0`) with
-  an in-test up-only control (`0xbe395327331b9800`) + `assert_ne` — junkifying the `a` branch
-  collapses the frame onto the control (mutant FAIL logged, `snake.vl` restored diff-quiet);
-  probe fixture (never shipped) pinning queued NUL `0`, empty `-8` EAGAIN, syscall 21 `-4`.
-  Probe ending deviation disclosed: budget termination + shell `exit 0` line, because `--keys`
-  preload makes trailing shell-exit bytes poll1's input (would read `e`=101, not empty).
-- **④ Regalloc pins (`4f8cd4c`, tests only).** Crossing temps spill at `-44(fp)` when `s0`–`s5`
-  are exhausted (7 live across the last call; s saves shift to -48…-68); non-crossing overflow
-  into `s0`/`s1` with `n_spilled=0` (overflow-branch mutant killed, restored diff-quiet);
-  two-`Ret` function restores each `s` register once via the single shared epilogue. The
-  starvation quality issue (non-crossing `s` overflow starving a later crossing interval) is
-  **deliberately not pinned and not fixed** — crossing-only tuning remains a separate
-  drift-gated founder pick.
-- **⑤ Adjacent tests/docs (`ab9d12c`).** `runtime_mem_word` gains a 16 B leading-guard sentinel
-  (closes the vacuous `dst_off==0` under-write loop; trailing sentinel kept; `.out`/`.exit`
-  unchanged); a read-only src over-read remains documented as unobservable in the exec harness
-  (no cheap fault placement). MMIO `__memcpy` access-width caveat in `mem.s` header + runtime
-  README (comment/doc only, no enforcement, no in-tree MMIO caller). `vmachine` gains
-  mtval/pc-discrimination (pre-ebreak at pc 4), loop-top timer-sync (deletion mutant killed,
-  restored), masked-`mie` no-fast-forward tests + one assert-message nitpick — shipped
-  `step_once` net-zero (diff hunks confined to `mod tests`). Waitgen now prints/asserts the
-  reused `pid=2`, making `wait3=-7` non-vacuous.
-- **North-star alignment:** counter 9, last audit 2026-12-09 — audit due at ≥10 (within ~1–2
-  sessions); run it at that session start before executing picked work. Burst serves metrics
-  #2/#3/#5 (hardened FS path, host/device pins, honest toolchain — permanent fixes observable
-  only through the emulated machine). `docs/NORTH-STAR.md` still says "Next phase: S1"
-  (founder-owned; untouched).
+- **P0 vision (20 frames).** Native guest frames all PASS (an early paint1 "FAIL" was the
+  inspector prompt's wrong scene expectation — fills is scene 1, fan is scene 2 by design).
+  Browser defects ranked: fractional-scaling smear impression; mobile first viewport (Boot
+  below fold, orphaned kicker wrap, illegible shrunk canvas); marathon-session stall;
+  stale run-button focus outline.
+- **P0 smear locus (pixel-proven).** Nearest-neighbour crops of native FB *and* browser canvas
+  are clean single-strike glyphs (vision PASS both) — kernel painting (`console.vl:122-140`)
+  and the 1:1 `putImageData` path are exonerated; the smear impression is downstream scaling
+  (`max-width:100%` fractional shrink below 1080px + whole-screenshot downscale). ~1px
+  left-edge stem clipping at x=0 is real but small; a kernel margin fix is excluded from P1
+  (framebuffer-changing, needs its own drift gate).
+- **P0 stall locus (explorer, file:line).** The 1s idle throttle froze the machine whenever
+  transcript output paused, but paint blocks silently on a key and snake/plasma sleep between
+  turns/frames; run buttons injected `run <app>` into the foreground app's key queue (bytes
+  eaten, no error). Reproduced as paint→snake→plasma timeout at ~244M cumulative instructions.
+- **P0 research (sourced).** Casual: plain-language first line, one Boot affordance above the
+  fold, 6–8s hero GIF starting on action. Portfolio reviewer: layer-cake README
+  (outcome → demo/GIF → what I built → run → verify → limits), chaptered 60–90s video with
+  duration shown, compile panel with a *preset* snippet. Technical peer: spec-linked tables,
+  explicit host/guest boundary, determinism rerun on screen. Honesty guardrails: label trimmed
+  dead time, no speed-ramping/faked input, numbers only if rerunnable.
+- **P1 fix (page-only).** Idle throttle now pauses only when *neither* transcript nor
+  framebuffer progressed for 1s (per-pixel RGB checksum per render) — this **supersedes the
+  approved prompt-only rule** after the gate measured prompt-only burning the 400M budget
+  (399,849,005) with silent paint open; Q1 ratified it as faithful intent. Run buttons are
+  async wait-for-prompt (Phase A grace 600ms / 60s pre-first-prompt, Phase B `q` + 20s poll,
+  Phase C backspace-clear partial line; inject only at prompt; `runPending` guard; blur +
+  canvas focus); `waitForShellPrompt` force-runs the machine while polling (fixes a measured
+  deadlock: a paused blocked app could never consume `q`); `runGeneration` cancels pending
+  sequences on reset/halt; pre-load clicks replay via `pendingRunApp`. Mobile ≤760px: controls
+  above canvas, single-line kicker, natural-size 640px canvas in a scrollable frame.
+  `screenshot.py` gains the same-session paint/paint2/snake/vtext/gputest regression sequence
+  (prompt-anchored `exit 0` counting, non-background gate, derived captures in the docstring).
+- **North-star alignment:** counter 9 → **10** at this EOL (last audit 2026-12-09) — the next
+  session MUST run the alignment audit before executing P2. `docs/NORTH-STAR.md` still says
+  "Next phase: S1" (founder-owned; untouched).
 
-## Panel outcomes (parallel panels, ≥2 + ≥2 lanes per task)
+## Panel outcomes (parallel panels, ≥2 + ≥2 lanes)
 
-- **① FS host-side:** R1/R2/Q1 APPROVED round 1; Q2 CHANGES_REQUESTED (evidence only: exact-LBA
-  `disk_pack` pin was filtered out of the gate) → orchestrator ran `cargo test -p vrun --test cli
-  disk_pack` (4 passed) → Q2 re-review + fresh confirmation APPROVED.
-- **② FS kernel:** R1/R2/Q1 APPROVED round 1; Q2 CHANGES_REQUESTED (48×7 attribution not in a
-  committed artifact + CHANGELOG wording conflation) → docs fixes folded (attribution, split
-  clauses, wasm sha, Showcase parenthesis, kernel README ordering) → Q2 re-review + fresh
-  APPROVED. R1/R2 non-blocking nits folded or recorded.
-- **③ Poll tests:** R1/R2/Q1 APPROVED round 1; Q2 CHANGES_REQUESTED (evidence only:
-  snake-restore git proof not persisted) → orchestrator persisted `all-t3-snake-restore.log`
-  (diff 0 bytes, quiet exit 0) → Q2 re-review + fresh APPROVED.
-- **④ Regalloc pins:** R1/R2/Q1/Q2 APPROVED round 1, zero blocking (mutant + restore logs
-  persisted upfront).
-- **⑤ Adjacent:** R1/R2/Q1/Q2 APPROVED round 1, zero blocking (src-over-read residual judged
-  complete-as-feasible by Q1).
-- **⑥ Close-out/EOL:** this handoff's panel rides the EOL commit (see git log); final gate +
-  vision evidence below.
+- **P1 round 1:** R1 APPROVED, R2 APPROVED, Q1 APPROVED; Q2 CHANGES_REQUESTED (evidence only:
+  wasm sha unlogged, vision verdict pending) → both artifacts persisted
+  (`p1-wasm-sha.log`, `p1-vision.txt`) → Q2 re-review APPROVED. Post-panel microfixes (denser
+  FB sampling, pre-load replay, generation abort, count/docstring/mkdir) → R1/R2 re-reviews
+  APPROVED + fresh confirmation APPROVED. Zero blocking findings at close. Vision PASS 11/11
+  twice, second pass anchored to the final-tree captures (closes Q2's traceability residual).
 
 ## Open risks / known debt
 
-- **Still deferred (unchanged, founder pick + ADR/behaviour decision required):** bare-pid
-  `wait(old_pid)` same-incarnation ambiguity (needs ADR); orphan zombies hold PCB slots
-  (reparenting is a behaviour change); browser canvas double-struck glyph artifact (pre-existing,
-  guest framebuffer hash-pinned — a fix changes kernel console + repin); regalloc starvation
-  tuning (drop non-crossing `s` overflow — fetched/disk/transcript re-pin cycle, founder drift
-  gate); `SLOT_COUNT` vs `MAX_PROCS` unification nitpick; `WAIT_TARGET_GEN` is un-mutation-
-  testable defense-in-depth.
-- **Residuals recorded this burst (non-blocking):** Disk `write8`/`write16` relative-word wart
-  (pre-existing, latent at `DISK_BASE`; same offset pattern in keyboard/timer/uart);
-  `disk.rs` module-doc wording; custom-base test reads no STATUS and uses 32-bit accesses only;
-  diskpack `sector_count_for` 2^32-sectors error path untested; exec-harness src over-read blind
-  spot (documented in `runtime_mem_word.vl` header); accepted-`a` frame pins are brittle by
-  design to intentional visual changes (the control `assert_ne` is the robust discriminator);
-  regalloc pin-1 comment premise is indirect (R1 suggestion noted).
-- **Fetched trend:** canonical fetched 38,249,750 → **38,250,086** this burst (+336, founder
-  Option A at the T2 gate; all other tasks zero-drift by construction). Steps 38,250,115.
-- **Founder-owned nit:** `docs/NORTH-STAR.md` "Current stage" still says S1.
+- **Next territory (founder-approved order):** P2 in-RAM `edit` app (disk 7→8 files needs its
+  own drift gate + re-pin); P3 browser compile-and-run (vlang→wasm spike, timeboxed, fallback
+  = in-machine interpreter playground); P4 capabilities polish (all-app buttons, budget meter);
+  P5 brag GIF/video + professional README/repo (research-led; includes the Showcase/README
+  screenshot-docs drift R2 noted). Still excluded without a founder pick: bare-pid wait ADR,
+  orphan reparenting, regalloc starvation tuning, kernel left-margin gutter (FB re-pin).
+- **P1 residuals (non-blocking, panel-noted):** pre-load replay not cleared by Reset
+  (constructed, unobserved); keys may be sent to a halted machine after waiter abort
+  (harmless); a hypothetical >1s silent compute-bound app would idle-pause mid-work (no
+  shipped app does this); full-buffer checksum cost on phones unmeasured; landscape phones
+  (≤1080 but >760px wide) keep controls below canvas; CSS `order:-1` diverges visual/DOM
+  focus order (WCAG 2.4.3); `screenshot.py` conditional-`q` guards snake only, exit counting
+  assumes code 0, colour thresholds timing-sensitive; paint scenes 3–4 not in captures.
 
 ## Blockers
 
-- None.
+- None. (Alignment audit due at next session start is a gate, not a blocker.)
 
 ## Next actions (ordered; first is the next session kickoff)
 
-1. Start a fresh session; **run the alignment audit at counter ≥10 before executing picked
-   work** (counter is 9 after this EOL; audit due within ~1–2 sessions).
-2. Code only on a new founder pick-one from the remaining excluded list (Open risks above —
-   ADR/behaviour-change items, each behind its own decision/drift gate) or demo/portfolio only.
-3. Demo use: `docs/DEMO.md`; build with `bash OS/build.sh && bash Showcase/build.sh`.
+1. Start a fresh session; **run the alignment audit FIRST** (counter = 10 ≥ 10): compare
+   P2–P5 against `docs/NORTH-STAR.md`, propose retire/re-prioritise, reset counter + set
+   `last_alignment_audit` — before executing picked work.
+2. **P2 editor brief:** in-RAM text-editor app in V-OS/V-lang (load `/README` or scratch,
+   edit, dump/save-to-terminal; no persistence claim). Disk-file addition → founder drift
+   gate before any re-pin.
+3. **P3 compile-and-run:** timeboxed `vlang`→wasm32 spike; on success a preset-snippet panel
+   (compile errors shown, run on emulated vCPU in a labelled halt-mode session, disassembly
+   view); on failure the in-machine interpreter-playground fallback.
+4. **P5 assets/README** research-led when its turn comes (hero GIF, chaptered video,
+   layer-cake README). Demo today: `docs/DEMO.md`; build `bash OS/build.sh && bash Showcase/build.sh`.
 
 ## Uncommitted files
 
-None at close — the five task commits (`50c9075`…`ab9d12c`) + this EOL commit contain the whole
-burst; verified with `git status --porcelain` after committing.
+None at close — the P1 commit contains the code fix + this EOL set; verified with
+`git status --porcelain` after committing. `Showcase/dist/` remains gitignored/untracked.
 
 ## Verification table (claim → command → observed)
 
 | Claim | Command | Observed |
 |---|---|---|
-| ① Disk instance-base + packer cap, packed bytes identical | `task-gate.sh "cargo test -p vdev disk" "cargo test -p vrun diskpack" "cargo test -p vrun --test smoke"` + `cargo test -p vrun --test cli disk_pack` | `GATE PASSED (3)` EXIT:0 (`all-t1-gate.log`, smoke 6/6); cli log EXIT:0 4 passed incl. exact-LBA `disk_pack_writes_a_sorted_vbfs_image` (`all-t1-cli-diskpack.log`) |
-| ② Reserved-name panics + spawn cases, zero output drift | `task-gate.sh` FS-hardening + invalid-disks + parity + `bash Showcase/build.sh` + `node Showcase/test/smoke.mjs` | `GATE PASSED (5)` EXIT:0 (`all-t2-gate.log`); pre-re-pin parity FAIL retained (`all-t2-parity.log`: left 38250086 vs pinned 38249750, FNV asserts passed first); re-gate after docs `GATE PASSED (3)` (`all-t2-gate2.log`), wasm sha unchanged by comment fix |
-| ③ Poll gaps (ad / accepted-a / probe), mutant discrimination | `task-gate.sh "cargo test -p vrun --test smoke"` | `GATE PASSED (1)` EXIT:0, 9/9 (`all-t3-gate.log`); mutant log FAIL at `smoke.rs:495` left=`0xbe395327331b9800` (control) vs pinned `0x5ae1552bc5abbee0` (`all-t3-mutant-a.log`); restore `DIFF_BYTES:0`, status = smoke.rs + pollprobe only (`all-t3-snake-restore.log`) |
-| ④ Regalloc pins, overflow mutant, goldens untouched | `task-gate.sh "cargo test -p vlang"` | `GATE PASSED (1)` EXIT:0: backend_core 27 passed/1 ignored, lib 136, exec 3, frontend 13, spark 14 (`all-t4-gate.log`); mutant FAIL (`all-t4-mutant-overflow.log`), restore diff 0 bytes (`all-t4-restore.log`) |
-| ⑤ Memcpy sentinel, vmachine a–c, waitgen pid, zero drift | `task-gate.sh "cargo test -p vlang --test exec" "cargo test -p vmachine" "cargo test -p vrun --test smoke wait_pid_reuse…" "cargo test -p vrun --test smoke parity_…"` | `GATE PASSED (4)` EXIT:0: exec 3, vmachine 12, waitgen 1, parity 1 (`all-t5-gate.log`); sync mutant FAIL MTIME 0 vs 1 (`all-t5-mutant-sync.log`); Vm hunks confined to `mod tests`, mem.s comment-only (`all-t5-vm-diff.log`) |
-| Final S9 DoD gate (burst close) | `task-gate.sh` S9 exact 7 commands (all-boot/all-web PNG paths) | `GATE PASSED (7 command(s))` GATE_EXIT:0 (`all-final-gate.log`); workspace **563 passed / 0 failed / 2 ignored** |
-| Boot screenshot (visual) | `screenshot.py --out /var/tmp/opencode/shots/all-boot.png --plasma-out …/all-web.png` + @vision | **PASS** — "full boot sequence … `v-os> help` … fresh `v-os> _` prompt … all boot/help text remains readable" despite known double-strike smear; sha256 `f59af27b27c69ab03847aaacfb80dade99f225e425cff115caddd366220e9cb4` |
-| Plasma screenshot (visual) | same capture + @vision | **PASS** — "covered edge-to-edge by smooth green/purple/blue/pink plasma swirls; no black bars, tears, blank patches"; overlay legible; sha256 `8f9289feccad8761a95b50d2358a3c9147855571675d8a740fbc699ab82e8782` |
-| Snake guest frame (visual) | `vrun run … --keys 'run snake\nwaqexit\n' --frame-out /var/tmp/opencode/shots/all-snake.png` + @vision | **PASS** — "coherent 3-cell snake … single red food pellet … `snake: quit, score 0` … no garbage blocks"; steps=27,571,893 exit 0; sha256 `7348ecd978f4239b0ed44670af01ee5ee88710ef0b84acacb1aeefab769c0edd` |
-| Scope/tag/contract integrity | `git status --porcelain`; per-task diffs; `git rev-parse v0.1.0` | Per-task diffs confined to approved files (T1 2 files, T2 9, T3 2, T4 1, T5 6); specs/MEMORY-MAP/NORTH-STAR/Cargo diffs empty; tag still `a648f817fc5cc4cb460515d424ac27b06c08e1be`; `Showcase/dist/` untracked; wasm 308,353 B sha `6b553806…` |
+| Machine/wasm unchanged by P1 | `bash Showcase/build.sh` (smoke) ×3 builds | PASS every run; fetched 38,250,086, transcript `eeaaa1ff…`, FB FNV `0x86df10cbcd989335`; wasm sha logged `6b553806…` 308,353 B (`p1-final-build.log`, `p1-wasm-sha.log`) |
+| Full same-session app sequence works | `python3 Showcase/test/screenshot.py --out …/p1-boot.png --plasma-out …/p1-plasma.png` | EXIT 0 PASS: boot/plasma/paint/paint2/snake/vtext/gputest all captured (`p1-final-screenshot.log`); earlier FAILs retained (`p1-screenshot.log`: 399M prompt-only burn + `qrun` race) |
+| Run-button races fixed | `python3 /var/tmp/opencode/p1-race.py` | RACE1 run-before-boot OK (28,498,985); RACE2 plasma→paint button-switch OK (89,975,596); ERRORS none (`p1-final-race.log`); deadlock iteration in `p1-race2.log` |
+| Mobile first viewport | race script layout probe @390×844 | bootTop 531.98, bootBottom 566.77 < vh 844; canvasW 640 natural (`p1-final-race.log:4`) |
+| Visual quality (desktop + mobile) | screenshot.py + @vision (2 rounds) | PASS 11/11 both rounds, final-anchor re-check PASS; minors: downscale smear impression, canvas focus ring, paint 3–4 uncaptured (`p1-vision.txt`, shots sha in final log) |
+| Smear locus is presentation, not machine | pixel crops native FB + browser canvas (nearest ×3/×4) + @vision | Both PASS clean single-strike; only ~1px x=0 stem clip (`shots-inspect/native/*crop*`, `browser-canvas-region-x4.png`) |
+| Scope/tag/contract integrity | `git status --porcelain`, `git diff --stat`, `git rev-parse v0.1.0` | Only `Showcase/web/app.js`, `style.css`, `Showcase/test/screenshot.py` (+EOL files); tag still `a648f817…`; no specs/Cargo/kernel diff |
 
 ## Signposts for the next session
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md`.
-- **Alignment audit due at counter ≥10** (now 9): run it at session start before executing
-  picked work; compare active plans against `docs/NORTH-STAR.md`, propose retire/re-prioritise,
-  reset counter + set `last_alignment_audit`.
+- **Alignment audit FIRST (counter = 10):** run it at session start before executing P2;
+  compare active plans against `docs/NORTH-STAR.md`, propose retire/re-prioritise, reset
+  counter + set `last_alignment_audit`.
 - Do not: move the `v0.1.0` tag, change frozen contracts (ABI/OS **v1.1**, syscalls 0–20 —
   further change needs a new ADR + bump; MEMORY-MAP still v1), edit `docs/NORTH-STAR.md`
-  (founder-owned), or pull deferred items forward (Open risks above) without a founder pick-one.
-- Exhibit build: `bash OS/build.sh && bash Showcase/build.sh`; `Showcase/dist/` is a build
-  artifact, never commit it. Demo: `docs/DEMO.md`.
-- Canonical values now: fetched **38,250,086** (steps 38,250,115); transcript sha256
-  `eeaaa1ff…` / FNV `0x32b54c12d00acc71`; framebuffer FNV `0x86df10cbcd989335`. Disk 220
-  sectors / 112,640 B. Wasm 308,353 B (`6b553806…`).
-- Test counts now: workspace 563/0/2; smoke 9 tests (incl. the 3 poll pins); backend_core 27+1
-  ignored; vmachine 12. New fixtures: `tests/pollprobe/probe.vl` (never shipped),
-  `tests/exec/runtime_mem_word.vl` leading-guard layout.
+  (founder-owned), commit `Showcase/dist/`, or claim editor persistence / in-V-OS compiling.
+- Exhibit build: `bash OS/build.sh && bash Showcase/build.sh`; serve `python3 -m http.server
+  -d Showcase/dist 8000`. Demo: `docs/DEMO.md`.
+- Canonical values unchanged: fetched **38,250,086** (steps 38,250,115); transcript
+  `eeaaa1ff…` / FNV `0x32b54c12d00acc71`; framebuffer FNV `0x86df10cbcd989335`; disk 220
+  sectors / 112,640 B; wasm 308,353 B (`6b553806…`); workspace 563/0/2.
+- Evidence this session: `/var/tmp/opencode/p1-{final-build,final-screenshot,final-race,
+  wasm-sha,vision}.log|txt`, `p1-screenshot.log` + `p1-race2.log` (retained failures),
+  shots `/var/tmp/opencode/shots/p1-*.png`, P0 crops under `/var/tmp/opencode/shots-inspect/`.

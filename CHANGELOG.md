@@ -5,6 +5,18 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Fixed — browser showcase: idle-throttle stall, run-button routing, mobile layout (2026-12-10)
+
+- Diagnosed founder-reported showcase breakage with vision over 20 frames + pixel crops:
+  guest/browser glyphs are clean single-strike (smear impression is fractional scaling;
+  ~1px x=0 clip deferred as its own drift-gated fix). The stall was page-side — the 1s idle
+  throttle froze silent apps (paint blocked on a key, snake/plasma sleeping) and run buttons
+  injected `run <app>` into the foreground app. Fixes (page-only; machine bytes identical):
+  progress-aware idle pause (transcript+framebuffer static), async wait-for-prompt run
+  buttons with reset/halt abort and pre-load replay, mobile controls-above-canvas with a
+  natural-size scrollable canvas, and a same-session full-app regression sequence in
+  `screenshot.py`. Panel (R1/R2/Q1/Q2-re/fresh) APPROVED, vision PASS 11/11 twice.
+
 ### Tests/docs — memcpy sentinels, MMIO caveat, `vmachine` + waitgen pins (2026-12-10)
 
 - `runtime_mem_word` fixture gains a 16 B leading-guard sentinel (the `dst_off==0` under-write

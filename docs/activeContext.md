@@ -2,6 +2,21 @@
 
 ## Current
 
+- **Showcase P0+P1 landed (2026-12-10):** founder reported the localhost showcase "bit broken"
+  and set the next goals (inspect everything with vision, then text editor, compile-and-run,
+  more capabilities, brag video/GIF + professional README/repo). P0: 20 frames vision-inspected
+  + pixel crops prove guest/browser glyphs clean single-strike (smear = fractional scaling;
+  ~1px x=0 clip real, kernel fix deferred); stall locus = 1s idle throttle freezing silent
+  apps + run buttons injecting into foreground apps; research-first presentation findings
+  recorded. P1 (page-only, 3 files): progress-aware idle throttle (transcript+framebuffer
+  static; supersedes approved prompt-only rule after a 399M-budget gate failure, Q1-ratified),
+  async run-button wait-for-prompt (600ms/60s grace, q-drain, backspace-clear, generation
+  abort, pre-load replay, blur/focus), mobile controls-above-canvas with natural-size canvas,
+  screenshot.py same-session full-sequence regression. Gates: smoke hashes identical
+  (38,250,086 / `eeaaa1ff…` / wasm `6b553806…`), sequence + race scripts PASS, vision PASS
+  11/11 twice incl. final anchor; panel R1/R2/Q1 + Q2-re + fresh APPROVED. Alignment counter
+  **10 — audit due at next session start before P2**. Remaining approved goals in order:
+  P2 in-RAM editor, P3 wasm compile-and-run spike, P4 polish, P5 assets/README.
 - **Post-v0.1.0 follow-ups burst landed (2026-12-10):** founder picked all remaining territory,
   worked sequentially as five commit+panel tasks. ① FS host-side (`50c9075`): `Disk::offset` uses
   `self.base` (+ custom-base pin; the write8/16 relative-word wart is pre-existing and untouched)
@@ -252,6 +267,15 @@
   residual documented in-fixture), MMIO `__memcpy` caveat docs, `vmachine` step_once tests
   (mtval/pc swap, timer-sync deletion mutant, masked-`mie`), waitgen reused-pid assert.
 
+- (Showcase P0) Founder-reported breakage diagnosed before any fix: vision over 13 browser +
+  7 native frames, pixel crops exonerating kernel glyphs and the canvas path (smear =
+  fractional scaling; x=0 stem clip deferred), explorer-located stall (idle throttle +
+  run-button injection into foreground apps), sourced presentation research per viewer type.
+- (Showcase P1) Page-only fix landed: progress-aware idle pause (transcript+FB static),
+  wait-for-prompt run buttons with reset/halt generation abort and pre-load replay, mobile
+  first-viewport layout, screenshot.py same-session regression. Machine bytes identical;
+  editor (in-RAM) and browser compile-and-run (wasm spike) are the founder-picked next briefs.
+
 ## In progress
 
 - Nothing. S9 is complete and tagged `v0.1.0` at `a648f81`; the post-v0.1.0 stale-OS
@@ -271,8 +295,11 @@
    (needs ADR), orphan-zombie reparenting, canvas double-strike fix, regalloc starvation
    tuning (crossing-only, needs its own fetched-drift gate), `SLOT_COUNT`/`MAX_PROCS`
    unification, plus recorded residuals (exec-harness src over-read, Disk write8/16 wart).
-   Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit due at
-   counter ≥10 (now 9)** — run it at that session start, before executing picked work.
+   Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit DUE at
+   counter 10 (now 10)** — run it at the next session start, before executing picked work.
+   Founder-approved showcase goals in order: P2 in-RAM text editor, P3 browser wasm
+   compile-and-run spike, P4 capabilities polish, P5 brag GIF/video + professional
+   README/repo (research-led; see handoff).
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop
    (see Current). Remaining founder pick-one territory is only the deferred-hardening
