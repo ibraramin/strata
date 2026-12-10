@@ -1,5 +1,9 @@
 # Demo runbook — VL Stack in 60 seconds
 
+> Fallback viewing if the live demo misbehaves: [hero GIF](assets/hero.gif) ·
+> [75-second chaptered tour (MP4)](assets/tour.mp4) — frames captured from the emulated
+> machine's own framebuffer, driven by real keystrokes to the emulated keyboard.
+
 One machine, whole stack, in a browser: a custom 32-bit CPU, GPU and shader VM,
 a compiler for a new language, and an OS + apps written in that language — all
 executing on the emulated machine in the page. Nothing is pre-rendered.
@@ -23,7 +27,7 @@ python3 -m http.server -d Showcase/dist 8000
   does not work. No network is needed after the page loads.
 - Leave the page open but **unbooted** until the intro below. Boot to the
   shell prompt is tens of millions of emulated instructions (the canonical
-  boot-to-`exit` script totals 40,558,829 fetched), so give it the few
+  boot-to-`exit` script totals 40,937,767 fetched), so give it the few
   seconds it needs on the demo
   machine; if the machine is slow, boot during the opening sentence.
 
@@ -43,9 +47,12 @@ Notes for the presenter:
 - Keys go to the emulated machine once the page has focus. Click the page
   first if keystrokes do not land; the keyboard passthrough covers ASCII,
   Enter, Backspace, Tab, Escape and arrow keys.
-- After the shell has appeared, stepping pauses after ~1 s without console
-  output (page-level throttle, so reading the page does not burn the 400M-step
-  session budget). Any key or button resumes — this is expected, not a hang.
+- After the shell has appeared, stepping pauses after ~1 s in which neither
+  the transcript nor the framebuffer changed (page-level throttle, so reading
+  the page — or leaving a key-blocked app like paint sitting open — does not
+  burn the 400M-step session budget; snake turns and plasma frames keep the
+  framebuffer changing, so they never pause). Any key or button resumes —
+  this is expected, not a hang.
 - `vtext` (type `vtext`; the shipped `/README` fits one 26-row page, so it
   rests there until `q` — space advances only multi-page files) and `gputest`
   are spare beats if an app misbehaves on the day; both are listed by `ls`

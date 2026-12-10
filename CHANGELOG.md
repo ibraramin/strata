@@ -5,6 +5,23 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — brag assets + professional README pass (2026-12-10)
+
+- New `docs/assets/` brag assets captured deterministically by `Showcase/test/capture.mjs`
+  from guest framebuffer frames (real keystrokes to the emulated keyboard; boot/wait time
+  trimmed by holding stills, no speed-up, nothing pre-rendered): `hero.gif` (640×480,
+  10 fps, 8.5 s), `tour.mp4` (H.264, 75.0 s, chapter title cards over the demo beats:
+  boot → ls → paint → plasma → snake → exit) and `hero-poster.png` (plasma frame 3).
+- Root `README.md` rewritten to the research-adopted layer-cake outline (plain outcome →
+  hero GIF + tour link → Try it → layer cake → six-app demos → repo map → Verify → honest
+  limits → docs/contracts), with no badges; `docs/DEMO.md` gains the GIF/MP4 as fallback
+  viewing at the top; `Showcase/README.md` re-pins the parity table, documents the
+  progress-aware idle throttle as implemented, and lists `capture.mjs`.
+- `OS/fs/README` app-list fix (+31 B, now 720 B) re-pins the canonical script by sole-cause
+  drift: fetched 40,558,829 → 40,937,767 (+378,938; steps 40,937,800), transcript sha256
+  `7c9f140c…`, transcript FNV `0xa4906126db4382c4`, framebuffer FNV `0x7c3286993036d665`,
+  wasm 944,356 B sha256 `ae417b1b…` (disk unchanged: 265 sectors / 135,680 B, 8 files).
+
 ### Added — showcase capabilities polish: all-app buttons + budget meter (2026-12-10)
 
 - Research-first presentation spec (per viewer type, recorded in the P4 handoff):

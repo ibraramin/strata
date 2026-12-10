@@ -1,130 +1,163 @@
-# Handoff — Post-v0.1.0 — Showcase P4 (all-app buttons + budget meter)
+# Handoff — Post-v0.1.0 — Showcase P5 (brag assets + professional README/repo)
 
-> Regenerated at the END of the P4 session from `state/handoff/TEMPLATE.md`. It
-> supersedes the P3 handoff as the current entry point; earlier records are preserved
+> Regenerated at the END of the P5 session from `state/handoff/TEMPLATE.md`. It
+> supersedes the P4 handoff as the current entry point; earlier records are preserved
 > in `state/session-state.json` decisions and git history (`a648f81` = `v0.1.0`,
-> `ea0a6d7` = P1, `f7f2db7` = audit+P2, `4911c69` = P3, then this session's P4 commit).
-> The `v0.1.0` tag is unchanged.
+> `ea0a6d7` = P1, `f7f2db7` = audit+P2, `4911c69` = P3, `12568d2` = P4, then this
+> session's P5 commit). The `v0.1.0` tag is unchanged.
 
 ## Objective (what this session was asked to deliver)
 
-P4 capabilities polish (founder order after P3): all-app buttons incl. `edit`, and a
-budget meter making the exhibit's cumulative 400M step cap visible — research-led per
-the research-first gate. Session start read order completed; alignment counter was 2
-(audit due ≥10, not due). Founder GO given at the approval gate on the presented plan
-(page-only, no MAX_STEPS raise, P3 alloc-export hardening excluded). Contracts: **none
-touched**; `docs/NORTH-STAR.md` untouched; tag unmoved; `Showcase/dist/` not committed.
+P5 (founder order): "research-led — brag GIF/video + professional README/repo pass,
+including the OS/fs/README app-list update only under its own drift gate." Session
+start read order completed; alignment counter was 3 (audit due ≥10, not due).
+Founder GO given at the approval gate on the presented plan ("Do what you
+recommended": drift gate approved; GIF hero + chaptered MP4 via deterministic
+capture). Contracts: **none touched**; `docs/NORTH-STAR.md` untouched; tag unmoved;
+`Showcase/dist/` not committed; `MAX_STEPS` unchanged.
 
 ## Phase / status
 
-- Phase: Showcase P4 — **GREEN** (research-first spec recorded before implementation;
-  page-only change; final gate 8/8; panel round 1 R1/R2/Q1 APPROVED + Q2
-  evidence-only CHANGES_REQUESTED closed by this EOL record; closure round landed).
-- Commit: this P4 commit (web buttons/meter + screenshot segment + README + EOL files).
-- Machine now: canonical pins **unchanged** — fetched **40,558,829**, transcript sha256
-  `1e063461…` / FNV `0xd48989c5ccb7cf30`, framebuffer FNV `0x027ed1286146cb45`, disk 265
-  sectors / 8 files; wasm **944,356 B** sha256 `e1ab5db0453c1fe5c6c5565a2e3396587f7b018304fcd11bebbc9e50ef94c339`
-  (byte-identical to P3 close — page-only change); workspace **570/0/2**.
+- Phase: Showcase P5 — **GREEN** (research-first spec recorded before implementation;
+  deterministic brag assets landed; professional README/repo pass landed;
+  `OS/fs/README` drift gate executed sole-cause-first; final gate 10/10; panel
+  round 1 all APPROVED + closure re-reviews + fresh confirmation APPROVED).
+- Commit: this P5 commit (assets + capture driver + README/docs pass + drift re-pin
+  + EOL files).
+- Machine now: canonical pins **re-pinned by the drift gate** — fetched **40,937,767**
+  (steps 40,937,800), transcript sha256 `7c9f140cf7c0db3ac98f3b9a4f8575fbcf851b6235cfb46f2f2a142436d2bdf6`
+  / FNV `0xa4906126db4382c4`, framebuffer FNV `0x7c3286993036d665`, disk **265
+  sectors / 8 files (unchanged)**; wasm **944,356 B** sha256
+  `ae417b1bb0db7f49e271d855abbf065a47b6f8bd41540e4a659454a91604b81d` (same size,
+  new hash — embedded disk changed); workspace **570/0/2**.
 
 ## Decisions made (append-only; also mirrored into state/session-state.json)
 
 - **Research-first (recorded before any edit; researcher lane, per viewer type):**
-  casual — a bare fetched count is meaningless at this magnitude, percent gives scale,
-  but 100% here means a halted machine so wording must be "% used", never progress
-  framing; `Run vtext`/`Run edit`/`Run gputest` are opaque as names, but the apps
-  self-label in-machine (`vtext` prints its keys; `gputest` announces itself and exits
-  0) and buttons must stay exact `Run <name>` 1:1 with the typed `run <app>` command;
-  `edit` copy must never promise persistence (VBFS read-only, RAM buffer only).
-  Portfolio reviewer — the exact fetched numerator is the determinism selling point
-  (rounding destroys auditability); denominator + percent makes the Reset decision
-  legible near the cap; button completeness/order must match the shell's own listing.
-  Technical peer — terminology trap: the cap is enforced on **steps**
-  (`Showcase/vshow/src/lib.rs:66,140`, incl. WFI-wake retires) while the exported
-  counter is **fetched words**; the only honest label is "instructions fetched"
-  (canonical delta 33; the trace-pane note already explains fetched-vs-steps), and a
-  "remaining" figure computed from fetched would overstate the true remainder — so
-  used-of-cap framing. The compile panel's separate 10M halt-mode count must never be
-  conflated with the V-OS session meter.
-  **Spec adopted:** dt stays `instructions fetched`; dd = `N / 400,000,000 · P% used`
-  (P = floor(N/4,000,000), capped 100); six buttons labelled `Run <name>` in
-  shell-canonical order `paint snake plasma vtext gputest edit` (`OS/apps/shell.vl:108`).
-- **Quit-key teardown (explorer-verified per app):** paint/plasma/snake/vtext quit on
-  `q`; gputest self-exits; `edit` consumes `q` as inserted text (and becomes modified),
-  so switch-away from a button-launched `edit` sends **Esc then `y` back-to-back in one
-  synchronous loop** — `edit.vl:411-421` consumes `y` as the discard-confirm when
-  modified and consumes it harmlessly when unmodified (bare-Esc path also quits);
-  back-to-back is mandatory because edit's poll window is 3 guest ticks
-  (`edit.vl:385-393`). The page tracks the button-launched foreground app
-  (`foregroundApp` in `app.js`): set only after a confirmed `run <app>` injection,
-  cleared in `resetMachine()`. Known residuals (panel R1, all fail-safe — timeout, no
-  injection, no corruption): an app started by typing `run edit` manually is untracked;
-  conversely a stale tracked `edit` after manual manual launches sends Esc+y to an app
-  that ignores both; `edit` in its Ctrl+S dump-wait or quit-confirm state misroutes the
-  couplet (Esc consumed by that state, `y` inserted); and the button switch-away
-  intentionally discards RAM edits via the pre-sent `y` (the interactive discard-confirm
-  is for terminal users; the buffer is RAM-only and labelled as such everywhere).
-  Pre-existing narrow Phase-C race noted by R1 (backspace echo `\b` breaks the
-  endsWith prompt check after a partial-line clear) — constructed by code trace, not
-  reproduced, predates P4; recorded, not fixed here.
-- **Meter honesty:** numerator = fetched words (`vshow_instr_count`), denominator =
-  `MAX_STEPS` 400,000,000 enforced on steps; "used" framing + the code comment +
-  README + trace-pane note disclose the delta (canonical steps−fetched = 33). The meter
-  therefore reads 99% (not 100%) when the step budget is exhausted by a WFI-using
-  session (P2 measured fetched 399,858,656 at exhaustion) — documented, accepted.
-- **Alignment:** counter 2 → 3 at this EOL (last audit 2026-12-10, next due ≥10). P4
-  deepens north-star metrics 1/4 (visitor can reach every app; cap visible before
-  status 5 kills the session) — no scope drift. NORTH-STAR still says S1 (founder-owned
-  lag, flagged, untouched).
+  casual — "is this real and interesting in 10 seconds": plain-language first line,
+  hero GIF above the fold starting on action at the shell prompt, near-zero jargon
+  on the first screen, one affordance (GIF + boot-it-yourself link). Portfolio
+  reviewer — "did one person really build a whole stack, to what standard":
+  layer-cake README (outcome → demo/GIF → what I built → run → verify → limits),
+  bold claims linked to verify commands, chaptered 60–90s video with duration shown
+  as the slow-machine fallback. Technical peer — "where are the host/guest
+  boundaries, can I reproduce determinism": spec-linked dense tables low in the
+  README, explicit host/guest boundary, parity table with hashes + fetched-vs-steps
+  distinction at full precision. **Adopted specs:** GIF = ls → paint (2, then 4) →
+  plasma frame 3 → shell loop seam, ~8s at 10fps, <3MB target/<5MB hard, snake/
+  vtext/gputest/edit excluded (MP4/table cover them); MP4 = chapters 1:1 to
+  `docs/DEMO.md` beats (~85s target, timings flagged guesswork), H.264, linked under
+  the GIF and atop DEMO; README = 9-section layer-cake outline, no CI/download
+  badges (none exist), numbers only rerunnable + labelled. Trimmed dead time
+  disclosed; never speed-ramped or faked input (researcher spec in session-state).
+- **Capture route (reconciled after explorer recon, founder-approved deterministic
+  route):** assets show the **guest screen only** — frames dumped from the emulated
+  machine's own framebuffer via the Node wasm driver (`Showcase/test/capture.mjs`,
+  smoke.mjs pattern, anchor-driven `runUntil`, keys interleaved between slices,
+  250M driver self-cap vs the 400M session cap; consumed ~77M). These are the same
+  RGBA bytes the browser canvas displays; shell text, paint, plasma and snake all
+  render on the framebuffer, so typed commands stay visible. The researcher's
+  full-page/trace-pane MP4 assumption was **not** adopted (deterministic FB dump
+  cannot show browser chrome); MP4 chapters carry labelled title cards instead and
+  the caption was corrected to honest wording ("Nothing in the footage is
+  pre-rendered (the tour's chapter title cards are labelled titles, not machine
+  output)"). GIF never shows the compile panel; nothing implies `edit` persists.
+- **Paint stale-scene race (found by @vision, fixed):** first capture dumps were one
+  scene stale (scene-3 dump showed the line fan, scene-4 dump showed triangles, no
+  sprites) because `paint.vl` `draw()` prints `paint: scene N` **before** building
+  records/`sys_gpu_submit` (`OS/apps/paint.vl:218-232`), so the transcript anchor
+  fires while the previous scene is still on screen. Fix: `dumpPaintScene` settle —
+  seed hash captured **pre-dispatch**, require ≥1 hash change, then hash-stable
+  across two 250k slices (cap+bail). Post-fix @vision: paint3 = triangular wedges,
+  paint4 = six-sprite gallery, GIF segment matches (labels absent because scene art
+  paints over the fbcon text — guest behaviour, not a capture defect). Plasma
+  stills are MTIME-phase sensitive to settle slices (`u0 = tick << 8`); documented
+  in the driver header ("deterministic for a given dist wasm **and capture
+  script**; encoded bytes depend on local ffmpeg/libx264/font build"). Rerun
+  evidence: 22/26 stills byte-identical across the closure change (all
+  paint/boot/ls/snake/goodbye); only plasma-phase stills differ.
+- **Drift gate (`OS/fs/README`, founder-approved protocol):** added `/edit` to the
+  Disk files + Apps lines only (689→720 B, +31 B, honest "RAM-only editor" wording,
+  max line 76). Measured before re-pin (fixer lane; only the 6 parity assertions
+  failed): fetched **40,558,829 → 40,937,767 (+378,938** ≈ 12,224/byte through the
+  pixel-painted console), steps 40,937,800, transcript `1e063461…` → `7c9f140c…` /
+  FNV `0xa4906126db4382c4`, FB FNV `0x027ed1286146cb45` → `0x7c3286993036d665`, disk
+  **unchanged** 265 sectors/8 files, wasm same size new sha `ae417b1b…`.
+  Orchestrator sole-cause verification: transcript diff vs the pre-P5 canonical is
+  exactly the `ls` README size (720) + the two edited lines; all app sizes
+  unchanged. Re-pin applied by orchestrator (`Tools/vrun/tests/smoke.rs:186-188`,
+  `Showcase/test/smoke.mjs:59-61`) and verified green on both runners before the
+  final gate; current-value docs updated (Showcase/README parity table + chain
+  `…= 40,558,829, +378,938 (OS/fs/README edit app-list fix, +31 B) = 40,937,767`,
+  DEMO, README Verify).
+- **Docs pass:** root `README.md` rewritten to the layer-cake outline (hero GIF +
+  caption + 75s MP4 link above the fold, Try it moved up, glossed layer cake,
+  six-app table with `edit` RAM-only explicit, repo map, Verify linking the parity
+  table, honest limits incl. host-side halt-mode compile panel, contracts/docs
+  links; no badges; old Status paragraph compressed; headless block replaced by a
+  DEMO link — DEMO's headless section remains the only copy). `docs/DEMO.md` gains
+  GIF/MP4 fallback links + fetched re-pin (orchestrator also fixed its stale
+  ~1s throttle note to the P1 progress-aware behavior). `Showcase/README.md` gains
+  the capture.mjs tree/Tests/requirements documentation and the corrected
+  progress-aware throttle description (was pre-P1 prompt-only copy).
+- **Alignment:** counter 3 → 4 at this EOL (last audit 2026-12-10, next due ≥10).
+  P5 deepens north-star metrics 4/5 (assets + README = ~10-minute
+  understandability; nothing-faked labelling) — no scope drift, no non-goal breach.
+  NORTH-STAR still says S1 (founder-owned lag, flagged, untouched). Founder
+  showcase goals P2–P5 are now all landed; remaining territory is founder-pick only.
 
 ## Panel outcomes (parallel panels, ≥2 + ≥2 lanes)
 
-- **Round 1:** R1 APPROVED, R2 APPROVED, Q1 APPROVED, Q2 CHANGES_REQUESTED
-  evidence-only (vision verdict + research findings not yet persisted; wasm sha not
-  freshly recomputed in-lane; fixer-stage logs stale vs final gate). Zero blocking code
-  findings in any lane; ≥1 APPROVE per family.
-- **Closure round (panel-suggested, all non-blocking):** meter percent switched to exact
-  BigInt integer math `floor(count / 4_000_000n)` (R1: float formula diverged from the
-  documented/tested integer formula at exact counts 116M/228M/232M); screenshot P4
-  segment now also asserts the `instructions fetched` dt label (R2) and exercises the
-  non-edit `q` teardown via buttons (paint→snake button switch, snake banner wait,
-  exit-base +3; R1); stale copy fixed (README wasm pin corrected to current
-  944,356 B/`e1ab5db0…`, "machine-step budget" wording, SVG app list completed to all
-  six apps + shell, "eight-file disk"). Orchestrator also moved the `foregroundApp`
-  declaration above its first use site (TDZ hygiene) before the final gate.
-- **Evidence closure for Q2:** `p4-vision.txt` persisted (verdict + final PNG sha);
-  parent-run `sha256sum` confirms `p4-buttons-meter.png` =
-  `e42a5a09…` (final gate capture) and `Showcase/dist/vshow.wasm` =
-  `e1ab5db0…`/944,356 B; research findings recorded in Decisions above and in
-  session-state; fixer-stage `p4-*.log` values superseded — the final gate logs
-  (`p4-gate-final.log`, `p4-gate-final2.log` on the closure tree) are the record.
-  Affected-lane re-reviews (Q2 evidence, R1/R2 closure delta) + fresh confirmation
-  dispatched on the final tree; outcomes appended in session-state before close.
+- **Round 1:** R1 APPROVED, R2 APPROVED, Q1 APPROVED, Q2 APPROVED
+  (accept-to-close-on-commit for EOL regeneration, P3 precedent). Zero blocking
+  findings in any lane.
+- **Closure round (panel suggestions, all non-blocking):** `P5_FRAMES_DIR` wipe
+  guard (basename must be exactly `p5-frames`; live-tested refusal exit 1, sibling
+  evidence intact — R1+R2); README caption scoped to footage vs host-rendered title
+  cards (R2); settle-seed hardening to pre-dispatch seed (evidence-forced deviation:
+  anchor-time seeding bails on paint1 whose submit drains inside the anchor slice —
+  R1 accepted, strictly stronger); snake 1-based naming (R1 nitpick); GIF-fallback
+  duration logging (R1 nitpick); determinism wording "wasm and capture script"
+  (R2 nitpick). Fresh-lane micro-fixes after confirmation: `compile-smoke.mjs` tree
+  line, ffmpeg+DejaVu capture prerequisites named, `p5-vision.txt` screenshot-hash
+  citation corrected to the final gate log.
+- **Re-reviews:** R1 closure APPROVED, R2 closure APPROVED, fresh whole-tree
+  confirmation APPROVED, fresh micro-fix confirmation APPROVED. Final gate re-run
+  on the closure tree: 10/10 (`p5-gate-final.log`); post-panel micro-fixes are
+  docs/comment-only accuracy edits (verified `git diff --check` clean; capture.mjs
+  change is a comment phrase, no behaviour change — assets not regenerated for it).
 
 ## Open risks / known debt
 
-- **Next territory (founder order):** P5 research-led brag assets (GIF/video) +
-  professional README/repo, incl. the `OS/fs/README` app-list update under its own
-  drift gate. Still excluded without a founder pick: P3 alloc-export hardening,
-  bare-pid wait ADR, orphan reparenting, regalloc starvation tuning, kernel gutter.
-- **P4 residuals (panel-noted, non-blocking, fail-safe):** manual-terminal `run edit`
-  switch-away timeout (documented in code + README); stale `foregroundApp` in the
-  opposite direction (Esc+y ignored by the real foreground app → 20 s timeout, nothing
-  injected); `edit` dump-wait/quit-confirm transient states misroute the couplet (stray
-  `y` inserted into the RAM buffer); button switch-away from a modified `edit` discards
-  via pre-sent `y` without the interactive confirm screen; pre-existing Phase-C
-  backspace-echo prompt-confirm race (constructed, not reproduced, predates P4);
-  `SESSION_CAP` (app.js) and the screenshot's 400,000,000 literals duplicate `MAX_STEPS`
-  across the wasm boundary with no export keeping them in sync (a future cap change must
-  update all three — the dt-label assertion now guards the honesty label, not the number).
-- **P3 residuals (unchanged, panel-noted):** JS scratch-write pattern assumes dlmalloc
-  sbrk behaviour (bounded ≤64 KiB source, ≤2 leaked pages/run); `copy_in` trusts JS
-  ptr/len; `panic=abort` on hostile compiler input traps the shared instance. The
-  alloc-export hardening candidate remains founder-gated.
+- **Next territory (founder pick only):** showcase goals P2–P5 complete. Still
+  excluded without a founder pick: P3 alloc-export hardening (founder-gated),
+  bare-pid wait ADR, orphan reparenting (retired at audit), regalloc starvation
+  tuning (retired at audit), kernel gutter (~1px x=0 clip, still visible in asset
+  frames as clipped first characters — pre-existing, page-mitigated).
+- **P5 residuals (panel-noted, non-blocking):** `capture.mjs` is a documented manual
+  regeneration command not exercised by the automated gate (gate asserts assets
+  exist/not-ignored; R1's suggested committed `[dump]`-hash golden + rerun diff not
+  built — a holds/settle regression would be caught only by re-inspecting assets);
+  the frames-dir wipe guard accepts any real directory literally named `p5-frames`
+  by design and `resolve()` is lexical (symlink canonicalisation not done; no
+  concrete deletion case constructed); final-script rerun byte-determinism argued
+  (deterministic machine + 22/26 stills identical across the closure change) not
+  re-measured in-lane; committed binaries stay in clone history forever (MP4 home
+  in-repo vs release asset vs LFS remains a founder call — in-repo chosen for P5).
+- **P4 residuals (unchanged, panel-noted, fail-safe):** manual-terminal `run edit`
+  switch-away timeout; stale `foregroundApp` opposite direction; `edit`
+  dump-wait/quit-confirm transient misroutes the Esc+y couplet; button switch-away
+  from modified `edit` discards via pre-sent `y` (RAM-only, labelled); pre-existing
+  Phase-C backspace-echo prompt-confirm race (constructed, not reproduced);
+  `SESSION_CAP` (app.js) + screenshot 400,000,000 literals duplicate `MAX_STEPS`
+  across the wasm boundary; meter reads 99% at step-budget exhaustion (documented).
+- **P3 residuals (unchanged, panel-noted):** JS scratch-write/sbrk assumption;
+  `copy_in` trusts JS ptr/len; `panic=abort` on hostile compiler input traps the
+  shared instance. Alloc-export hardening remains founder-gated (not pulled in).
 - **Doc lag (unchanged, founder-visible):** `docs/specs/OS.md` still enumerates the
   v0.1.0 seven-file image without `/edit`; NORTH-STAR still says S1. Neither touched
-  (frozen / founder-owned). The architecture SVG sits below the fold in the P4 capture
-  (@vision N/A there) — its completed app list was fit-checked arithmetically, not
-  visually verified in the final capture.
+  (frozen / founder-owned). No `LICENSE` exists in-tree (founder-owned choice,
+  flagged in research, not picked here).
 
 ## Blockers
 
@@ -132,40 +165,49 @@ touched**; `docs/NORTH-STAR.md` untouched; tag unmoved; `Showcase/dist/` not com
 
 ## Next actions (ordered; first is the next session kickoff)
 
-1. Start a fresh session; **P5** (founder order; alignment counter now 3, next audit
-   at ≥10): research-led brag GIF/video + professional README/repo pass (incl.
-   `OS/fs/README` app-list update under its own drift gate).
-2. Demo: `docs/DEMO.md`; build `bash OS/build.sh && bash Showcase/build.sh`.
+1. Start a fresh session; **founder pick only** — showcase goals P2–P5 are complete
+   (alignment counter now 4, next audit at ≥10). Remaining territory unchanged:
+   P3 alloc-export hardening (founder-gated), P4 residuals, bare-pid wait ADR,
+   kernel gutter; regalloc-starvation + orphan-reparenting retired at the
+   2026-12-10 audit.
+2. Demo: `docs/DEMO.md` (now leads with the GIF/MP4 fallbacks); build
+   `bash OS/build.sh && bash Showcase/build.sh`; regenerate brag assets any time
+   with `node Showcase/test/capture.mjs` (needs dist + ffmpeg + DejaVu font).
 
 ## Uncommitted files
 
-None at close — the P4 commit contains the web buttons/meter + screenshot segment +
-closure fixes + README/docs + this EOL set; verified with `git status --porcelain`
-after committing. `Showcase/dist/` remains gitignored/untracked (0 tracked files).
+None at close — the P5 commit contains the capture driver + docs/assets +
+README/DEMO/Showcase docs + drift re-pin + eol set; verified with
+`git status --porcelain` after committing. `Showcase/dist/` remains
+gitignored/untracked (0 tracked files); capture frames live in
+`/var/tmp/opencode/p5-frames` (wiped per run, basename-guarded).
 
 ## Verification table (claim → command → observed)
 
 | Claim | Command | Observed |
 |---|---|---|
-| Full gate on final (closure) tree | `bash scripts/gates/task-gate.sh "cargo test --workspace" "cargo clippy --workspace --all-targets -- -D warnings" "bash Showcase/build.sh" "node Showcase/test/smoke.mjs" "node Showcase/test/compile-smoke.mjs" "python3 Showcase/test/screenshot.py" "git diff --check" "git diff --exit-code --quiet -- docs/specs docs/NORTH-STAR.md"` | GATE PASSED 8/8 (`p4-gate-final2.log`); workspace **570/0/2** (32 test-result lines, 2 ignored) |
-| Existing exhibit/parity unchanged | `node Showcase/test/smoke.mjs` (in gate) | PASS both runs: fetched 40,558,829, transcript sha `1e063461…`, FB FNV `0x027ed1286146cb45`; wasm 944,356 B sha `e1ab5db0453c1fe5c6c5565a2e3396587f7b018304fcd11bebbc9e50ef94c339` (parent sha256sum) |
-| Buttons/meter/edit-switch in browser | `python3 Showcase/test/screenshot.py` (gate 6) | PASS: `p4-meter: '21,996,857 / 400,000,000 · 5% used'`, six-button order/label + dt-label assertions, `edit: exited…` + `paint: 4 scenes` via button switch, paint→snake button-q switch + snake banner, `p4-paint: canvas colours=10` |
-| Visual quality | final capture + @vision | PASS 4/4 + diagram N/A (below fold); png sha256 `e42a5a0925ccb00512d05dd09668af18b64a4fc74b49d4e211788a5c3e495793` (`p4-vision.txt`) |
-| Scope/tag/contract integrity | gate 7+8 + parent checks | `git diff --check` PASS; specs/NORTH-STAR diff 0 lines; tag `a648f817…`; `git ls-files Showcase/dist` = 0; `MAX_STEPS` still 400,000,000 (`lib.rs:66`) |
+| Full gate on final (closure) tree | `bash scripts/gates/task-gate.sh "cargo test --workspace" "cargo clippy --workspace --all-targets -- -D warnings" "bash Showcase/build.sh" "node Showcase/test/smoke.mjs" "node Showcase/test/compile-smoke.mjs" "python3 Showcase/test/screenshot.py" "test -s docs/assets/hero.gif && test -s docs/assets/tour.mp4 && test -s docs/assets/hero-poster.png" "! git check-ignore -q docs/assets/hero.gif && ! git check-ignore -q docs/assets/tour.mp4 && ! git check-ignore -q docs/assets/hero-poster.png" "git diff --check" "git diff --exit-code --quiet -- docs/specs docs/NORTH-STAR.md"` | GATE PASSED 10/10 (`p5-gate-final.log`); workspace **570/0/2** (32 test-result lines, 2 ignored) |
+| Drift sole-cause + re-pin both runners | `node Showcase/test/smoke.mjs` + `cargo test -p vrun --test smoke parity_golden_canonical_script_matches_pinned_constants -- --exact` (pre-gate, orchestrator) | PASS both: fetched 40,937,767, transcript sha `7c9f140c…` / FNV `0xa4906126db4382c4`, FB FNV `0x7c3286993036d665`; transcript diff vs pre-P5 canonical = ls size + 2 edited lines only (`p5-drift-transcript.txt`) |
+| Brag assets real, sized/documented as claimed | `ffprobe` + `sha256sum docs/assets/*` (orchestrator) | hero.gif 640×480 10fps 85f **8.5s 378,820 B** `3743e5b4…`; tour.mp4 h264 **75.0s 604,537 B** `fa0fd828…`; hero-poster.png **328,289 B** `1470a25c…` (final hashes in `p5-vision.txt` addendum) |
+| Visual content of assets | extracted frames + `@vision` rounds 1–3 | PASS: title card text exact; ls listing incl. `README 720` + all apps; paint scenes 1–4 content-match post-fix (scene 3 triangles, scene 4 sprite gallery); plasma full-screen (GIF banding noted, MP4 smooth); snake board legible; goodbye exact; no host chrome/compile panel in any frame. Known pre-existing x=0 first-char clip visible (P0 defect, deprioritised) |
+| Exhibit unchanged by P5 page-wise | `python3 Showcase/test/screenshot.py` (gate 6) | PASS full sequence; final captures `s8-web.png` sha `3f6f093a0ee1bbf7c600db70000d89cefc239ac02039dbdecc4dd564d7177568`, plasma `ea0d74a4c398dcc0af9eb2ac7b0b99f59350d4903453d14f0eb764dd8c3312c2`, p4 `a06576f7b9e740c2b84ebc51e59c82e2794c9695074e466886e4d1f09fb1b790` (timing-dependent) |
+| Scope/tag/contract integrity | gate 9+10 + parent checks | `git diff --check` PASS; specs/NORTH-STAR diff 0 lines; tag `a648f817…`; `git ls-files Showcase/dist` = 0; `MAX_STEPS` still 400,000,000 (`lib.rs:66`); no LICENSE invented; dist ignored, assets not ignored |
+| Capture wipe guard | `P5_FRAMES_DIR=/var/tmp/opencode node Showcase/test/capture.mjs` (orchestrator) | refusal exit 1 ("basename must be exactly p5-frames"), sibling evidence intact |
 
 ## Signposts for the next session
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md`.
-- **P5 next** (founder order; audit counter now 3, next audit at ≥10): brag assets +
-  professional README/repo, research-led.
-- Do not: move the `v0.1.0` tag, change frozen contracts (ABI/OS **v1.1**, syscalls 0–20),
-  edit `docs/NORTH-STAR.md` (founder-owned), commit `Showcase/dist/`, raise `MAX_STEPS`,
-  or claim editor persistence / in-V-OS compiling. The compile panel remains host-side
-  Rust→wasm in a **halt-mode** session.
-- Exhibit build: `bash OS/build.sh && bash Showcase/build.sh`; serve `python3 -m http.server
-  -d Showcase/dist 8000`. Demo: `docs/DEMO.md`.
-- Canonical values now: fetched **40,558,829**; transcript `1e063461…` / FNV `0xd48989c5ccb7cf30`;
-  framebuffer FNV `0x027ed1286146cb45`; disk 265 sectors / 8 files; wasm **944,356 B**
-  (`e1ab5db0…`); workspace **570/0/2**.
-- Evidence this session: `/var/tmp/opencode/p4-{gate-final,gate-final2,closure-*}.log`,
-  `p4-vision.txt`, shots `/var/tmp/opencode/shots/p4-buttons-meter.png`.
+- **Founder pick only next** (showcase P2–P5 complete; audit counter now 4, next
+  audit at ≥10): remaining territory is the founder-gated list in Open risks.
+- Do not: move the `v0.1.0` tag, change frozen contracts (ABI/OS **v1.1**, syscalls
+  0–20), edit `docs/NORTH-STAR.md` (founder-owned), commit `Showcase/dist/`, raise
+  `MAX_STEPS`, or claim editor persistence / in-V-OS compiling. The compile panel
+  remains host-side Rust→wasm in a **halt-mode** session.
+- Exhibit build: `bash OS/build.sh && bash Showcase/build.sh`; serve
+  `python3 -m http.server -d Showcase/dist 8000`. Demo: `docs/DEMO.md`.
+  Brag assets regen: `node Showcase/test/capture.mjs` (dist + ffmpeg + DejaVu).
+- Canonical values now: fetched **40,937,767** (steps 40,937,800); transcript
+  `7c9f140c…` / FNV `0xa4906126db4382c4`; framebuffer FNV `0x7c3286993036d665`;
+  disk 265 sectors / 8 files; wasm **944,356 B** (`ae417b1b…`); workspace **570/0/2**.
+- Evidence this session: `/var/tmp/opencode/p5-{gate,gate-final,capture,capture-run1}.log`,
+  `p5-vision.txt`, `p5-drift-*.log`, shots `/var/tmp/opencode/shots/p5-*.png`.

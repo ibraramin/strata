@@ -2,6 +2,20 @@
 
 ## Current
 
+- **Showcase P5 brag assets + professional README landed (2026-12-10):** research-first
+  spec recorded before implementation (casual GIF-first; portfolio layer-cake README;
+  technical-peer parity tables); deterministic `Showcase/test/capture.mjs` (Node wasm,
+  guest-FB frames, anchor-driven, settle-step fix for the paint label-before-submit
+  race found by @vision) generates `docs/assets/hero.gif` (8.5s), `tour.mp4` (75s
+  chaptered, title cards), `hero-poster.png`; root README rewritten layer-cake with
+  honest limits/no badges; `OS/fs/README` /edit fix under its own drift gate
+  (sole-cause verified, fetched 40,558,829 → **40,937,767**, transcript `7c9f140c…` /
+  FNV `0xa4906126db4382c4`, FB `0x7c3286993036d665`, disk 265/8 unchanged, wasm
+  944,356 B `ae417b1b…`); workspace **570/0/2**; final gate 10/10
+  (`p5-gate-final.log`); panel R1/R2/Q1/Q2 + closure re-reviews + fresh APPROVED;
+  vision PASS incl paint3/paint4 content match (`p5-vision.txt`). Alignment counter
+  **4**. P2–P5 showcase goals complete; next is founder pick only. Residuals:
+  capture.mjs manual-only (no gate golden), frames-dir guard basename edge.
 - **Showcase P4 capabilities polish landed (2026-12-10):** research-first spec recorded
   before implementation (casual: percent scale with "used" valence; portfolio reviewer:
   exact fetched numerator preserved for determinism auditability; technical peer: dt stays
@@ -356,10 +370,11 @@
    tuning (crossing-only, needs its own fetched-drift gate), `SLOT_COUNT`/`MAX_PROCS`
    unification, plus recorded residuals (exec-harness src over-read, Disk write8/16 wart).
    Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit DONE
-   2026-12-10 (counter reset 10 → 0, now 3 at this EOL)** — see session-state decisions; P2 editor, P3 compile-and-run and P4 capabilities polish landed, next is P5.
-   Founder-approved showcase goals in order: P2 in-RAM text editor (done), P3 browser wasm
-   compile-and-run (done), P4 capabilities polish (done), P5 brag GIF/video + professional
-   README/repo (research-led; see handoff).
+   2026-12-10 (counter reset 10 → 0, now 4 at this EOL)** — see session-state decisions;
+   P2 editor, P3 compile-and-run, P4 capabilities polish and P5 brag assets/README all
+   landed. Founder-approved showcase goals P2–P5 are complete; remaining territory is
+   founder-pick only (P3 alloc-export hardening, bare-pid wait ADR, P4 residuals,
+   kernel gutter; regalloc-starvation + orphan-reparenting retired at the audit).
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop
    (see Current). Remaining founder pick-one territory is only the deferred-hardening

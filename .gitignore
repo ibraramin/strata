@@ -12,6 +12,11 @@ Showcase/dist/
 **/disk.img
 **/*.ppm
 **/*.png
+# P5 brag assets are committed on purpose (frames/ intermediates stay untracked)
+!docs/assets/*.png
+!docs/assets/*.gif
+!docs/assets/*.mp4
+docs/assets/frames/
 
 # Editor / OS noise
 .DS_Store

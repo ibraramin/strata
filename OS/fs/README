@@ -8,8 +8,8 @@ This machine is a complete stack built from scratch:
 
 Everything runs on the emulated CPU: no host shortcut draws a pixel.
 Disk files: /shell (pid 1), /paint, /snake, /plasma, /vtext, /gputest,
-  /README (this file).
+  /edit, /README (this file).
 Apps: paint (GPU gallery), snake (timer+keyboard), plasma (spark shader),
-  vtext (this file), gputest (GPU driver test).
+  vtext (this file), gputest (GPU driver test), edit (RAM-only editor).
 Try: ls, cat /README, run vtext, hexdump /README, run gputest, ps, mem,
   time, exit.
