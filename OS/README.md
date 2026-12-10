@@ -2,7 +2,7 @@
 
 The V-OS sources — written in V-lang (assembly only for `boot/` and the `Language/runtime/`
 shims). S7b boots from a real disk with the complete app set: `shell` (pid 1) plus `paint`, `snake`,
-`plasma` and `vtext` load from the VBFS image, the kernel owns the GPU command ring, and every
+`plasma`, `vtext`, `gputest` and `edit` load from the VBFS image, the kernel owns the GPU command ring, and every
 effect goes through the frozen syscall table. Contract: `docs/specs/OS.md` (frozen end state);
 machine contracts in `docs/specs/` (ISA, MEMORY-MAP, ABI, LANGUAGE).
 
@@ -10,14 +10,14 @@ machine contracts in `docs/specs/` (ISA, MEMORY-MAP, ABI, LANGUAGE).
 
 ```
 bash OS/build.sh        # → build/plasma.spark, build/gen/plasma_bytes.vl,
-                        #   build/apps/{shell,paint,snake,plasma,vtext,gputest}.vbin,
+                        #   build/apps/{shell,paint,snake,plasma,vtext,gputest,edit}.vbin,
                         #   build/fs/, build/disk.img, build/kernel.vbin
 ```
 
 `OS/build.sh` anchors itself to the repo root, compiles the plasma shader
 (`vrun lang build OS/apps/shader.vl --target=spark -o build/plasma.spark`) and generates
 `build/gen/plasma_bytes.vl` (the compiled words as a `\xNN` byte string plus `PLASMA_SHADER_LEN`,
-which `OS/apps/plasma.vl` imports — LANGUAGE §5 has no array literals). It then builds the six apps
+which `OS/apps/plasma.vl` imports — LANGUAGE §5 has no array literals). It then builds the seven apps
 at their fixed slot bases, checks each `.vbin` header (`check_image`: magic/version/entry == load ==
 slot base/payload cap), copies the complete images plus `OS/fs/README` into `build/fs/`, packs
 `build/disk.img` with `vrun disk pack`, and builds the kernel with `vrun lang build
@@ -70,6 +70,7 @@ A run **without** `--disk` (or with an unreadable/foreign image) panics in `fs_i
 | `apps/plasma.vl` | slot 3: `gpu_upload_shader` + full-screen 640×480 SHADE (`u0 = tick << 8`), 3 PRESENTed frames, `q` exits 0; imports the generated `build/gen/plasma_bytes.vl` |
 | `apps/vtext.vl` | slot 4: paginates `/README` on the fbcon (26 rows/page, space next, `q` exits 0) |
 | `apps/gputest.vl` | slot 5: spark upload (syscall 19) + FILL/LINE/TRI/SHADE scene + PRESENT (syscall 13), exit 0 |
+| `apps/edit.vl` | slot 6: RAM-only modeless insert editor over a sanitized copy of `/README` (fd 2 screen; Ctrl+S dumps the buffer to the terminal, never to disk; Esc quits with a discard confirm when modified) |
 
 ## Filesystem (VBFS v1, OS §6)
 
@@ -79,8 +80,8 @@ sector 1..4     file table: 64 × 32 B  (name[16] | flags | base_lba | byte_len 
 sector 5..      data, one file per sector boundary
 ```
 
-The shipped image holds `/shell`, `/paint`, `/snake`, `/plasma`, `/vtext`, `/gputest` and
-`/README` (7 files, 220 sectors, 112,640 B currently; 213 sectors/109,056 B in S7b). `vrun disk pack` sorts by name bytes, marks a file executable
+The shipped image holds `/shell`, `/paint`, `/snake`, `/plasma`, `/vtext`, `/gputest`, `/edit` and
+`/README` (8 files, 265 sectors, 135,680 B currently; 213 sectors/109,056 B in S7b). `vrun disk pack` sorts by name bytes, marks a file executable
 (`flags` bit0) when its first four bytes are `VBIN`, and rejects >64 files or names >15 bytes.
 The kernel presents bare disk names as absolute `/name`; `fs_init` copies the table to kernel
 memory and validates every entry (terminated non-empty name, base after sector 4, byte range

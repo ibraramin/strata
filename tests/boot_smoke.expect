@@ -9,8 +9,9 @@
 # (paint/snake/plasma/vtext) are the session gate's separate release-mode runs.
 v-os> 
 v-os commands: help ps clear time echo mem ls cat hexdump run <app> exit
-apps: paint snake plasma vtext gputest; <app> is an alias for run <app>
+apps: paint snake plasma vtext gputest edit; <app> is an alias for run <app>
 README
+edit
 gputest
 paint
 plasma

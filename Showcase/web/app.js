@@ -240,6 +240,11 @@ function loop(now) {
 }
 
 function keyBytes(event) {
+  if (event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) {
+    const lowered = event.key.toLowerCase();
+    if (lowered === 's') return [19]; // Ctrl+S: editor dump
+    if (lowered === 'n') return [14]; // Ctrl+N: editor new scratch
+  }
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
   switch (event.key) {
     case 'Enter': return [10];

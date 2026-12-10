@@ -6,7 +6,9 @@ types `help` on the emulated keyboard, asserts the prompt/help appear in the ter
 writes `/var/tmp/opencode/shots/s8-web.png` (override with --out). It also runs `plasma` and saves
 a second screenshot showing the GPU shader frame in the browser (`s8-web-plasma.png`), then — in
 the same session — runs paint (scenes 1-2), snake, vtext and gputest, saving derived captures
-next to --out (`<stem>-paint.png`, `-paint2`, `-snake`, `-vtext`, `-gputest`). The sequence is
+next to --out (`<stem>-paint.png`, `-paint2`, `-snake`, `-vtext`, `-gputest`). The edit segment
+then runs in a fresh session (Reset+Boot; see the note at that segment) and saves its screens
+as `/var/tmp/opencode/shots/p2-edit-screen.png` / `p2-edit-dump.png`. The sequence is
 the regression gate for the page's run buttons and idle throttle; `--no-plasma` skips it all and
 captures only the shell state.
 
@@ -183,7 +185,7 @@ def main() -> int:
             page.keyboard.type("help")
             page.keyboard.press("Enter")
             page.wait_for_function(
-                "() => document.getElementById('terminal').textContent.includes('apps: paint snake plasma vtext gputest')",
+                "() => document.getElementById('terminal').textContent.includes('apps: paint snake plasma vtext gputest edit')",
                 timeout=120_000,
             )
             page.wait_for_timeout(400)
@@ -271,6 +273,71 @@ def main() -> int:
                 wait_for_terminal(page, "gputest: 7 records", "gputest did not report its records")
                 wait_for_exit(page, 5)
                 capture(page, "gputest", gputest_out, 4, failures)
+
+                # Edit (P2) runs in a FRESH session (Reset+Boot), not because
+                # of an editor defect: the preceding marathon segments
+                # (boot/plasma/paint/paint2/snake/vtext/gputest) deterministically
+                # consume ~399.9M of vshow's cumulative 400M MAX_STEPS budget
+                # (measured instr=399,858,656 after gputest), so edit cannot
+                # start in that session by design. A fresh standalone probe
+                # proved this segment works via the real Playwright Ctrl+S path.
+                edit_screen_out = pathlib.Path("/var/tmp/opencode/shots/p2-edit-screen.png")
+                edit_dump_out = pathlib.Path("/var/tmp/opencode/shots/p2-edit-dump.png")
+                edit_screen_out.parent.mkdir(parents=True, exist_ok=True)
+                edit_dump_out.parent.mkdir(parents=True, exist_ok=True)
+
+                page.click("#reset")
+                page.click("#boot")
+                page.wait_for_function(
+                    "() => document.getElementById('terminal').textContent.includes('v-os>')",
+                    timeout=120_000,
+                )
+                # Re-baseline the exit-0 counter: Reset clears the transcript
+                # with the machine, so the previous session's count (5 after
+                # gputest) is gone; read the current count the same way
+                # wait_for_exit counts and treat it as the new base.
+                edit_exit_base = page.evaluate(
+                    "() => document.getElementById('terminal').textContent"
+                    ".split('exit 0\\nv-os> ').length - 1"
+                )
+
+                page.keyboard.type("run edit\n")
+                page.wait_for_timeout(3000)
+                capture(page, "edit-screen", edit_screen_out, 2, failures)
+                page.keyboard.type("HELLO")
+                page.keyboard.press("ArrowLeft")
+                page.keyboard.type("Z")
+                page.keyboard.press("Backspace")
+                page.keyboard.press("Enter")
+                page.keyboard.type("DONE")
+                page.wait_for_timeout(2000)
+
+                # Ctrl+S dump via the real page keyboard path (Playwright),
+                # as probe-proved; wait for the dump rather than faking it.
+                page.keyboard.press("Control+s")
+                wait_for_terminal(page, "EDIT DUMP", "edit Ctrl+S dump did not appear")
+                page.wait_for_timeout(800)
+                capture(page, "edit-dump", edit_dump_out, 2, failures)
+                # Return key from the dump screen back to the editor.
+                page.keyboard.press("Enter")
+                page.wait_for_timeout(1000)
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(600)
+                page.keyboard.type("y")
+                wait_for_exit(page, edit_exit_base + 1)
+                terminal_text = page.inner_text("#terminal")
+                if "EDIT DUMP" not in terminal_text:
+                    failures.append("edit transcript lacks 'EDIT DUMP'")
+                # Probe-observed dump for this exact key sequence: the editor
+                # opens on /README with the cursor at the insertion point, so
+                # HELLO + ArrowLeft + Z + Backspace + Enter + DONE leaves
+                # 'HELL\nDONEO...' (the O after DONE is the original final O
+                # following the cursor), not a contiguous 'HELLO'.
+                if "HELL\nDONEO" not in terminal_text:
+                    failures.append("edit transcript lacks the probe-observed 'HELL\\nDONEO' dump text")
+                # Clean end: exit the fresh session's shell.
+                page.keyboard.type("exit\n")
+                wait_for_terminal(page, "goodbye", "edit fresh session did not print goodbye")
 
             browser.close()
     finally:

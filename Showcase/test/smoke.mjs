@@ -56,9 +56,9 @@ function fnv1a(bytes) {
   }
   return hash;
 }
-const PARITY_TRANSCRIPT_FNV = 0x32b54c12d00acc71n;
-const PARITY_FRAMEBUFFER_FNV = 0x86df10cbcd989335n;
-const PARITY_INSTR_COUNT = 38250086n;
+const PARITY_TRANSCRIPT_FNV = 0xd48989c5ccb7cf30n;
+const PARITY_FRAMEBUFFER_FNV = 0x027ed1286146cb45n;
+const PARITY_INSTR_COUNT = 40558829n;
 
 async function bootAndRun(label) {
   const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});

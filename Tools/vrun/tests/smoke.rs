@@ -15,7 +15,7 @@
 //! runner must exit 1 (OS §3/§11), never start a process from an unvalidated image.
 //!
 //! The fragments are deliberately loose where the transcript is timing-shaped and exact where the
-//! contract is (prompt, help list, the seven-file disk listing, README text, vtext's page/exit
+//! contract is (prompt, help list, the eight-file disk listing, README text, vtext's page/exit
 //! lines, the clean exit).
 
 use std::fs;
@@ -183,9 +183,9 @@ fn fetched_count(output: &Output) -> u64 {
 /// they must survive the shared-`vmachine` extraction unchanged.
 #[test]
 fn parity_golden_canonical_script_matches_pinned_constants() {
-    const TRANSCRIPT_FNV: u64 = 0x32b5_4c12_d00a_cc71;
-    const FRAMEBUFFER_FNV: u64 = 0x86df_10cb_cd98_9335;
-    const FETCHED: u64 = 38_250_086;
+    const TRANSCRIPT_FNV: u64 = 0xd489_89c5_ccb7_cf30;
+    const FRAMEBUFFER_FNV: u64 = 0x027e_d128_6146_cb45;
+    const FETCHED: u64 = 40_558_829;
 
     let root = workspace();
     // Held for the whole test body: the run must not overlap a rival rebuild of build/.

@@ -23,7 +23,7 @@ python3 -m http.server -d Showcase/dist 8000
   does not work. No network is needed after the page loads.
 - Leave the page open but **unbooted** until the intro below. Boot to the
   shell prompt is tens of millions of emulated instructions (the canonical
-  boot-to-`exit` script totals 38,250,086 fetched), so give it the few
+  boot-to-`exit` script totals 40,558,829 fetched), so give it the few
   seconds it needs on the demo
   machine; if the machine is slow, boot during the opening sentence.
 
@@ -32,7 +32,7 @@ python3 -m http.server -d Showcase/dist 8000
 | # | Do / type | Say (one line) | Show |
 |---|---|---|---|
 | 0 | Click **Boot** | "This is a computer I built from scratch — CPU, GPU, compiler, OS — booting in your browser." | Canvas fills with the V-OS boot log; terminal reaches `v-os>` |
-| 1 | Type `ls` ↵ | "The OS and its apps live on a disk image I invented, read by a filesystem written in my own language." | Seven files: `shell`, the five apps, `/README` |
+| 1 | Type `ls` ↵ | "The OS and its apps live on a disk image I invented, read by a filesystem written in my own language." | Eight files: `shell`, the six apps, `/README` |
 | 2 | Click **Run paint** (or type `paint` ↵), then `2`, `3`, `4`, then `q` | "Every pixel after boot is drawn by a GPU command ring, submitted by apps through syscalls — fills, lines, triangles, sprites." | Four GPU scenes; `q` returns to the shell |
 | 3 | Click **Run plasma** (or type `plasma` ↵); wait for the third frame, then `q` | "And this fragment shader was compiled from a small shader language into my GPU's instruction set at build time." | Full-screen plasma filling the canvas (three shaded frames, then it rests waiting for `q`) |
 | 4 | Click **Run snake** (or type `snake` ↵), steer with `w/a/s/d`, then `q` | "Even the game runs inside the machine — timer-paced, keyboard-driven, deterministic." | Snake board moves per keypress; `q` quits |

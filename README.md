@@ -51,7 +51,7 @@ backend + spark), `vgpu`, `vdev` (UART/timer/keyboard/disk), `vrun`
 `wasm32-unknown-unknown` as `Showcase/vshow` — a raw C-ABI module with no imports that boots V-OS
 to a shell on a static page (screen, UART terminal, instruction trace, architecture docs). The
 native CLI and the wasm module agree byte for byte: the canonical smoke transcript sha256 is
-identical and both fetch 38,250,086 instructions. S9 closed the buffer session with a
+identical and both fetch 40,558,829 instructions. S9 closed the buffer session with a
 clean-clone proof and the 60-second demo runbook in `docs/DEMO.md`; no known cut-list items
 were taken — every never-cut metric is met.
 
@@ -81,8 +81,9 @@ script with fallbacks lives in `docs/DEMO.md`.
 | `plasma` | a spark fragment shader compiled at build time, uploaded through `gpu_upload_shader`, 640×480 `SHADE` with `u0 = tick << 8` |
 | `vtext` | the in-machine `/README`, paginated on the framebuffer console |
 | `gputest` | the S7a driver proof: ring submit + hand-encoded spark upload |
+| `edit` | RAM-only modeless editor: loads a copy of `/README`, insert/move/delete in RAM, Ctrl+S dumps to the terminal (never to disk), Esc quits |
 
-All five run from the shell (`run paint`, or the `paint` alias). Headless capture (release —
+All six run from the shell (`run paint`, or the `paint` alias). Headless capture (release —
 plasma's full-screen SHADE is host-heavy in a debug build):
 
 ```

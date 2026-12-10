@@ -19,7 +19,7 @@ Showcase/
 
 ```bash
 rustup target add wasm32-unknown-unknown   # once; this is a target, never a toolchain change
-bash OS/build.sh                           # kernel.vbin + six apps + disk.img
+bash OS/build.sh                           # kernel.vbin + seven apps + disk.img
 bash Showcase/build.sh                     # wasm build + dist/ + the Node smoke gate
 python3 -m http.server -d Showcase/dist 8000
 # open http://127.0.0.1:8000/
@@ -103,20 +103,24 @@ and +19,202 after FS hardening, which left transcript and framebuffer byte-ident
 +148 B (snake +232 B), so the transcript differs in the boot `syscalls:` line, the `disk:`
 sector count and the `ls` sizes only; goldens re-pinned — and +217,733 after two-class
 register allocation (`s0`–`s5` for barrier-crossing intervals; cumulative fetched chain:
-37,933,892 +98,125 (poll_key) = 38,032,017, +217,733 (regalloc `s0`–`s5`) = 38,249,750, +336 (FS reserved-name check/boot path) = 38,250,086);
+37,933,892 +98,125 (poll_key) = 38,032,017, +217,733 (regalloc `s0`–`s5`) = 38,249,750, +336 (FS reserved-name check/boot path), +2,245,529 (`edit` app + shell help/disk) = 40,495,615, +19,780 (`edit` burst-batched key loop, +240 B image) = 40,515,395, +4,136 (`edit` 80-col line-length guard, +48 B image) = 40,519,531, +39,298 (`edit` join guard, `ls` edit size 22404→22866 B, disk 264→265 sectors) = 40,558,829);
 the regalloc step's per-function save/restore slots grow every app image (kernel +856 B,
 disk 218→220 sectors), so its transcript diff is the `disk:` sector count and the `ls`
 sizes only, goldens re-pinned (the +336 FS step leaves transcript/framebuffer unchanged):
 
 | | native `vrun` | wasm `vshow` |
 |---|---|---|
-| transcript sha256 | `eeaaa1ff…01cb8` | `eeaaa1ff…01cb8` (byte-identical) |
-| instructions fetched | `38,250,086` | `38,250,086` |
+| transcript sha256 | `1e063461581083faddf8c7d93ca6cef15bf1870f381aed27043dfc38ab1f884c` | `1e063461581083faddf8c7d93ca6cef15bf1870f381aed27043dfc38ab1f884c` (byte-identical) |
+| transcript FNV-1a | `0xd48989c5ccb7cf30` | `0xd48989c5ccb7cf30` |
+| framebuffer FNV-1a | `0x027ed1286146cb45` | `0x027ed1286146cb45` |
+| instructions fetched | `40,558,829` | `40,558,829` |
+| disk | 265 sectors / 135,680 B, 8 files | 265 sectors / 135,680 B, 8 files (embedded) |
+| wasm | 331,393 B, sha256 `035d2b8ea2520aa9f0b2b20d01bfdb5979176eccd58a62b17b1d26e3fd52414d` | same module |
 | halt | exit 0 | status 1 (halt 0) |
 
 `vshow_instr_count` is the fetched count. `vrun`'s `steps` counter also includes WFI-wake retires,
 which retire without a fetch (`Cpu/README.md` v1 semantics note 9); the canonical run shows
-`steps=38,250,115`, `fetched=38,250,086` (was `220,884,459` fetched before the GPU scroll submit; the +2,848 since is the wait pid-generation kernel paths, and word-wise `__memcpy` added a further +31,766 fetched — every app image +52 B; FS hardening added a further +19,202 fetched — transcript/framebuffer unchanged; ADR-0003 `poll_key` added a further +98,125 fetched — every app image +148 B (snake +232 B), disk 214→218 sectors, transcript/framebuffer re-pinned; two-class regalloc `s0`–`s5` added a further +217,733 fetched — per-function save/restore slots grow every app image, disk 218→220 sectors, transcript/framebuffer re-pinned; FS reserved-name check/boot path added a further +336 fetched — transcript/framebuffer unchanged).
+`steps=40,558,862`, `fetched=40,558,829` (was `220,884,459` fetched before the GPU scroll submit; the +2,848 since is the wait pid-generation kernel paths, and word-wise `__memcpy` added a further +31,766 fetched — every app image +52 B; FS hardening added a further +19,202 fetched — transcript/framebuffer unchanged; ADR-0003 `poll_key` added a further +98,125 fetched — every app image +148 B (snake +232 B), disk 214→218 sectors, transcript/framebuffer re-pinned; two-class regalloc `s0`–`s5` added a further +217,733 fetched — per-function save/restore slots grow every app image, disk 218→220 sectors, transcript/framebuffer re-pinned; FS reserved-name check/boot path added a further +336 fetched — transcript/framebuffer unchanged; the `edit` app (with shell help/disk changes) added a further +2,245,529 fetched — disk 220→264 sectors, 8 files, transcript/framebuffer re-pinned; the `edit` burst-batched key loop added a further +19,780 fetched — `ls` edit size 22116→22356 B only, transcript/framebuffer re-pinned; the `edit` 80-col line-length guard added a further +4,136 fetched — `ls` edit size 22356→22404 B only, transcript/framebuffer re-pinned; the `edit` join guard added a further +39,298 fetched — `ls` edit size 22404→22866 B, disk 264→265 sectors, transcript/framebuffer re-pinned).
 Both machines expose the same fetched count.
 
 ## The page
@@ -155,8 +159,10 @@ independent instance — byte-identical transcript and framebuffer plus an ident
 `screenshot.py` serves `dist/` on an ephemeral loopback port, boots in headless Chromium, types
 `help`, asserts the prompt and help listing, checks the canvas has non-background pixels, captures
 `s8-web.png`, then runs `plasma`, asserts a full-screen shader frame (≥ 64 canvas colours) and
-captures `s8-web-plasma.png`. It fails on any page/console error — the screenshot gate is evidence,
-not decoration.
+captures `s8-web-plasma.png`. The regression also includes an edit segment in a fresh Reset
+session (Reset+Boot, since the preceding segments exhaust the session step budget), with a
+Ctrl+S dump capture (`p2-edit-screen.png` / `p2-edit-dump.png`). It fails on any page/console
+error — the screenshot gate is evidence, not decoration.
 
 Native unit tests (`cargo test -p vshow`) pin terminal status paths 2 (halt-nonzero), 3 (unhandled trap) and 4 (deadlock) with synthetic `vasm`-assembled images, while the status-5 budget test is `#[ignore]`d because it runs 400M steps and must be run explicitly in the release profile (`cargo test --release -p vshow --lib tests::budget_exhaustion_reports_status_5 -- --ignored --exact --nocapture`).
 
@@ -167,5 +173,5 @@ Native unit tests (`cargo test -p vshow`) pin terminal status paths 2 (halt-nonz
   smoke gate).
 - The kernel and disk images are compiled in; changing the OS changes the wasm hash.
 - One session per page load: `MAX_STEPS` (400 M) bounds a runaway program, and `Reset` always
-  recovers. The canonical boot-to-`exit` script spends 38,250,086 of it.
+  recovers. The canonical boot-to-`exit` script spends 40,558,829 of it.
 - The trace is a 32-entry ring, formatted on demand; the full native trace remains `vrun --trace`.

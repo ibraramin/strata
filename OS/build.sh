@@ -2,7 +2,7 @@
 # OS/build.sh — S7b build pipeline (OS.md §1–§3, §6, §9).
 #
 # Compiles the plasma shader to spark bytecode, generates the byte array plasma.vl uploads,
-# builds the six apps at their fixed slot bases, packs the VBFS disk image from build/fs (the
+# builds the seven apps at their fixed slot bases, packs the VBFS disk image from build/fs (the
 # complete `.vbin` files plus the /README text), and builds the kernel image. The kernel spawns
 # /shell from the disk, and the FS loader re-validates every header at spawn time (OS §3).
 #
@@ -90,8 +90,8 @@ plasma_bytes() {
     printf 'spark: %s (%s bytes) -> build/gen/plasma_bytes.vl\n' "$spark" "$count" >&2
 }
 
-# The shipped app set (OS §3): shell (slot 0), paint (1), snake (2), plasma (3), vtext (4) and
-# gputest (5); slots 6–7 stay free after the embedded demo/crash apps were removed.
+# The shipped app set (OS §3): shell (slot 0), paint (1), snake (2), plasma (3), vtext (4),
+# gputest (5) and edit (6); slot 7 stays free after the embedded demo/crash apps were removed.
 echo "== shader =="
 "${VRUN[@]}" lang build OS/apps/shader.vl --target=spark -o build/plasma.spark
 plasma_bytes build/plasma.spark
@@ -103,12 +103,14 @@ echo "== apps =="
 "${VRUN[@]}" lang build OS/apps/plasma.vl -o build/apps/plasma.vbin --base 0x00130000
 "${VRUN[@]}" lang build OS/apps/vtext.vl -o build/apps/vtext.vbin --base 0x00140000
 "${VRUN[@]}" lang build OS/apps/gputest.vl -o build/apps/gputest.vbin --base 0x00150000
+"${VRUN[@]}" lang build OS/apps/edit.vl -o build/apps/edit.vbin --base 0x00160000
 check_image build/apps/shell.vbin $((0x00100000))
 check_image build/apps/paint.vbin $((0x00110000))
 check_image build/apps/snake.vbin $((0x00120000))
 check_image build/apps/plasma.vbin $((0x00130000))
 check_image build/apps/vtext.vbin $((0x00140000))
 check_image build/apps/gputest.vbin $((0x00150000))
+check_image build/apps/edit.vbin $((0x00160000))
 
 echo "== disk =="
 rm -rf build/fs
@@ -119,6 +121,7 @@ cp build/apps/snake.vbin build/fs/snake
 cp build/apps/plasma.vbin build/fs/plasma
 cp build/apps/vtext.vbin build/fs/vtext
 cp build/apps/gputest.vbin build/fs/gputest
+cp build/apps/edit.vbin build/fs/edit
 cp OS/fs/README build/fs/README
 "${VRUN[@]}" disk pack build/fs -o build/disk.img
 

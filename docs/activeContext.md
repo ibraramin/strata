@@ -2,6 +2,26 @@
 
 ## Current
 
+- **Alignment audit + Showcase P2 editor landed (2026-12-10):** audit ran FIRST (counter
+  10 → 0 at session start; all 5 north-star metrics already met at v0.1.0 so P2–P5 deepen
+  metrics 2/4/5; regalloc-starvation + orphan-reparenting retired from the active queue,
+  bare-pid wait + kernel gutter deprioritised pick-one-only; NORTH-STAR "S1" lag flagged,
+  founder-owned). P2: in-RAM `edit` app in V-OS/V-lang at free slot 6 (`OS/apps/edit.vl`;
+  fd2-only repaint, sanitized `/README` copy load, Ctrl+S dump-to-terminal with NOT-to-disk
+  labelling, Ctrl+N scratch, Esc quit-confirm, burst-batched key drain; no ADR, no
+  persistence claim, specs untouched). Drift in four measured sole-cause steps (Stage-1 + Fix-A
+  founder-gated; closure guards panel-driven, founder-ratified 2026-12-10): fetched
+  38,250,086 → 40,495,615 → 40,515,395 → 40,519,531 → **40,558,829**, transcript
+  `1e063461…` / FB FNV `0x027ed128…`, disk 265 sectors / 8 files, wasm 331,393 B `035d2b8e…`. Fix A: `app.js` Ctrl+S→19/Ctrl+N→14 forwarding (previously
+  null-on-ctrlKey, dump unreachable in browser) + editor burst-batching; screenshot edit
+  segment runs fresh after Reset (preceding marathon segments burn ~399.9M of the 400M cap;
+  founder Option A, MAX_STEPS raise rejected). Closure: 80-col line-length guard + backspace-join guard +
+  S1–S4 native replays (Ctrl+N both confirms, arrows/backspace-join, both guard regressions).
+  Panel round 1 R1/R2 APPROVE, Q1/Q2 gaps closed in closure + affected-lane re-reviews;
+  final gate 7/7, workspace 563/0/2; vision content PASS (legibility FAIL-marginal =
+  pre-existing x=0 clip/smear known defect). Alignment counter **1** at this EOL. Next:
+  P3 timeboxed vlang→wasm compile-and-run spike (founder order; fallback = in-machine
+  interpreter playground, honestly labelled).
 - **Showcase P0+P1 landed (2026-12-10):** founder reported the localhost showcase "bit broken"
   and set the next goals (inspect everything with vision, then text editor, compile-and-run,
   more capabilities, brag video/GIF + professional README/repo). P0: 20 frames vision-inspected
@@ -14,8 +34,10 @@
   abort, pre-load replay, blur/focus), mobile controls-above-canvas with natural-size canvas,
   screenshot.py same-session full-sequence regression. Gates: smoke hashes identical
   (38,250,086 / `eeaaa1ff…` / wasm `6b553806…`), sequence + race scripts PASS, vision PASS
-  11/11 twice incl. final anchor; panel R1/R2/Q1 + Q2-re + fresh APPROVED. Alignment counter
-  **10 — audit due at next session start before P2**. Remaining approved goals in order:
+  11/11 twice incl. final anchor; panel R1/R2/Q1 + Q2-re + fresh APPROVED. Alignment counter reset by the
+  **2026-12-10 audit (10 → 0)** before P2: metrics 1–5 already met at v0.1.0, P2–P5 deepen
+  metrics 2/4/5; regalloc-starvation + orphan-reparenting retired from the active queue,
+  bare-pid wait + kernel gutter deprioritised pick-one-only. Remaining approved goals in order:
   P2 in-RAM editor, P3 wasm compile-and-run spike, P4 polish, P5 assets/README.
 - **Post-v0.1.0 follow-ups burst landed (2026-12-10):** founder picked all remaining territory,
   worked sequentially as five commit+panel tasks. ① FS host-side (`50c9075`): `Disk::offset` uses
@@ -295,8 +317,8 @@
    (needs ADR), orphan-zombie reparenting, canvas double-strike fix, regalloc starvation
    tuning (crossing-only, needs its own fetched-drift gate), `SLOT_COUNT`/`MAX_PROCS`
    unification, plus recorded residuals (exec-harness src over-read, Disk write8/16 wart).
-   Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit DUE at
-   counter 10 (now 10)** — run it at the next session start, before executing picked work.
+   Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit DONE
+   2026-12-10 (counter reset 10 → 0, now 1 at this EOL)** — see session-state decisions; P2 editor landed, next is the P3 wasm spike.
    Founder-approved showcase goals in order: P2 in-RAM text editor, P3 browser wasm
    compile-and-run spike, P4 capabilities polish, P5 brag GIF/video + professional
    README/repo (research-led; see handoff).

@@ -1,0 +1,455 @@
+// OS/apps/edit.vl — the P2 modeless insert editor (slot 6).
+//
+// Always-insert RAM editor: loads a sanitized copy of /README (or an empty scratch when the
+// open fails), edits it in a heap buffer, and never writes to disk (VBFS is read-only). Every
+// screen paint goes to fd 2 (framebuffer only) so the fd 1 transcript stays clean; the only
+// fd 1 output is the Ctrl+S dump and the exit line. Keys: printable insert, Enter newline,
+// Backspace delete-left (joins at column 0), ESC [ A/B/C/D arrows, Ctrl+S dump to terminal,
+// Ctrl+N new scratch (with discard confirm when modified), Esc quit (with discard confirm
+// when modified). The cursor cell is drawn as '_' over the display character (the buffer
+// byte underneath is unchanged); the viewport scrolls only enough to keep the cursor visible.
+import "libv.vl";
+
+const BUF_CAP: u32 = 8192;
+const COLS_CAP: u32 = 80;
+const VIEW_ROWS: u32 = 27;
+
+static mut BUF: *u8 = null;
+static mut LEN: u32 = 0;
+static mut CUR: u32 = 0;
+static mut MODIFIED: bool = false;
+static mut LOADED: bool = false;
+static mut TOP: u32 = 0;
+static mut CUR_LINE: u32 = 0;
+static mut CUR_COL: u32 = 0;
+static mut STATUS: *u8 = null;
+
+fn eputc(c: u8) {
+    var byte: u8 = c;
+    sys_write(FD_ERR, &byte, 1);
+}
+
+fn eputs(s: *u8) {
+    sys_write(FD_ERR, s, strlen(s));
+}
+
+fn eput_u32(v: u32) {
+    if v >= 10 {
+        eput_u32(v / 10);
+    }
+    eputc((v % 10 + 48) as u8);
+}
+
+fn compute_cursor() {
+    CUR_LINE = 0;
+    CUR_COL = 0;
+    var i: u32 = 0;
+    while i < CUR {
+        if BUF[i] == 10 {
+            CUR_LINE += 1;
+            CUR_COL = 0;
+        } else {
+            CUR_COL += 1;
+        }
+        i += 1;
+    }
+}
+
+fn line_start(index: u32) -> u32 {
+    var start: u32 = 0;
+    var line: u32 = 0;
+    while line < index {
+        var i: u32 = start;
+        while i < LEN && BUF[i] != 10 {
+            i += 1;
+        }
+        if i >= LEN {
+            return LEN;
+        }
+        start = i + 1;
+        line += 1;
+    }
+    return start;
+}
+
+fn line_len(start: u32) -> u32 {
+    var i: u32 = start;
+    while i < LEN && BUF[i] != 10 {
+        i += 1;
+    }
+    return i - start;
+}
+
+fn count_lines() -> u32 {
+    if LEN == 0 {
+        return 0;
+    }
+    var n: u32 = 0;
+    var i: u32 = 0;
+    while i < LEN {
+        if BUF[i] == 10 {
+            n += 1;
+        }
+        i += 1;
+    }
+    if BUF[LEN - 1] != 10 {
+        n += 1;
+    }
+    return n;
+}
+
+// Full repaint (syscall 17 first, everything via fd 2). `prompt` (or STATUS) replaces the
+// first footer row; the second footer row is always the hints. An 80-column line needs no
+// newline: the console auto-wraps after column 80 onto exactly the next row.
+fn paint(prompt: *u8) {
+    compute_cursor();
+    if CUR_LINE < TOP {
+        TOP = CUR_LINE;
+    }
+    if CUR_LINE >= TOP + VIEW_ROWS {
+        TOP = CUR_LINE - (VIEW_ROWS - 1);
+    }
+    sys_console_clear();
+    eputs("EDIT");
+    if MODIFIED {
+        eputc(42); // '*'
+    }
+    eputs("  ");
+    if LOADED {
+        eputs("/README copy");
+    } else {
+        eputs("scratch");
+    }
+    eputs(" | RAM ONLY - NOT SAVED | Ln ");
+    eput_u32(CUR_LINE + 1);
+    eputs(" Col ");
+    eput_u32(CUR_COL + 1);
+    eputc(10);
+    var row: u32 = 0;
+    while row < VIEW_ROWS {
+        let line_index: u32 = TOP + row;
+        if LEN == 0 && line_index == 0 {
+            eputs("(empty scratch - RAM only, not a file) Type to begin\n");
+        } else {
+            let start: u32 = line_start(line_index);
+            let llen: u32 = line_len(start);
+            let on_cursor: bool = line_index == CUR_LINE;
+            var col: u32 = 0;
+            while col < llen {
+                if on_cursor && col == CUR_COL {
+                    eputc(95); // '_' cursor cell over the display char; buffer intact
+                } else {
+                    eputc(BUF[start + col]);
+                }
+                col += 1;
+            }
+            if on_cursor && CUR_COL == llen && llen < COLS_CAP {
+                eputc(95);
+            }
+            if llen < COLS_CAP {
+                eputc(10);
+            }
+        }
+        row += 1;
+    }
+    if prompt != null {
+        eputs(prompt);
+    } else if STATUS != null {
+        eputs(STATUS);
+    } else {
+        eputs("Type=insert  Enter=new line  Bksp=delete  Arrows=move");
+    }
+    eputc(10);
+    eputs("Ctrl+S=Dump to terminal  Esc=Quit  Ctrl+N=new scratch");
+}
+
+fn exit_editor() {
+    puts("edit: exited (RAM buffer discarded, nothing saved)\n");
+    sys_free(BUF);
+    sys_exit(0);
+}
+
+fn do_insert(c: u8) {
+    if c != 10 {
+        compute_cursor();
+        if line_len(line_start(CUR_LINE)) >= COLS_CAP {
+            STATUS = "Line full (80 cols) - press Enter";
+            return;
+        }
+    }
+    if LEN >= BUF_CAP {
+        STATUS = "Buffer full";
+        return;
+    }
+    var i: u32 = LEN;
+    while i > CUR {
+        BUF[i] = BUF[i - 1];
+        i -= 1;
+    }
+    BUF[CUR] = c;
+    LEN += 1;
+    CUR += 1;
+    MODIFIED = true;
+    STATUS = null;
+}
+
+fn do_delete() {
+    if CUR == 0 {
+        return;
+    }
+    compute_cursor();
+    if CUR_COL == 0 && CUR_LINE > 0 {
+        let prev_len: u32 = line_len(line_start(CUR_LINE - 1));
+        let cur_len: u32 = line_len(line_start(CUR_LINE));
+        if prev_len + cur_len > COLS_CAP {
+            STATUS = "Join would exceed 80 cols";
+            return;
+        }
+    }
+    var i: u32 = CUR - 1;
+    while i + 1 < LEN {
+        BUF[i] = BUF[i + 1];
+        i += 1;
+    }
+    LEN -= 1;
+    CUR -= 1;
+    MODIFIED = true;
+    STATUS = null;
+}
+
+fn move_up() {
+    compute_cursor();
+    if CUR_LINE == 0 {
+        return;
+    }
+    let start: u32 = line_start(CUR_LINE - 1);
+    let llen: u32 = line_len(start);
+    var col: u32 = CUR_COL;
+    if col > llen {
+        col = llen;
+    }
+    CUR = start + col;
+    STATUS = null;
+}
+
+fn move_down() {
+    compute_cursor();
+    let start: u32 = line_start(CUR_LINE);
+    let llen: u32 = line_len(start);
+    let end: u32 = start + llen;
+    if end >= LEN {
+        return; // no newline at end: this is the last line
+    }
+    let next: u32 = end + 1;
+    let nlen: u32 = line_len(next);
+    var col: u32 = CUR_COL;
+    if col > nlen {
+        col = nlen;
+    }
+    CUR = next + col;
+    STATUS = null;
+}
+
+fn move_left() {
+    if CUR > 0 {
+        CUR -= 1;
+        STATUS = null;
+    }
+}
+
+fn move_right() {
+    if CUR < LEN {
+        CUR += 1;
+        STATUS = null;
+    }
+}
+
+fn do_dump() {
+    let n: u32 = count_lines();
+    sys_console_clear();
+    puts("--- EDIT DUMP (RAM only, not saved to disk) ---\n");
+    if LEN > 0 {
+        sys_write(FD_OUT, BUF, LEN);
+    }
+    if LEN == 0 || BUF[LEN - 1] != 10 {
+        putc(10);
+    }
+    puts("--- END DUMP: ");
+    put_u32(n);
+    puts(" lines to terminal, NOT to disk (VBFS read-only) ---\n");
+    eputs("Press any key to return to editor");
+    sys_read_key();
+    paint(null);
+}
+
+fn quit_flow() {
+    if !MODIFIED {
+        exit_editor();
+        return;
+    }
+    paint("Discard RAM edits and quit?  Y=discard  N/Esc=cancel");
+    let key: i32 = sys_read_key();
+    if key == 121 || key == 89 {
+        exit_editor();
+        return;
+    }
+    paint(null);
+}
+
+fn new_scratch() {
+    if MODIFIED {
+        paint("Discard RAM edits and start new?  Y=discard  N=cancel");
+        let key: i32 = sys_read_key();
+        if key != 121 && key != 89 {
+            paint(null);
+            return;
+        }
+    }
+    LEN = 0;
+    CUR = 0;
+    MODIFIED = false;
+    LOADED = false;
+    TOP = 0;
+    STATUS = null;
+    paint(null);
+}
+
+#[entry]
+fn main() -> void {
+    BUF = sys_alloc(BUF_CAP);
+    if BUF == null {
+        puts("edit: out of memory\n");
+        sys_exit(1);
+        return;
+    }
+    let fd: i32 = sys_open("/README");
+    if fd >= 0 {
+        var raw: u32 = 0;
+        while raw < BUF_CAP {
+            let got: i32 = sys_read(fd, (BUF as u32 + raw) as *u8, BUF_CAP - raw);
+            if got <= 0 {
+                break;
+            }
+            raw += got as u32;
+        }
+        sys_close(fd);
+        LOADED = true;
+        // Sanitize in place (write index never passes read index): keep \n and printable
+        // 32..126, drop other bytes, cap each line at 80 columns.
+        var w: u32 = 0;
+        var col: u32 = 0;
+        var r: u32 = 0;
+        while r < raw {
+            let c: u8 = BUF[r];
+            if c == 10 {
+                BUF[w] = c;
+                w += 1;
+                col = 0;
+            } else if c >= 32 && c <= 126 {
+                if col < COLS_CAP {
+                    BUF[w] = c;
+                    w += 1;
+                    col += 1;
+                }
+            }
+            r += 1;
+        }
+        LEN = w;
+    } else {
+        LOADED = false;
+        LEN = 0;
+    }
+
+    paint(null);
+    // Burst-batched loop: block for the first key, apply it, then drain every
+    // already-queued key (sys_poll_key) applying each without repainting, and
+    // repaint ONCE when the queue drains. Batchable keys: printable insert,
+    // Enter, Backspace, and resolved ESC[A-D arrows. Action keys break the
+    // batch immediately: Ctrl+S dump, Ctrl+N new-scratch confirm, and the
+    // quit-confirm flows; those handlers paint on return to editing, so the
+    // return-to-editing repaint is covered. A bare-Esc/other-byte ESC outcome
+    // ends the batch: repaint first, then the existing quit-confirm semantics
+    // run with the already-consumed byte unchanged.
+    while true {
+        var key: i32 = sys_read_key();
+        while key < 0 {
+            sys_yield();
+            key = sys_read_key();
+        }
+        while true {
+            if key == 27 {
+                // ESC sequence: a short poll window decides bare-Esc vs sequence; a
+                // following '[' starts an arrow, and any other second byte is treated
+                // directly as the quit-confirm answer (modified: y/Y quits, anything
+                // else cancels; unmodified: quit now — consumed either way).
+                var b2: i32 = ERR_EAGAIN;
+                var tries: u32 = 0;
+                while tries < 3 && b2 < 0 {
+                    b2 = sys_poll_key();
+                    if b2 < 0 {
+                        sys_sleep(1);
+                    }
+                    tries += 1;
+                }
+                if b2 < 0 {
+                    paint(null);
+                    quit_flow();
+                    break;
+                }
+                if b2 == 91 {
+                    let letter: i32 = sys_read_key();
+                    if letter == 65 {
+                        move_up();
+                    } else if letter == 66 {
+                        move_down();
+                    } else if letter == 67 {
+                        move_right();
+                    } else if letter == 68 {
+                        move_left();
+                    }
+                    // Resolved (or invalid) arrow sequence: batchable, keep draining.
+                } else {
+                    paint(null);
+                    if !MODIFIED {
+                        exit_editor();
+                        return;
+                    }
+                    if b2 == 121 || b2 == 89 {
+                        exit_editor();
+                        return;
+                    }
+                    break;
+                }
+            } else if key == 19 {
+                do_dump();
+                break;
+            } else if key == 14 {
+                new_scratch();
+                break;
+            } else if key == 10 {
+                do_insert(10);
+            } else if key == 13 {
+                // Ignored silently (no state change); batch continues draining.
+                var noop13: bool = false;
+                if noop13 {
+                    noop13 = true;
+                }
+            } else if key == 8 || key == 127 {
+                do_delete();
+            } else if key >= 32 && key <= 126 {
+                do_insert(key as u8);
+            } else {
+                // All other bytes are ignored silently; batch continues draining.
+                var noopOther: bool = false;
+                if noopOther {
+                    noopOther = true;
+                }
+            }
+            key = sys_poll_key();
+            if key < 0 {
+                paint(null);
+                break;
+            }
+        }
+    }
+}

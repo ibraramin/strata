@@ -5,6 +5,25 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — in-RAM text editor app (`edit`, slot 6); north-star alignment audit (2026-12-10)
+
+- Alignment audit ran first (counter 10 → 0; next due at ≥10): all five north-star metrics
+  were already met at v0.1.0, so P2–P5 deepen metrics 2/4/5. Regalloc-starvation tuning and
+  orphan-zombie reparenting retired from the active queue (recorded risks only); bare-pid
+  wait ambiguity and the kernel x=0 gutter deprioritised to pick-one-only. Founder order
+  P2 → P3 → P4 → P5 kept, with the P5 README pulled ahead only if the P3 spike fails.
+- New `/edit` V-OS app in V-lang (free slot 6, no ADR/spec/syscall change, no persistence
+  claim): loads a sanitized `/README` copy into an 8 KiB RAM buffer (or empty scratch via
+  Ctrl+N), modeless insert editing with arrows/backspace/enter, fd2-only screen repaint,
+  Ctrl+S dumps the buffer to the terminal labelled "NOT to disk (VBFS read-only)", Esc
+  quit-confirm when modified. Browser Ctrl+S/Ctrl+N forwarding added in `app.js`
+  (previously dropped as ctrlKey) plus burst-batched key handling; a mid-line insert on
+  an 80-column line is now rejected by line length.
+- Disk 7 → 8 files (265 sectors); canonical pins re-pinned in sole-cause-verified steps
+  (Stage-1 and Fix-A founder-gated; closure guards panel-driven and founder-ratified)
+  ending at fetched 40,558,829, transcript sha `1e063461…`, wasm 331,393 B. Screenshot edit segment runs in a fresh Reset session because the
+  preceding marathon segments exhaust the exhibit's cumulative 400M step budget by design.
+
 ### Fixed — browser showcase: idle-throttle stall, run-button routing, mobile layout (2026-12-10)
 
 - Diagnosed founder-reported showcase breakage with vision over 20 frames + pixel crops:
