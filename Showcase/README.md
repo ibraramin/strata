@@ -13,6 +13,7 @@ Showcase/
 │   ├── smoke.mjs     Node smoke gate (boot, transcript, frame, determinism)
 │   ├── compile-smoke.mjs  Node gate for the host-side compile panel (P3)
 │   ├── capture.mjs   Deterministic guest-frame capture for the docs/assets brag GIF/MP4 (P5)
+│   ├── capture.golden  Committed dumped-frame hash golden for capture.mjs --check (gate)
 │   └── screenshot.py Playwright capture + page assertions for the screenshot gate
 └── dist/             build output (gitignored): vshow.wasm + the web assets
 ```
@@ -194,7 +195,8 @@ the trace pane note explains the difference.
 ```bash
 node Showcase/test/smoke.mjs          # the automated gate (requires Showcase/dist/)
 python3 Showcase/test/screenshot.py   # browser boot + screenshots (/var/tmp/opencode/shots/)
-node Showcase/test/capture.mjs        # regenerates docs/assets brag GIF/MP4 from deterministic guest frames (prereq: dist built; frames to /var/tmp/opencode/p5-frames)
+node Showcase/test/capture.mjs --check  # canonical capture gate: dumped-frame hashes vs test/capture.golden (prereq: dist built + Node >= 18 only; no ffmpeg, no docs/assets writes; regenerate golden with --update-golden)
+node Showcase/test/capture.mjs        # regenerates docs/assets brag GIF/MP4 from deterministic guest frames (prereq: dist built + ffmpeg + DejaVu font; frames to /var/tmp/opencode/p5-frames)
 ```
 
 `smoke.mjs` instantiates the module with no imports, boots the embedded V-OS, types the canonical

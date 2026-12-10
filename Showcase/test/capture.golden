@@ -1,0 +1,31 @@
+# capture.golden — deterministic dumped-frame hashes for Showcase/test/capture.mjs
+# One line per dump, in dump order: <name>.png fnv1a32=0x........
+# Hash = FNV-1a32 over the raw RGBA guest framebuffer bytes at dump time.
+# Deterministic for a given dist wasm (Showcase/dist/vshow.wasm) + this capture script;
+# regenerate (never hand-edit) via: node Showcase/test/capture.mjs --update-golden
+boot-0.png fnv1a32=0xb6044c50
+boot-1.png fnv1a32=0x43ebeb85
+boot-2.png fnv1a32=0x30f2a1c5
+prompt.png fnv1a32=0xdbdc45d5
+type-l.png fnv1a32=0x2888db15
+type-ls.png fnv1a32=0x5d09bbc5
+ls.png fnv1a32=0x3e1df0b5
+paint1.png fnv1a32=0xe5b239c5
+paint2.png fnv1a32=0x71c84211
+paint3.png fnv1a32=0x929a0941
+paint4.png fnv1a32=0x57ec635d
+prompt-after-paint.png fnv1a32=0x08b0247d
+plasma1.png fnv1a32=0x5b3313d7
+plasma2.png fnv1a32=0x16b47f54
+plasma3.png fnv1a32=0x413dc7a2
+prompt-after-plasma.png fnv1a32=0x714eae38
+snake-banner.png fnv1a32=0xdf85ffc4
+snake-move-1.png fnv1a32=0x956faa04
+snake-move-2.png fnv1a32=0xab0d7484
+snake-move-3.png fnv1a32=0x036a60e4
+snake-move-4.png fnv1a32=0xe3161d84
+snake-move-5.png fnv1a32=0x9e0d4464
+snake-move-6.png fnv1a32=0x9b959924
+snake-move-7.png fnv1a32=0x976072dc
+prompt-after-snake.png fnv1a32=0xf32fa0ac
+goodbye.png fnv1a32=0x3ee89498

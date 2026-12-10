@@ -5,6 +5,27 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — capture gate golden: brag assets under automated check (2026-12-11)
+
+- `Showcase/test/capture.mjs` gains `--check` / `--update-golden` modes (founder-pick #5,
+  the P5 panel's golden-`[dump]` suggestion): `--check` drives the deterministic wasm
+  capture exactly as the full regen does, then compares the ordered 26 dumped-frame
+  FNV-1a32 hashes (over raw guest RGBA bytes) against the new committed
+  `Showcase/test/capture.golden` (sha256 `af946210…`), exiting 1 with a per-line diff on
+  any mismatch; `--update-golden` intentionally rewrites the golden. Both modes return
+  before any ffmpeg/title-card/GIF/MP4/poster work and never write into `docs/assets/`
+  (Node + built `dist/` only — no ffmpeg or DejaVu needed); the default regen path is
+  unchanged. Unknown/conflicting arguments exit 2; a missing golden fails before the
+  frames directory is wiped.
+- Rerun determinism is now measured, not argued: three identical drives (including the
+  MTIME-phase-sensitive plasma frames) produce identical dump hashes, and the negative
+  proofs are exit-captured — hash-flip, deleted golden line, and missing golden all
+  exit 1 with diffs, with the golden restored byte-identical (`cmp`/sha256).
+- `Showcase/README.md` lists `capture.golden` in the file tree and documents
+  `node Showcase/test/capture.mjs --check` as the canonical capture gate in Tests.
+  No shipped code, wasm, assets, or canonical pins changed (fetched 40,937,767,
+  transcript `7c9f140c…`, wasm 944,356 B `ae417b1b…`).
+
 ### Added — brag assets + professional README pass (2026-12-10)
 
 - New `docs/assets/` brag assets captured deterministically by `Showcase/test/capture.mjs`

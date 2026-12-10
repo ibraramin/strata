@@ -3,11 +3,21 @@
 //
 // Prerequisites:
 //   * Showcase/dist/vshow.wasm built (bash OS/build.sh && bash Showcase/build.sh if missing/stale)
+//   * Node >= 18 (Node stdlib only; no npm deps) — enough for --check/--update-golden
 //   * ffmpeg with libx264 + gif encoders on PATH (n9.1 verified; gifski NOT required)
-//   * Node >= 18 (node:zlib only; no npm deps)
+//     plus a DejaVu font — only for the full default regen, NOT for --check/--update-golden
 //
-// Rerun (regenerates all three assets in docs/assets/):
-//   node Showcase/test/capture.mjs
+// Modes:
+//   node Showcase/test/capture.mjs --check          canonical gate: drive the wasm, compare the
+//                                                   ordered dumped name->FNV-1a32 sequence against
+//                                                   capture.golden; exit 1 with a per-line diff on
+//                                                   mismatch, PASS + exit 0 on match. Returns before
+//                                                   any ffmpeg/title-card/GIF/MP4/poster work and
+//                                                   never writes into docs/assets/.
+//   node Showcase/test/capture.mjs --update-golden  same drive, then (re)write capture.golden;
+//                                                   likewise returns before any ffmpeg/assets work.
+//   node Showcase/test/capture.mjs                  full rerun: regenerates all three assets in
+//                                                   docs/assets/ (needs ffmpeg + DejaVu font).
 // Frames/intermediates go to /var/tmp/opencode/p5-frames (override: P5_FRAMES_DIR=...),
 // wiped at start. Exit non-zero on any anchor bail (transcript tail printed to stderr).
 // Guest frames are deterministic for a given dist wasm and capture script; GIF/MP4 bytes depend on the
@@ -49,6 +59,28 @@ const pngDir = join(framesDir, 'png');
 const gifSeqDir = join(framesDir, 'gifseq');
 const mp4SeqDir = join(framesDir, 'mp4seq');
 const titleDir = join(framesDir, 'titles');
+const goldenPath = join(here, 'capture.golden');
+
+// ---------- argv: regen (default) | --check | --update-golden ----------
+const USAGE =
+  'usage: node Showcase/test/capture.mjs [--check | --update-golden]\n' +
+  '  (no args)         full regen of docs/assets brag GIF/MP4 (needs ffmpeg + DejaVu)\n' +
+  '  --check           compare dumped frame hashes against capture.golden (no ffmpeg/assets writes)\n' +
+  '  --update-golden   (re)write capture.golden from the dumped frame hashes (no ffmpeg/assets writes)';
+let mode = 'regen'; // 'regen' | 'check' | 'update-golden'
+{
+  const argv = process.argv.slice(2);
+  if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
+    console.log(USAGE);
+    process.exit(0);
+  }
+  if (argv.length === 1 && argv[0] === '--check') mode = 'check';
+  else if (argv.length === 1 && argv[0] === '--update-golden') mode = 'update-golden';
+  else if (argv.length !== 0) {
+    console.error(`capture: unknown or conflicting arguments: ${argv.join(' ')}\n${USAGE}`);
+    process.exit(2);
+  }
+}
 
 const W = 640, H = 480, FB_BYTES = W * H * 4;
 const GLOBAL_MAX_STEPS = 250_000_000; // driver self-cap (session MAX_STEPS is 400M)
@@ -213,6 +245,43 @@ function dumpFrame(name) {
 }
 function currentHash() { return fbHash(fbCopy()); }
 
+// ---------- golden (--check / --update-golden) ----------
+const GOLDEN_HEADER = [
+  '# capture.golden — deterministic dumped-frame hashes for Showcase/test/capture.mjs',
+  '# One line per dump, in dump order: <name>.png fnv1a32=0x........',
+  '# Hash = FNV-1a32 over the raw RGBA guest framebuffer bytes at dump time.',
+  '# Deterministic for a given dist wasm (Showcase/dist/vshow.wasm) + this capture script;',
+  '# regenerate (never hand-edit) via: node Showcase/test/capture.mjs --update-golden',
+];
+function goldenLines() { // ordered dumped name->hash sequence, in dump order (Map preserves it)
+  return [...dumped.entries()].map(
+    ([name, { hash }]) => `${name}.png fnv1a32=0x${hash.toString(16).padStart(8, '0')}`);
+}
+function writeGolden() {
+  writeFileSync(goldenPath, [...GOLDEN_HEADER, ...goldenLines()].join('\n') + '\n');
+}
+function readGoldenLines() { // data lines only: skip comments/blanks, trim trailing whitespace/CR
+  return readFileSync(goldenPath, 'utf8').split('\n')
+    .map((l) => l.replace(/\s+$/, ''))
+    .filter((l) => l !== '' && !l.startsWith('#'));
+}
+function checkGolden() {
+  const expected = readGoldenLines();
+  const actual = goldenLines();
+  const diff = [];
+  const n = Math.max(expected.length, actual.length);
+  for (let i = 0; i < n; i++) {
+    if (i >= actual.length) diff.push(`- missing (expected only): ${expected[i]}`);
+    else if (i >= expected.length) diff.push(`+ extra (actual only):   ${actual[i]}`);
+    else if (expected[i] !== actual[i]) {
+      diff.push(`line ${i + 1}:`);
+      diff.push(`- expected: ${expected[i]}`);
+      diff.push(`+ actual:   ${actual[i]}`);
+    }
+  }
+  return diff;
+}
+
 // Settle-step until the framebuffer hash is unchanged across two consecutive slices,
 // then dump. Needed for paint scene dumps: OS/apps/paint.vl draw() (paint.vl:218-232)
 // prints "paint: scene N" BEFORE building the GPU records and calling sys_gpu_submit,
@@ -279,10 +348,15 @@ function holdsFor(paths, totalFrames) { // spread totalFrames over `paths` disti
 }
 
 async function main() {
+  if (mode === 'check' && !existsSync(goldenPath)) {
+    throw new Error(
+      `capture.golden missing at ${goldenPath} — create it with: ` +
+      `node Showcase/test/capture.mjs --update-golden`);
+  }
   rmSync(framesDir, { recursive: true, force: true });
   mkdirSync(pngDir, { recursive: true });
   mkdirSync(titleDir, { recursive: true });
-  mkdirSync(assetsDir, { recursive: true });
+  if (mode === 'regen') mkdirSync(assetsDir, { recursive: true }); // golden modes never write docs/assets/
 
   const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
   ex = instance.exports;
@@ -399,6 +473,22 @@ async function main() {
 
   const instrCount = ex.vshow_instr_count();
   console.log(`[done] status=${status} steppedSlicesTotal=${steppedTotal} instr_count=${instrCount}`);
+
+  // ----- golden modes: return BEFORE any ffmpeg/title-card/GIF/MP4/poster work -----
+  if (mode === 'update-golden') {
+    writeGolden();
+    console.log(`[golden] wrote ${goldenPath} (${dumped.size} dumps)`);
+    return;
+  }
+  if (mode === 'check') {
+    const diff = checkGolden();
+    if (diff.length > 0) {
+      console.error(`[golden] FAIL — dumped frame hashes differ from ${goldenPath}:\n${diff.join('\n')}`);
+      throw new Error('capture golden mismatch (see diff above; regenerate with --update-golden if intended)');
+    }
+    console.log(`[golden] PASS — ${dumped.size} dumped frame hashes match ${goldenPath}`);
+    return;
+  }
 
   // ----- GIF (hero.gif): ~7-9s @10fps, holds on stills -----
   const gifEntries = [

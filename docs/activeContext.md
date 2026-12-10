@@ -2,6 +2,19 @@
 
 ## Current
 
+- **Founder-pick #5 capture gate golden landed (2026-12-11):** founder delegated the post-P5
+  pick ("Pick whatever works best" among items 1–5) and GO'd the #5 plan: `Showcase/test/capture.mjs`
+  gains `--check`/`--update-golden` modes comparing the ordered 26 dumped-frame FNV-1a32 hashes
+  (raw guest RGBA) against committed `Showcase/test/capture.golden` (sha256 `af946210…`), returning
+  before any ffmpeg/assets work; `Showcase/README.md` documents `--check` as the canonical gate
+  command. Rerun determinism **measured** (3 identical drives incl. plasma hashes — closes the P5
+  argued-not-measured residual); negatives exit-captured (hash-flip/delete-line/missing-golden
+  exit 1, bogus/conflict exit 2, restore `cmp`/sha identical). Zero shipped-code change — canonical
+  pins unchanged (40,937,767 / `7c9f140c…` / FB `0x7c3286993036d665` / wasm 944,356 B `ae417b1b…`);
+  workspace **570/0/2**; final gate 9/9 (`capture6-gate.log`); panel R1/R2/Q1 APPROVED + Q2
+  CHANGES_REQUESTED evidence-only → closure R2/Q2 APPROVED + fresh confirmation APPROVED.
+  Alignment counter **5**. Next is founder pick only (P3 alloc-export hardening founder-gated,
+  P4 residuals, bare-pid wait ADR, kernel gutter).
 - **Showcase P5 brag assets + professional README landed (2026-12-10):** research-first
   spec recorded before implementation (casual GIF-first; portfolio layer-cake README;
   technical-peer parity tables); deterministic `Showcase/test/capture.mjs` (Node wasm,
@@ -370,11 +383,12 @@
    tuning (crossing-only, needs its own fetched-drift gate), `SLOT_COUNT`/`MAX_PROCS`
    unification, plus recorded residuals (exec-harness src over-read, Disk write8/16 wart).
    Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit DONE
-   2026-12-10 (counter reset 10 → 0, now 4 at this EOL)** — see session-state decisions;
-   P2 editor, P3 compile-and-run, P4 capabilities polish and P5 brag assets/README all
-   landed. Founder-approved showcase goals P2–P5 are complete; remaining territory is
-   founder-pick only (P3 alloc-export hardening, bare-pid wait ADR, P4 residuals,
-   kernel gutter; regalloc-starvation + orphan-reparenting retired at the audit).
+   2026-12-10 (counter reset 10 → 0, now 5 at this EOL)** — see session-state decisions;
+   P2 editor, P3 compile-and-run, P4 capabilities polish, P5 brag assets/README and the
+   founder-pick #5 capture gate golden all landed. Founder-approved showcase goals P2–P5
+   are complete; remaining territory is founder-pick only (P3 alloc-export hardening,
+   bare-pid wait ADR, P4 residuals, kernel gutter; regalloc-starvation +
+   orphan-reparenting retired at the audit).
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop
    (see Current). Remaining founder pick-one territory is only the deferred-hardening
