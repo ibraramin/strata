@@ -1,128 +1,129 @@
-# Handoff — Post-v0.1.0 — Founder-pick #5 (capture gate golden)
+# Handoff — Post-v0.1.0 — P4-residuals switch-away hardening
 
-> Regenerated at the END of the founder-pick #5 session from `state/handoff/TEMPLATE.md`. It
-> supersedes the P5 handoff as the current entry point; earlier records are preserved
+> Regenerated at the END of the P4-residuals session from `state/handoff/TEMPLATE.md`. It
+> supersedes the founder-pick #5 handoff as the current entry point; earlier records are preserved
 > in `state/session-state.json` decisions and git history (`a648f81` = `v0.1.0`,
 > `ea0a6d7` = P1, `f7f2db7` = audit+P2, `4911c69` = P3, `12568d2` = P4, `7e50af1` = P5,
-> then this session's capture-gate commit). The `v0.1.0` tag is unchanged.
+> `f2b1c94` = capture gate, then this session's P4-residuals commit). The `v0.1.0` tag is unchanged.
 
 ## Objective (what this session was asked to deliver)
 
-Founder-pick territory after Showcase P2–P5: (1) P3 alloc-export hardening
-(founder-gated); (2) P4 residuals; (3) bare-pid wait ADR; (4) kernel gutter;
-(5) `capture.mjs` not gate-wired (R1 golden-`[dump]` suggestion). Founder delegated
-the choice — "Pick whatever works best" — and then GO'd the presented plan for #5:
-add `--check`/`--update-golden` modes to `Showcase/test/capture.mjs` comparing the
-ordered dumped-frame hashes against a committed golden, regenerate via
-`--update-golden`, return before any ffmpeg/assets work, document the canonical
-gate command in `Showcase/README.md`. Contracts: **none touched**;
-`docs/NORTH-STAR.md` untouched; tag unmoved; `Showcase/dist/` not committed;
-`MAX_STEPS` unchanged.
+Remaining founder-pick territory after founder-pick #5: (1) P3 alloc-export hardening
+(founder-gated); (2) P4 residuals; (3) bare-pid wait ADR; (4) kernel gutter. The session
+presented that territory and waited; the founder delegated — "Pick one yourself" — and the
+orchestrator scoped all four items (3 parallel explorer lanes) and picked **P4 residuals
+items 1+2+3+5 (switch-away foreground hardening), page-only**, then GO'd the presented plan
+on the recommended scope: (1) track manually-started apps, (2) clear stale `foregroundApp`,
+(3) gate the edit quit couplet on dump/quit-confirm transients, (5) Phase-C backspace settle
+loop. Explicit exclusions: #4 by-design modified-edit discard, #6 cap literals, #7 meter 99%,
+#8 `lib.rs:32` wording. Contracts: **none touched**; `docs/NORTH-STAR.md` untouched; tag
+unmoved; `Showcase/dist/` not committed; `MAX_STEPS` unchanged.
 
 ## Phase / status
 
-- Phase: Founder-pick #5 — **GREEN** (capture gate-wired; rerun determinism measured;
-  negatives exit-captured; final gate 9/9 on the final tree; panel round 1 +
-  closure + fresh confirmation APPROVED, zero blocking).
-- Commit: this capture-gate commit (capture.mjs modes + capture.golden +
-  Showcase README docs + EOL files).
+- Phase: P4-residuals switch-away hardening — **GREEN** (page-only; gate 9/9 on final tree;
+  vision PASS; panel round 1 + closure re-reviews + fresh confirmation all APPROVED,
+  zero blocking — see Panel outcomes).
+- Commit: this P4-residuals commit (app.js + screenshot.py + Showcase README + EOL files).
 - Machine now: **unchanged by this session** — fetched **40,937,767**
   (steps 40,937,800), transcript sha256 `7c9f140c…` / FNV `0xa4906126db4382c4`,
   framebuffer FNV `0x7c3286993036d665`, disk **265 sectors / 8 files**;
-  wasm **944,356 B** sha256 `ae417b1b…`; workspace **570/0/2**.
-- Golden: `Showcase/test/capture.golden` sha256
-  `af9462104e1cc90348303897fc310406cbd0adcbe851b877655b42e5499b9da8` (26 dumps).
+  wasm **944,356 B** sha256 `ae417b1b…` (byte-identical, evidence log);
+  workspace **570/0/2**; `capture.golden` sha256 `af946210…` unchanged.
 
 ## Decisions made (append-only; also mirrored into state/session-state.json)
 
-- **Pick rationale (founder-delegated choice):** #5 closes the known P5 silent-
-  regression hole (a holds/settle regression in `capture.mjs` would previously be
-  caught only by re-inspecting assets) at zero shipped-code risk. Rejected for this
-  session: #1 founder-gated security redesign of the JS/wasm scratch protocol;
-  #2 P4 bundle (unrelated fail-safes + cap-literal dedup forcing a wasm re-hash for
-  dormant risk, `MAX_STEPS` frozen); #3 ADR-gated bare-pid wait; #4 kernel gutter
-  (highest visible impact, but framebuffer drift needs its own founder drift gate).
-- **Golden design:** `--check` runs the identical deterministic drive, then compares
-  the ordered `dumped` name→FNV-1a32 sequence (hash over raw RGBA guest bytes, not
-  PNG bytes) against `capture.golden`; mismatch prints a per-line expected/actual
-  diff and exits 1; `--update-golden` rewrites the golden intentionally. Both modes
-  return after `[done]` and **before** any ffmpeg/title-card/GIF/MP4/poster work;
-  `docs/assets` is only `mkdir`'d in regen mode, so golden modes never write it.
-  Unknown/conflicting argv exits 2 with usage; missing golden throws before the
-  frames wipe. Default no-arg regen path is behaviorally unchanged (mode-guarded).
-- **Determinism measured (closes the P5 argued-not-measured residual):**
-  `--update-golden` + `--check` ×3 produced byte-identical drives
-  (`steppedSlicesTotal=77,170,000`, `instr_count=77,058,208`), including plasma1
-  `0x5b3313d7` / plasma2 `0x16b47f54` / plasma3 `0x413dc7a2` — the MTIME-phase
-  plasma hashes are rerun-stable under the fixed capture script, so the full
-  26-dump golden (no subsetting) is sound. Evidence: `capture5-{update,check1,
-  check2,check3}.log`, `capture6-check-final.log`, gate 6 in `capture6-gate.log`.
-- **Negatives (orchestrator-run, exit codes captured in-log):** hash-flip tamper
-  (`capture6-negative-hash.log`, diff + `exit=1`), deleted golden data line
-  (`capture6-negative-delete.log`, shift + `+ extra` diff + `exit=1` — also closes
-  R1's missing/extra-branch suggestion), missing golden
-  (`capture6-missing-golden.log`, `exit=1`), bogus/conflicting args
-  (`capture5-argv-proof.log`, both exit 2). Every tamper restored from the
-  pre-tamper backup: sha256 + `cmp` identical (`capture6-restore.log`,
-  corroborated by `capture5-restore-proof.log`), final `--check` PASS exit 0.
-- **Closure round:** R2 nitpick fixes (README tree gains the `capture.golden` line;
-  header reworded to "Node stdlib only; no npm deps" — both comment/docs-only, drive
-  hashes unchanged), final gate re-run 9/9 on the closure tree
-  (`capture6-gate.log`). Recorded nitpicks accepted: diff labels are data-line
-  ordinals, not golden file lines (missing/extra lines carry no index); golden
-  modes still `mkdirSync(titleDir)` (harmless empty dir) and wipe/repopulate the
-  shared `p5-frames` dir (a concurrent regen/check would clobber its PNGs in
-  flight — in-memory hashes unaffected); `readGoldenLines` strips only trailing
-  whitespace; duplicate dump names would collapse in the `dumped` Map (none
-  exist); README tree column spacing one char off; Node ≥18 (capture) vs ≥20
-  (smoke) docs wording.
-- **Alignment:** counter 4 → 5 at this EOL (last audit 2026-12-10, next due ≥10).
-  The capture gate serves north-star metrics 4/5 (exhibit evidence cannot silently
-  regress; nothing-faked — the gate pins the actual guest frames) — no scope drift,
-  no non-goal breach. `docs/NORTH-STAR.md` still says S1 (founder-owned lag,
-  flagged, untouched).
+- **Pick rationale (founder-delegated choice):** all four territory items scoped first.
+  Kernel gutter rejected for this session (explorer: needs ADR + `COLS 80→79` since
+  `80×8=640` fills the framebuffer — `OS/kernel/console.vl:26-33,127` — plus framebuffer/
+  capture re-pin and a founder drift gate). Bare-pid wait rejected (ADR + syscall 21 for a
+  harm no shipped app can hit — shell waits only just-spawned/zombie pids). P3 alloc-export
+  hardening deferred (alloc/free exports move the wasm hash and add a new unsafe surface
+  while `panic=abort` instance isolation stays a separable larger change). P4 items 1+2+3+5
+  chosen: the only item closable with zero wasm/kernel change and zero canonical drift, and
+  the manual-`run edit` switch-away hang is reachable today via the documented terminal.
+- **Implementation (Showcase/web/app.js only for shipped code):** (1) `trackPhysicalKey`
+  (~392, parse ~417-428) accumulates physical-keydown bytes only while
+  `foregroundApp==null && status==0`, parses `run <app>`/bare `<app>` on Enter (canonical
+  list; strips one leading `/`, extra args ignored — mirrors `shell.vl:421-434,513-518`),
+  `exit` clears; button injections bypass keydown so no double-set. (2)
+  `updateForegroundFromTranscript` (~194) arms after non-prompt transcript, then clears on
+  prompt return (also resets shell buffer + Esc-mirror flag). (3) Dump gating: transcript
+  `--- END DUMP:` marker + framebuffer-sample settle over two renders (~217-246); dismissal
+  = sample change after settle; Phase B sends nothing while dump active, polls ≤20 s,
+  timeout aborts fail-safe injecting nothing. Quit-confirm is framebuffer-only (`edit.vl`
+  FD_ERR), so the page mirrors the physical Esc keydown in tracked edit and Phase B answers
+  only `y` (121) when pending; the mirror is cleared on new dump marker and on dismissal.
+  (5) Phase-C bounded settle loop (10 attempts/3 s, ~605) over `shellPromptRemainder()`
+  (~268) which simulates shell `\b␣\b` echoes (a cleared line is otherwise undetectable in
+  the raw transcript). Follow-ups: Phase-B shell-foreground skip (~586-601 — no quit key /
+  20 s poll when the shell prompt line itself is foreground) and a local post-couplet poll
+  that exits on `shellPromptRemainder()>=0` instead of burning 20 s on the unmodified-edit
+  stray-`y` case.
+- **Gate failure → fix chain (orchestrator evidence, all logged):** gate1 FAILED at case (d)
+  (`p4res-gate.log`: step budget reached, instr 399,812,883, tail `v-os> run paq`) — the old
+  Phase B sent `q` into a shell-foreground partial line and polled 20 s for a prompt that
+  could never return; the Phase-B shell-foreground skip fixed it (gate2 9/9). Case (c2) got
+  its own fresh session (was 95% cumulative). Closure per R1: `await sleep(120)` before
+  `continue` in the dump-in-progress branch (busy-spin fix), parse robustness, Esc-mirror
+  clearing, post-couplet poll, (b) `foregroundApp===null` assertion, (b-slash) case with its
+  own fresh session (gate3 shared-session margin 75% → 28-35%). Final gate4 9/9 margins:
+  (a) 26% (b) 32% (b-slash) 28% (c1) 58% (c2) 29% (d) 21%.
+- **Panel round 1:** Q1 APPROVED (Esc-mirror + Phase-B skip judged in-scope; asked that the
+  skip be recorded here — it is, above), R2 APPROVED (exclusions verified; fail-safe design
+  praised), R1 CHANGES_REQUESTED (1 major: dump-in-progress busy-spin, above; plus
+  non-blocking notes — (b) not pinning item 2, slash/extra-arg forms, unmodified-Esc 20 s
+  burn, Esc-mirror/dump race, two theoretical fail-safe notes, one comment citation drift —
+  all addressed or recorded below), Q2 CHANGES_REQUESTED evidence-only (wasm/golden sha,
+  diffstat, vision verdict unpersisted — closed by `p4res-evidence.log` + `p4res-vision.txt`).
+- **Alignment:** counter 5 → 6 at this EOL (last audit 2026-12-10, next due ≥10).
+  The hardening serves north-star metrics 1/4 (exhibit app-switching works when apps are
+  started from the terminal) — no scope drift, no non-goal breach. `docs/NORTH-STAR.md`
+  still says S1 (founder-owned lag, flagged, untouched).
 
 ## Panel outcomes (parallel panels, ≥2 + ≥2 lanes)
 
-- **Round 1:** R1 APPROVED, R2 APPROVED, Q1 APPROVED, Q2 CHANGES_REQUESTED
-  (evidence-only: tamper exit code and restore sha/cmp were prose-only claims).
-  Zero blocking findings in any lane. (The first dispatch failed on an expired
-  provider key caused by a model override on the launch; relaunched with agent
-  presets — recorded, produced no verdicts.)
-- **Closure round:** exit-captured negatives + restore-proof logs (above) and the
-  two R2 nitpick fixes. Re-reviews: **R2 APPROVED, Q2 APPROVED** (every round-1
-  gap mapped to an artifact), **fresh whole-tree confirmation APPROVED**. Final
-  gate re-run after closure edits: 9/9 (`capture6-gate.log`).
+- **Round 1:** R1 CHANGES_REQUESTED (busy-spin major), R2 APPROVED, Q1 APPROVED,
+  Q2 CHANGES_REQUESTED (evidence-only: sha/diffstat/vision artifacts missing).
+- **Closure round:** busy-spin yield fix, parse/Esc-mirror/post-couplet fixes, (b) pin +
+  (b-slash) case + fresh sessions, README nitpicks, persisted evidence bundle + vision txt,
+  gates 3–4 green on the closure/final trees. Re-reviews on the final tree: **R1 APPROVED**
+  (busy-spin blocking finding explicitly CLOSED; in-progress branch inspection-verified,
+  unexercised by tests — recorded below), **Q2 APPROVED** (all four evidence gaps closed
+  with matching artifacts), **fresh whole-tree confirmation APPROVED** (one non-blocking
+  doc nit — "fresh session each" wording for (a)+(b) — fixed in CHANGELOG/activeContext
+  before commit). At least one APPROVE per family, zero unresolved blocking findings.
 
 ## Open risks / known debt
 
-- **Next territory (founder pick only):** P3 alloc-export hardening (founder-gated:
-  JS scratch-write/sbrk assumption; `copy_in` trusts JS ptr/len; `panic=abort` on
-  hostile compiler input traps the shared instance), P4 residuals (fail-safe
-  switch-away timeouts incl. manual-terminal `run edit`, stale-`foregroundApp`,
-  edit dump-wait/quit-confirm transients, button switch-away discard via pre-sent
-  `y`, pre-existing Phase-C backspace-echo race — constructed, not reproduced;
-  `SESSION_CAP` app.js + screenshot 400,000,000 literals duplicating `MAX_STEPS`;
-  meter reads 99% at step-budget exhaustion, documented; cosmetic `lib.rs:32`
-  wording — forces wasm re-hash), bare-pid wait ADR (same-incarnation waits remain
-  API-inherent after wait-gen), kernel gutter (~1px x=0 clip, visible in asset
-  frames, page-mitigated). Regalloc starvation tuning + orphan-zombie reparenting
-  retired at the 2026-12-10 audit (recorded risks only, revisit on observed
-  failure).
-- **Capture-gate residuals (panel-noted, non-blocking):** diff labels use data-line
-  ordinals (not file lines; missing/extra entries unindexed); golden modes still
-  create `titleDir` and wipe the shared `p5-frames` directory (concurrent
-  check/regen would clobber in-flight PNGs; basename wipe guard unchanged);
-  `readGoldenLines` strips only trailing whitespace (golden is machine-generated);
-  a repeated dump name would silently collapse in the `dumped` Map (none exist);
-  README tree spacing one char off; full default regen was not re-run this session
-  (mode-guarded by inspection + R1/R3 review; the encode path is untouched) —
-  golden regeneration after any intentional capture-script/wasm change is via
-  `--update-golden` and must be reviewed like a re-pin.
-- **Doc lag (unchanged, founder-visible):** `docs/specs/OS.md` still enumerates the
-  v0.1.0 seven-file image without `/edit`; NORTH-STAR still says S1. Neither
-  touched (frozen / founder-owned). No `LICENSE` exists in-tree (founder-owned
-  choice, flagged in P5 research, not picked here).
+- **Next territory (founder pick only):** P3 alloc-export hardening (founder-gated: JS
+  scratch/sbrk assumption; `copy_in` trusts JS ptr/len; `panic=abort` traps the shared
+  instance); remaining P4 residuals **#4** by-design modified-edit discard via pre-sent `y`,
+  **#6** `SESSION_CAP`/screenshot cap literals vs `MAX_STEPS`, **#7** meter 99% at
+  exhaustion, **#8** cosmetic `lib.rs:32` wording (forces wasm re-hash); bare-pid wait ADR
+  (same-incarnation waits remain API-inherent after wait-gen; no shipped app can hit it);
+  kernel gutter (~1px x=0 clip — fix needs ADR/`COLS` decision + drift gate + re-pin).
+  Regalloc starvation tuning + orphan-zombie reparenting retired at the 2026-12-10 audit
+  (recorded risks only, revisit on observed failure).
+- **Timing sensitivity (new residual cases):** budget burn is wall-clock-polling dependent —
+  observed (c1) 50% isolated → 77% in gate3 context → 58% gate4; (d) was 89–99% pre-fix.
+  Fresh Reset+Boot per case (only (a)+(b) share session 1). If a case flakes, rerun before
+  investigating; record margins in the gate log.
+- **Dump-settle heuristic (R2 suggestion):** dismissal = any fb-sample change after settle;
+  a late fb-only repaint could in principle false-trigger (two-render settle absorbs the
+  Press-any-key paint). A stability-window hardening is the recorded follow-up if observed.
+- **Theoretical R1 notes (constructed, fail-safe, not observed):** dismissal before settle
+  samples can lock the captured sample onto the editor screen (20 s abort, injects nothing);
+  Phase-B shortcut reads render-time transcript (queued unechoed keys could merge with the
+  injected line — Phase-C re-snapshot bounds it); the dump-in-progress yield branch is
+  inspection-verified only (case (c1) clicks after END +800 ms, so that window is
+  unexercised by tests).
+- **Capture-gate residuals (unchanged, panel-noted earlier):** diff labels are data-line
+  ordinals; golden modes still mkdir `titleDir` and wipe the shared `p5-frames` dir;
+  trailing-whitespace-only strip; duplicate dump names would collapse (none exist).
+- **Doc lag (unchanged, founder-visible):** `docs/specs/OS.md` still enumerates the v0.1.0
+  seven-file image without `/edit`; NORTH-STAR still says S1. Neither touched (frozen /
+  founder-owned). No `LICENSE` exists in-tree (founder-owned choice).
 
 ## Blockers
 
@@ -130,9 +131,9 @@ gate command in `Showcase/README.md`. Contracts: **none touched**;
 
 ## Next actions (ordered; first is the next session kickoff)
 
-1. Start a fresh session; **founder pick only** — remaining territory: P3
-   alloc-export hardening (founder-gated), P4 residuals, bare-pid wait ADR,
-   kernel gutter (alignment counter now 5, next audit at ≥10).
+1. Start a fresh session; **founder pick only** — remaining territory: P3 alloc-export
+   hardening (founder-gated), P4 residuals #4/#6/#7/#8, bare-pid wait ADR, kernel gutter
+   (alignment counter now 6, next audit at ≥10).
 2. Demo: `docs/DEMO.md` (leads with the GIF/MP4 fallbacks); build
    `bash OS/build.sh && bash Showcase/build.sh`; gate includes
    `node Showcase/test/capture.mjs --check` (Node + dist only; no ffmpeg);
@@ -141,27 +142,25 @@ gate command in `Showcase/README.md`. Contracts: **none touched**;
 
 ## Uncommitted files
 
-None at close — this session's commit contains the capture golden modes +
-`capture.golden` + Showcase/README docs + EOL set; verified with
-`git status --porcelain` after committing. `Showcase/dist/` remains
-gitignored/untracked (0 tracked files); capture frames live in
-`/var/tmp/opencode/p5-frames` (wiped per run, basename-guarded).
+None at close — this session's commit contains the app.js switch-away hardening +
+screenshot.py residual cases + Showcase README docs + EOL set; verified with
+`git status --porcelain` after committing. `Showcase/dist/` remains gitignored/untracked
+(0 tracked files).
 
 ## Verification table (claim → command → observed)
 
 | Claim | Command | Observed |
 |---|---|---|
-| Full gate on final (closure) tree | `bash scripts/gates/task-gate.sh "cargo test --workspace" "cargo clippy --workspace --all-targets -- -D warnings" "bash Showcase/build.sh" "node Showcase/test/smoke.mjs" "node Showcase/test/compile-smoke.mjs" "node Showcase/test/capture.mjs --check" "python3 Showcase/test/screenshot.py" "git diff --check" "git diff --exit-code --quiet -- docs/specs docs/NORTH-STAR.md"` | GATE PASSED 9/9, exit 0 (`capture6-gate.log`); 32 test-result lines, 2 ignored (workspace 570/0/2); gate 6 `[golden] PASS — 26 dumped frame hashes match` |
-| Golden rerun-determinism (incl. plasma) | `node Showcase/test/capture.mjs --update-golden`, then `--check` ×3 | All PASS; 3 drives byte-identical (stepped 77,170,000, instr 77,058,208); plasma `0x5b3313d7/0x16b47f54/0x413dc7a2` stable (`capture5-{update,check1,check2,check3}.log`) |
-| Negatives fail loudly with captured exits | hash-flip / delete-line / missing-golden / `--bogus` / `--check --update-golden` | exit 1 + per-line diff ×3 (`capture6-negative-{hash,delete}.log`, `capture6-missing-golden.log`); bogus/conflict exit 2 (`capture5-argv-proof.log`) |
-| Restore byte-identical after tamper proofs | `sha256sum` + `cmp` golden vs pre-tamper backup | Both `af9462104e1cc90348303897fc310406cbd0adcbe851b877655b42e5499b9da8`, `cmp: identical` (`capture6-restore.log`, `capture5-restore-proof.log`); final `--check` PASS exit 0 (`capture6-check-final.log`) |
-| Scope/tag/contract integrity | `git status --porcelain`, gate 8+9, `git diff --stat` | Only `Showcase/test/capture.mjs`, `Showcase/test/capture.golden` (new), `Showcase/README.md`; specs/NORTH-STAR diff empty; tag `a648f817…` unmoved; `MAX_STEPS` still 400,000,000; no `docs/assets`, Rust, OS, or wasm change |
-| Screenshot gate | N/A — no visual/page/asset change this session | Frame evidence is the pinned 26 guest-FB hashes + `--check` PASS; `screenshot.py` PASS as gate 7 regression on the unchanged page |
+| Full gate on final tree | `bash scripts/gates/task-gate.sh "cargo test --workspace" "cargo clippy --workspace --all-targets -- -D warnings" "bash Showcase/build.sh" "node Showcase/test/smoke.mjs" "node Showcase/test/compile-smoke.mjs" "node Showcase/test/capture.mjs --check" "python3 Showcase/test/screenshot.py" "git diff --check" "git diff --exit-code --quiet -- docs/specs docs/NORTH-STAR.md"` | GATE PASSED 9/9 exit 0 (`p4res-gate4.log`); workspace 570/0/2 (32 test-result lines, Q2-summed on gate2, suite untouched); capture gate `[golden] PASS — 26 dumped frame hashes match`; screenshot margins (a)26% (b)32% (b-slash)28% (c1)58% (c2)29% (d)21% |
+| Failure → fix chain is real | gate1 vs gate2 logs | gate1 FAIL (`p4res-gate.log`): case (d) timeout, instr 399,812,883 step-budget tail `v-os> run paq`; fixed by Phase-B shell-foreground skip; gate2/gate3/gate4 PASSED 9/9; two consecutive isolated screenshot PASS runs per fixer round (followup + closure + micro-fix logs) |
+| Zero shipped-code drift | `sha256sum Showcase/dist/vshow.wasm Showcase/test/capture.golden`; `git diff --stat`; smoke pins | wasm `ae417b1b…` identical, golden `af946210…` identical (`p4res-evidence.log`); diff exactly `app.js`/`screenshot.py`/`Showcase/README.md` (+EOL); smoke fetched 40,937,767 / transcript `7c9f140c…` / FB FNV `0x7c3286993036d665` |
+| Scope/tag/contract integrity | gate 8+9, `git rev-parse v0.1.0`, `git ls-files Showcase/dist` | specs/NORTH-STAR diff empty; tag `a648f817…` unmoved; dist tracked 0; exclusions #4/#6/#7/#8 present-verified by R2/Q1 |
+| Screenshot gate | `python3 Showcase/test/screenshot.py` case (d) capture `/var/tmp/opencode/shots/p4-residual-paint.png` | **@vision PASS** — "paint visibly running; canvas clean, not blank or corrupt" (concentric-rectangle scene 1, clean layout; terminal line shows backspace-echo boxes between cleared `run pa` and injected `run paint` — noted artifact, canvas unaffected); png sha256 `c0ba11fc…`; verdict persisted in `/var/tmp/opencode/shots/p4res-vision.txt` |
 
 ## Signposts for the next session
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md`.
-- **Founder pick only next** (alignment counter now 5, next audit at ≥10):
+- **Founder pick only next** (alignment counter now 6, next audit at ≥10):
   remaining territory is the founder-gated list in Open risks.
 - Do not: move the `v0.1.0` tag, change frozen contracts (ABI/OS **v1.1**, syscalls
   0–20), edit `docs/NORTH-STAR.md` (founder-owned), commit `Showcase/dist/`, raise
@@ -177,6 +176,7 @@ gitignored/untracked (0 tracked files); capture frames live in
   `7c9f140c…` / FNV `0xa4906126db4382c4`; framebuffer FNV `0x7c3286993036d665`;
   disk 265 sectors / 8 files; wasm **944,356 B** (`ae417b1b…`); workspace **570/0/2**;
   `capture.golden` sha256 `af946210…`.
-- Evidence this session: `/var/tmp/opencode/capture5-{build,update,check1,check2,
-  check3,negative,bogus,conflict}.log`, `capture5-{gate,argv-proof,restore-proof}.log`,
-  `capture6-{gate,check-final,negative-hash,negative-delete,missing-golden,restore}.log`.
+- Evidence this session: `/var/tmp/opencode/p4res-gate{,2,3,4}.log`,
+  `/var/tmp/opencode/p4res-evidence.log`, `/var/tmp/opencode/shots/p4res-vision.txt`,
+  `/var/tmp/opencode/shots/p4-residual-paint.png`,
+  `/var/tmp/opencode/shots/p4res-followup-run{1,2}.log`.

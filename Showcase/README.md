@@ -180,9 +180,18 @@ keyboard, exactly like `vrun --keys`, after waiting for (or asking any foregroun
 to) the shell prompt first. Switching away from an app started via these buttons sends that app's
 quit key: `q` for paint/snake/plasma/vtext (gputest self-exits), but **Esc then `y`** for edit —
 edit consumes `q` as inserted text, while its Esc path quits immediately when unmodified and
-treats the following `y` as the discard-confirm when modified. Residual: an edit started by typing
-`run edit` manually in the terminal is not tracked as the button foreground, so switching away
-then fails safe (the page times out and injects nothing) rather than corrupting the editor.
+treats the following `y` as the discard-confirm when modified. An app started by typing
+`run <app>` (or the bare `<app>` alias) manually at the terminal prompt is tracked as the
+foreground app too, and that tracking is dropped once the app has exited and the shell prompt
+has returned, so a later button switch never sends a stale quit key. While edit's Ctrl+S dump
+is showing, a button switch sends nothing and polls for the editor redraw after a manual dump
+dismissal (the dump's transcript tail is edit's `--- END DUMP: ... ---` line; the dismissal
+repaint itself is framebuffer-only), aborting fail-safe on timeout; if edit's discard-confirm
+is already pending (physical Esc; the confirm prompt is framebuffer-only), only the `y` answer
+is sent. When no app is foreground and the shell prompt line itself is showing (empty or
+partial), the switch sends no quit key and skips the quit wait entirely, going straight to the
+settle loop. Clearing a partial shell line before injecting the run line is a bounded settle loop
+that re-snapshots the prompt line after each round of backspaces.
 
 The instruction meter shows fetched instruction words against the session cap as
 `N / 400,000,000 · P% used` (percent = floor(N / 4,000,000), capped at 100). Honest wording: the
@@ -214,8 +223,11 @@ session (Reset+Boot, since the preceding segments exhaust the session step budge
 Ctrl+S dump capture (`p2-edit-screen.png` / `p2-edit-dump.png`), and a P4 segment in a fresh
 Reset+Boot session asserting the six run buttons in shell order, the budget-meter format
 (`N / 400,000,000 · P% used`), and the edit→paint switch-away (Esc+y teardown) via the real buttons
-(`p4-buttons-meter.png`). It fails on any page/console error — the screenshot gate is evidence, not
-decoration.
+(`p4-buttons-meter.png`), plus P4-residuals segments in fresh Reset+Boot sessions (a+b in one
+session, then one session each for the slash-form, dump, quit-confirm, and partial-line cases) covering
+manual `run edit`/`run /edit` tracking, manual-quit stale clearing, Ctrl+S dump/quit-confirm
+gating, and a partial shell line cleared by a Run button (`p4-residual-paint.png`). It fails on any
+page/console error — the screenshot gate is evidence, not decoration.
 
 Native unit tests (`cargo test -p vshow`) pin terminal status paths 2 (halt-nonzero), 3 (unhandled trap) and 4 (deadlock) with synthetic `vasm`-assembled images, while the status-5 budget test is `#[ignore]`d because it runs 400M steps and must be run explicitly in the release profile (`cargo test --release -p vshow --lib tests::budget_exhaustion_reports_status_5 -- --ignored --exact --nocapture`).
 

@@ -63,7 +63,17 @@ let transcriptText = '';
 let lastRender = 0;
 let dirty = true;
 let bootRequested = false;     // Boot clicked before the module finished instantiating
-let foregroundApp = null;      // app last launched by a run button (quit-key choice on switch-away)
+let foregroundApp = null;      // app last launched by a run button or a manual `run <app>` (quit-key choice on switch-away)
+let shellLineBuffer = '';      // physical keys typed at the shell prompt while no app is foreground
+let foregroundSawNonPrompt = false; // stale-clear armed: non-prompt transcript seen while an app is foreground
+let editQuitConfirmPending = false; // physical Esc in tracked edit, not yet answered (confirm prompt is fb-only, edit.vl:290)
+let editDumpMarkerIndex = -1;  // lastIndexOf('--- END DUMP: ') in the transcript (edit.vl:277, FD_OUT)
+let editDumpFbSample = null;   // framebuffer sample of the settled dump screen
+let editDumpCandidate = null;  // first sample seen after the END line; must repeat next render
+let editDumpSettled = false;   // dump fb sample stable across two consecutive renders
+let editDumpDismissed = false; // editor redrawn (fb sample changed) since the dump marker
+const CANONICAL_APPS = ['paint', 'snake', 'plasma', 'vtext', 'gputest', 'edit']; // shell.vl:108 help order
+const EDIT_DUMP_END_RE = /--- END DUMP: \d+ lines to terminal, NOT to disk \(VBFS read-only\) ---\n$/;
 let idle = false;              // stopped stepping because the machine produced no output
 let lastActivity = performance.now();
 let sawPrompt = false;         // V-OS reached its shell at least once
@@ -172,9 +182,79 @@ function updateStatus() {
   setState(label, tone);
 }
 
+function setForegroundApp(app) {
+  foregroundApp = app;
+  foregroundSawNonPrompt = false;
+  if (app === null) {
+    shellLineBuffer = '';
+    editQuitConfirmPending = false;
+  }
+}
+
+function updateForegroundFromTranscript() {
+  if (!foregroundApp) return;
+  if (!atShellPrompt()) {
+    foregroundSawNonPrompt = true; // arm: the app really ran past the prompt
+  } else if (foregroundSawNonPrompt) {
+    setForegroundApp(null); // app exited and the shell prompt returned: drop stale tracking
+  }
+}
+
+function editDumpTailShowing() {
+  return editDumpMarkerIndex >= 0 && EDIT_DUMP_END_RE.test(transcriptText) && !editDumpDismissed;
+}
+
+function editDumpInProgress() {
+  // BEGIN marker seen but its END line not yet: the dump is still printing
+  // and edit has not blocked on its any-key read yet — equally off-limits.
+  return transcriptText.lastIndexOf('--- EDIT DUMP') > transcriptText.lastIndexOf('--- END DUMP: ');
+}
+
+function editDumpActive() {
+  return editDumpInProgress() || editDumpTailShowing();
+}
+
+function updateEditDumpState() {
+  const idx = transcriptText.lastIndexOf('--- END DUMP: ');
+  if (idx !== editDumpMarkerIndex) {
+    editDumpMarkerIndex = idx;
+    editDumpDismissed = false;
+    editDumpFbSample = null;
+    editDumpCandidate = null;
+    editDumpSettled = false;
+    // A new dump supersedes any Esc-mirror confirm state: an Esc pressed
+    // before this dump's BEGIN rendered was consumed as the dump's any-key,
+    // not as a quit-confirm entry, so a later switch must not take y-only.
+    editQuitConfirmPending = false;
+    return;
+  }
+  if (idx < 0) return;
+  if (!editDumpSettled) {
+    // Capture the dump screen only once the full END line is in the
+    // transcript, and only when the sample repeats on the next render, so
+    // the trailing fb-only "Press any key to return to editor" (edit.vl:280)
+    // is in and printing-time fb changes cannot be mistaken for dismissal.
+    if (!EDIT_DUMP_END_RE.test(transcriptText)) return;
+    if (editDumpCandidate === lastFbSample) {
+      editDumpFbSample = lastFbSample;
+      editDumpSettled = true;
+    } else {
+      editDumpCandidate = lastFbSample;
+    }
+    return;
+  }
+  if (!editDumpDismissed && editDumpFbSample !== null && lastFbSample !== editDumpFbSample
+      && EDIT_DUMP_END_RE.test(transcriptText)) {
+    editDumpDismissed = true; // dismissal repaints the editor (edit.vl:282 paint(null), fb-only)
+    editQuitConfirmPending = false; // dismissal key was consumed by the dump, never a confirm answer
+  }
+}
+
 function render(force) {
   drawFrame();
   readTranscript(force);
+  updateForegroundFromTranscript();
+  updateEditDumpState();
   readTrace();
   updateStatus();
   renderedStatus = sessionStatus;
@@ -190,6 +270,23 @@ function lastLine() {
   return index === -1 ? transcriptText : transcriptText.slice(index + 1);
 }
 
+function shellPromptRemainder() {
+  // Net typed characters on the current prompt line, or -1 when the last
+  // transcript line is not a shell prompt line. The shell echoes each
+  // backspace as `\b`, space, `\b` (shell.vl read_line), so a cleared line
+  // leaves that echo tail in the transcript and atShellPrompt() can never
+  // match again — simulate the echo stream instead: printable bytes push,
+  // `\b` pops. Zero means the machine is sitting at an empty prompt.
+  const line = lastLine();
+  if (!line.startsWith('v-os> ')) return -1;
+  let depth = 0;
+  for (const ch of line.slice(6)) {
+    if (ch === '\b') depth = Math.max(0, depth - 1);
+    else depth += 1;
+  }
+  return depth;
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -198,7 +295,12 @@ let runGeneration = 0;
 
 function resetMachine() {
   runGeneration++; // cancel any pending run-button sequence
-  foregroundApp = null;
+  setForegroundApp(null);
+  editDumpMarkerIndex = -1;
+  editDumpFbSample = null;
+  editDumpCandidate = null;
+  editDumpSettled = false;
+  editDumpDismissed = false;
   if (!exportsRef) return;
   sessionStatus = exportsRef.vshow_reset();
   started = false;
@@ -292,6 +394,49 @@ function keyBytes(event) {
   return null;
 }
 
+function trackPhysicalKey(event, bytes) {
+  // Physical keys only: button-injected keys go straight to vshow_key and
+  // never pass through here, so they cannot double-set the tracking below.
+  if (foregroundApp === 'edit') {
+    if (editQuitConfirmPending) {
+      editQuitConfirmPending = false; // this key is the pending confirm's answer
+    } else if (event.key === 'Escape' && !editDumpActive()) {
+      // edit.vl's Esc path (380-397) enters quit_flow: unmodified exits at
+      // once (the prompt-return stale-clear then drops this flag), modified
+      // blocks on the confirm prompt. That prompt is painted to FD_ERR
+      // (edit.vl:290 -> paint -> eputs), so it never reaches the transcript
+      // (libv.vl FD_ERR is fb-only); the physical Esc is the page-side signal.
+      editQuitConfirmPending = true;
+    }
+    return; // keys typed while an app is foreground never touch the shell buffer
+  }
+  if (foregroundApp || sessionStatus !== 0) return;
+  if (bytes.length !== 1) return; // escape sequences (arrows etc.) never pollute the buffer
+  if (bytes[0] === 10) { // Enter: parse the trimmed line, then reset the buffer
+    const tokens = shellLineBuffer.trim().split(/\s+/).filter(Boolean);
+    shellLineBuffer = '';
+    // Mirror shell.vl: run_app strips one leading '/' from the app name
+    // (421-434) and ignores any extra args after it (run: 513-518; bare
+    // <app> alias: 525-526), so the first app token decides.
+    const appOf = (token) => (token.startsWith('/') ? token.slice(1) : token);
+    if (tokens.length >= 2 && tokens[0] === 'run' && CANONICAL_APPS.includes(appOf(tokens[1]))) {
+      setForegroundApp(appOf(tokens[1]));
+    } else if (tokens.length >= 1 && CANONICAL_APPS.includes(appOf(tokens[0]))) {
+      setForegroundApp(appOf(tokens[0])); // bare <app> is the shell's `run` alias (shell.vl:525-526)
+    } else if (tokens.length === 1 && tokens[0] === 'exit') {
+      setForegroundApp(null);
+    }
+    return;
+  }
+  if (bytes[0] === 8) { // Backspace pops one buffered character
+    shellLineBuffer = shellLineBuffer.slice(0, -1);
+    return;
+  }
+  if (bytes[0] >= 0x20 && bytes[0] <= 0x7e) {
+    shellLineBuffer += String.fromCharCode(bytes[0]);
+  }
+}
+
 async function bootPage() {
   try {
     let result;
@@ -357,6 +502,30 @@ async function waitForShellPrompt(timeoutMs, generation) {
   return atShellPrompt();
 }
 
+async function waitForEditDumpDismissed(timeoutMs, generation) {
+  // Poll for the editor redraw that follows a dump dismissal (edit.vl:281-282:
+  // sys_read_key returns, then paint(null)). The redraw is fb-only, so the
+  // page-side signal is the framebuffer sample changing from the settled dump
+  // screen (updateEditDumpState) — the dump screen itself is static while
+  // edit blocks on the key. Sends nothing: a stray 'y' here would be consumed
+  // by the dump as its any-key, then inserted into the RAM buffer.
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
+    if (generation !== runGeneration || sessionStatus !== 0) return false;
+    running = sessionStatus === 0;
+    idle = false;
+    lastActivity = performance.now();
+    dirty = true;
+    render(false);
+    if (editDumpInProgress()) { await sleep(120); continue; } // still printing: yield so rAF can step the machine to dump completion (continuing without awaiting would busy-spin and freeze stepping)
+    if (editDumpDismissed || !EDIT_DUMP_END_RE.test(transcriptText)) return true;
+    await sleep(120);
+  }
+  render(false);
+  return !editDumpInProgress()
+    && (editDumpDismissed || !EDIT_DUMP_END_RE.test(transcriptText));
+}
+
 for (const button of document.querySelectorAll('button[data-run]')) {
   button.addEventListener('click', async () => {
     if (runPending) return;
@@ -391,42 +560,112 @@ for (const button of document.querySelectorAll('button[data-run]')) {
       if (!prompt) {
         // Quit keys differ per foreground app. 'q' (113) quits
         // paint/plasma/snake/vtext (gputest self-exits), but edit consumes
-        // 'q' as inserted text: edit.vl's Esc path (411-421) quits when
-        // unmodified, and when modified consumes the following byte as the
+        // 'q' as inserted text: edit.vl's Esc path quits at once when
+        // unmodified (bare-Esc quit_flow, 394-397; or a following byte,
+        // 411-416), and when modified consumes the following byte as the
         // discard-confirm ('y' quits, anything else cancels — harmless when
         // unmodified). Send Esc then 'y' back-to-back in one synchronous
         // loop, never with a delay between them, so edit's short poll window
-        // sees 'y' as the confirm byte. Residual: an app started by typing
-        // `run edit` manually in the terminal is not tracked in
-        // foregroundApp, so switch-away then fails safe (times out, injects
-        // nothing) rather than corrupting the editor.
+        // sees 'y' as the confirm byte. Manual `run <app>` launches are
+        // tracked too (trackPhysicalKey), and the stale-clear drops tracking
+        // once the prompt returns after an app exits.
+        let shellForeground = false;
         if (foregroundApp === 'edit') {
-          for (const byte of [27, 121]) exportsRef.vshow_key(byte); // Esc, then 'y'
+          render(false);
+          if (editDumpActive()) {
+            // Ctrl+S dump is showing (transcript tail is edit.vl's END DUMP
+            // line): Esc would be consumed as the dump's any-key and the
+            // following 'y' inserted into the RAM buffer. Send nothing and
+            // poll for the dismissal redraw within the Phase-B timeout; on
+            // timeout abort the switch fail-safe (inject nothing).
+            const dismissed = await waitForEditDumpDismissed(20000, generation);
+            if (generation !== runGeneration) return;
+            if (!dismissed) return;
+          }
+          if (atShellPrompt()) {
+            prompt = true;
+          } else if (editQuitConfirmPending) {
+            // The editor is already blocked on its discard-confirm prompt:
+            // answer it with 'y' only — a preceding Esc would cancel the
+            // confirm and the 'y' would land in the buffer as text.
+            exportsRef.vshow_key(121); // 'y'
+            editQuitConfirmPending = false;
+          } else {
+            for (const byte of [27, 121]) exportsRef.vshow_key(byte); // Esc, then 'y'
+          }
+        } else if (foregroundApp === null) {
+          render(false);
+          if (shellPromptRemainder() >= 0) {
+            // Shell is foreground (empty or partial prompt line): a quit key
+            // would only append to the line, and the prompt can never return
+            // while the shell awaits Enter — skip the send and the 20 s wait
+            // (polling there just burns the step budget) and fall through to
+            // the Phase-C settle loop below.
+            shellForeground = true;
+          } else {
+            exportsRef.vshow_key(113); // 'q' (unknown/boot state, as before)
+          }
         } else {
           exportsRef.vshow_key(113); // 'q'
         }
-        prompt = await waitForShellPrompt(20000, generation);
+        if (!prompt && !shellForeground) {
+          // Bounded post-quit poll, local to Phase B (waitForShellPrompt keeps
+          // its exact-prompt semantics): also stop when the shell line itself
+          // is showing (shellPromptRemainder() >= 0). The unmodified-edit
+          // couplet can leak its 'y' to the shell (bare Esc exits edit at
+          // once, edit.vl:394-397), leaving remainder 1 — stop polling there
+          // and let Phase C clear it instead of burning the full 20 s.
+          const deadline = performance.now() + 20000;
+          while (performance.now() < deadline) {
+            if (generation !== runGeneration || sessionStatus !== 0) break;
+            running = sessionStatus === 0;
+            idle = false;
+            lastActivity = performance.now();
+            dirty = true;
+            render(false);
+            const remainder = shellPromptRemainder();
+            if (atShellPrompt() || remainder === 0) { prompt = true; break; }
+            if (remainder > 0) break; // shell line showing: Phase C settles it
+            await sleep(120);
+          }
+          if (!prompt) {
+            render(false);
+            prompt = atShellPrompt() || shellPromptRemainder() === 0;
+          }
+        }
       }
       if (generation !== runGeneration) return;
 
       // Phase C: the quit key may have been queued at the shell as a partial
-      // line (`v-os> q`); clear the typed remainder with backspaces.
+      // line (`v-os> q`); clear the typed remainder with backspaces. Bounded
+      // settle loop: re-snapshot the prompt line, send the needed backspaces,
+      // step/wait, and re-check until the line is clear or the budget ends.
       if (!prompt) {
-        const partial = lastLine();
-        if (partial.startsWith('v-os>')) {
-          const backspaces = Math.max(0, partial.length - 6); // chars past 'v-os> '
-          for (let i = 0; i < backspaces; i++) exportsRef.vshow_key(8);
-          prompt = await waitForShellPrompt(3000, generation);
+        const deadline = performance.now() + 3000;
+        for (let attempt = 0; attempt < 10 && !prompt && performance.now() < deadline; attempt++) {
+          render(false);
+          const remainder = shellPromptRemainder();
+          if (remainder === 0) {
+            prompt = true; // empty prompt line (raw tail may be backspace echoes)
+            break;
+          }
+          if (remainder < 0) break;
+          for (let i = 0; i < remainder; i++) exportsRef.vshow_key(8);
+          shellLineBuffer = '';
+          await waitForShellPrompt(
+            Math.min(400, Math.max(0, deadline - performance.now())), generation);
         }
       }
       if (generation !== runGeneration) return;
 
       // Inject nothing unless the shell prompt is really showing: typing
       // into a foreground app would corrupt it instead of running the app.
-      if (!prompt || !atShellPrompt()) return;
+      // After a Phase-C clear the transcript tail is backspace echoes, so
+      // accept a net-empty prompt line as showing too.
+      if (!prompt || !(atShellPrompt() || shellPromptRemainder() === 0)) return;
       const line = `run ${button.dataset.run}\n`;
       for (const byte of encoder.encode(line)) exportsRef.vshow_key(byte);
-      foregroundApp = button.dataset.run;
+      setForegroundApp(button.dataset.run);
       started = true;
       running = true;
       dirty = true;
@@ -517,6 +756,7 @@ window.addEventListener('keydown', (event) => {
   if (!bytes) return;
   event.preventDefault();
   for (const byte of bytes) exportsRef.vshow_key(byte);
+  trackPhysicalKey(event, bytes);
   if (sessionStatus === 0) {
     running = true;
     idle = false;

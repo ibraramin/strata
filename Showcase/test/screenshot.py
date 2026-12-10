@@ -15,7 +15,11 @@ The P4 segment then runs in a fresh Reset+Boot session (the P2 edit segment's se
 exited with `exit`), asserts all six run buttons in shell order plus the budget-meter format, and
 regresses the edit→paint switch-away (Esc+y teardown) and the paint→snake
 switch-away ('q' teardown via buttons) via the real page buttons, saving
-`/var/tmp/opencode/shots/p4-buttons-meter.png`.
+`/var/tmp/opencode/shots/p4-buttons-meter.png`. P4-residuals segments in
+fresh Reset+Boot sessions (one per heavy case; Phase-B polling burns budget)
+then cover the switch-away foreground hardening: manual `run edit` tracking,
+manual-quit stale clearing, the edit dump/quit-confirm gating, and clearing a
+partial shell line via a Run button.
 The sequence is
 the regression gate for the page's run buttons and idle throttle; `--no-plasma` skips it all and
 captures only the shell state.
@@ -521,6 +525,259 @@ def main() -> int:
                 # base+3: edit exit (Esc+y), paint exit (button Phase-B 'q'),
                 # snake exit (keyboard 'q').
                 wait_for_exit(page, p4_exit_base + 3)
+
+                # P4 residuals: switch-away foreground hardening, in fresh
+                # Reset+Boot sessions (P2/P4 budget pattern: the Phase-B/C
+                # timeout waits below must not starve on a spent session).
+                page.click("#reset")
+                page.click("#boot")
+                page.wait_for_function(
+                    "() => document.getElementById('terminal').textContent.includes('v-os>')",
+                    timeout=120_000,
+                )
+                res_base = page.evaluate(
+                    "() => document.getElementById('terminal').textContent"
+                    ".split('exit 0\\nv-os> ').length - 1"
+                )
+
+                def term_count(fragment: str) -> int:
+                    return page.inner_text("#terminal").count(fragment)
+
+                def wait_count(fragment: str, at_least: int, label: str) -> None:
+                    try:
+                        page.wait_for_function(
+                            "() => document.getElementById('terminal').textContent"
+                            f".split({fragment!r}).length - 1 >= {at_least}",
+                            timeout=120_000,
+                        )
+                    except Exception:
+                        print_diagnostics(page, label)
+                        raise
+
+                # (a) Manual `run edit<Enter>` at the prompt is tracked as the
+                # foreground app, so clicking Run paint takes the edit path
+                # (Esc+y) and paint starts.
+                page.keyboard.type("run edit\n")
+                page.wait_for_timeout(3000)
+                res_edits = term_count("edit: exited")
+                res_scenes = term_count("paint: 4 scenes")
+                page.click("button[data-run='paint']")
+                wait_count(
+                    "edit: exited", res_edits + 1,
+                    "(a) manual run edit: edit did not exit on switch-away",
+                )
+                wait_count(
+                    "paint: 4 scenes", res_scenes + 1,
+                    "(a) manual run edit: paint did not start after switch-away",
+                )
+                page.keyboard.press("q")
+                wait_for_exit(page, res_base + 2)
+                print(f"p4-residual (a): instr={page.inner_text('#instr')}")
+
+                # (b) Stale state: paint started via button, quit manually
+                # with q to the prompt, then Run snake starts cleanly (no
+                # stray q/Esc+y prepended to the injected line).
+                page.click("button[data-run='snake']")
+                wait_for_terminal(
+                    page,
+                    "snake: 20x15, w/a/s/d move, q quits",
+                    "(b) stale-state: snake did not run",
+                )
+                page.wait_for_timeout(500)
+                stale_text = page.inner_text("#terminal")
+                if "v-os> run snake\n" not in stale_text or "qrun snake" in stale_text:
+                    failures.append(
+                        "(b) stale-state: injected 'run snake' line is not clean "
+                        "(stray quit key prepended?)"
+                    )
+                page.keyboard.press("q")
+                wait_for_exit(page, res_base + 3)
+                # Pin item 2 directly: the manual quit must have cleared the
+                # tracked foreground (a clean `run snake` line alone passes
+                # even with stale tracking, since a showing prompt skips
+                # Phase B — see panel R1 mutation check).
+                fg_after_b = page.evaluate("() => foregroundApp")
+                if fg_after_b is not None:
+                    failures.append(
+                        f"(b) stale-state: foregroundApp={fg_after_b!r} after manual q quit "
+                        "(expected null)"
+                    )
+                print(f"p4-residual (b): instr={page.inner_text('#instr')}")
+
+                # (b-slash) Manual `run /edit` (leading slash; shell run_app
+                # strips it) is tracked too, so Run paint switches via Esc+y.
+                # Own fresh Reset+Boot session (like (c1)/(c2)/(d) below):
+                # sharing session 1 with (a)+(b) left it at ~75% of the step
+                # budget in the gate run despite passing.
+                page.click("#reset")
+                page.click("#boot")
+                page.wait_for_function(
+                    "() => document.getElementById('terminal').textContent.includes('v-os>')",
+                    timeout=120_000,
+                )
+                res_base = page.evaluate(
+                    "() => document.getElementById('terminal').textContent"
+                    ".split('exit 0\\nv-os> ').length - 1"
+                )
+                page.keyboard.type("run /edit\n")
+                page.wait_for_timeout(3000)
+                res_edits = term_count("edit: exited")
+                res_scenes = term_count("paint: 4 scenes")
+                page.click("button[data-run='paint']")
+                wait_count(
+                    "edit: exited", res_edits + 1,
+                    "(b-slash) manual run /edit: edit did not exit on switch-away",
+                )
+                wait_count(
+                    "paint: 4 scenes", res_scenes + 1,
+                    "(b-slash) manual run /edit: paint did not start after switch-away",
+                )
+                page.keyboard.press("q")
+                wait_for_exit(page, res_base + 2)
+                print(f"p4-residual (b-slash): instr={page.inner_text('#instr')}")
+
+                # (c1) Dump transient, in its own fresh session (Phase-B
+                # polling defeats the idle throttle and burns budget; (c2)
+                # below gets a separate fresh session for the same reason).
+                # Baseline: two consecutive Ctrl+S dumps with a manual
+                # dismissal between them show identical bodies (dismissal
+                # Enter is not inserted).
+                page.click("#reset")
+                page.click("#boot")
+                page.wait_for_function(
+                    "() => document.getElementById('terminal').textContent.includes('v-os>')",
+                    timeout=120_000,
+                )
+                res_base = page.evaluate(
+                    "() => document.getElementById('terminal').textContent"
+                    ".split('exit 0\\nv-os> ').length - 1"
+                )
+                page.click("button[data-run='edit']")
+                page.wait_for_timeout(3000)
+                page.keyboard.type("XY")
+                page.keyboard.press("Control+s")
+                wait_for_terminal(page, "EDIT DUMP", "(c) edit Ctrl+S dump did not appear")
+                page.wait_for_timeout(800)
+                page.keyboard.press("Enter")
+                page.wait_for_timeout(1000)
+                page.keyboard.press("Control+s")
+                wait_count("EDIT DUMP", 2, "(c) second baseline dump did not appear")
+                # Wait for the full END line (dump finished printing and edit
+                # is blocked on its any-key) before doing anything else.
+                wait_count("--- END DUMP:", 2, "(c) second baseline dump did not finish")
+                page.wait_for_timeout(800)
+
+                def dump_bodies() -> list[str]:
+                    return re.findall(
+                        r"--- EDIT DUMP[^\n]*\n(.*?)--- END DUMP:",
+                        page.inner_text("#terminal"),
+                        re.S,
+                    )
+
+                bodies = dump_bodies()
+                if len(bodies) < 2 or bodies[-1] != bodies[-2]:
+                    failures.append("(c) baseline dump bodies differ (dismissal leaked into buffer)")
+                # Clicking Run paint while the dump shows must send nothing:
+                # no paint start and no edit exit may happen until the dump
+                # is dismissed manually (a stray Esc+y would dismiss the dump
+                # and insert 'y' into the RAM buffer).
+                res_edits = term_count("edit: exited")
+                res_scenes = term_count("paint: 4 scenes")
+                page.click("button[data-run='paint']")
+                page.wait_for_timeout(2500)
+                try:
+                    print(f"p4-residual (c1) dump-state@clicked: {page.evaluate('() => ({dismissed: editDumpDismissed, settled: editDumpSettled, sample: editDumpFbSample, last: lastFbSample, marker: editDumpMarkerIndex, fg: foregroundApp})')}")
+                except Exception as diag_error:
+                    print(f"p4-residual (c1) dump-state unavailable: {diag_error}")
+                if term_count("paint: 4 scenes") != res_scenes:
+                    failures.append("(c) paint started while the edit dump was showing")
+                bodies = dump_bodies()
+                if len(bodies) < 2 or bodies[-1] != bodies[-2]:
+                    failures.append("(c) stray key entered the edit buffer while dump was showing")
+                page.keyboard.press("Enter")  # dismiss the dump manually
+                page.wait_for_timeout(1200)
+                try:
+                    print(f"p4-residual (c1) dump-state@dismissed: {page.evaluate('() => ({dismissed: editDumpDismissed, settled: editDumpSettled, sample: editDumpFbSample, last: lastFbSample, marker: editDumpMarkerIndex, fg: foregroundApp})')}")
+                except Exception as diag_error:
+                    print(f"p4-residual (c1) dump-state unavailable: {diag_error}")
+                wait_count(
+                    "edit: exited", res_edits + 1,
+                    "(c) edit did not exit after dump dismissal (Phase-B couplet)",
+                )
+                wait_count(
+                    "paint: 4 scenes", res_scenes + 1,
+                    "(c) paint did not start after dump dismissal",
+                )
+                page.keyboard.press("q")
+                wait_for_exit(page, res_base + 2)
+                print(f"p4-residual (c1): instr={page.inner_text('#instr')}")
+
+                # (c2, quit-confirm) Modified edit + physical Esc leaves the
+                # discard-confirm pending; clicking Run paint must answer it
+                # with 'y' only (an Esc+y couplet would cancel the confirm
+                # and insert 'y', so paint would never start). Own fresh
+                # Reset+Boot session (same pattern as (c1) above): running
+                # (c2) cumulatively in (c1)'s session left it at ~95% of the
+                # step budget, starving the later cases.
+                page.click("#reset")
+                page.click("#boot")
+                page.wait_for_function(
+                    "() => document.getElementById('terminal').textContent.includes('v-os>')",
+                    timeout=120_000,
+                )
+                res_base = page.evaluate(
+                    "() => document.getElementById('terminal').textContent"
+                    ".split('exit 0\\nv-os> ').length - 1"
+                )
+                page.click("button[data-run='edit']")
+                page.wait_for_timeout(3000)
+                page.keyboard.type("XY")
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(1000)
+                res_edits = term_count("edit: exited")
+                res_scenes = term_count("paint: 4 scenes")
+                page.click("button[data-run='paint']")
+                wait_count(
+                    "edit: exited", res_edits + 1,
+                    "(c) quit-confirm: edit did not exit on the only-y answer",
+                )
+                wait_count(
+                    "paint: 4 scenes", res_scenes + 1,
+                    "(c) quit-confirm: paint did not start",
+                )
+                page.keyboard.press("q")
+                wait_for_exit(page, res_base + 2)
+                print(f"p4-residual (c2): instr={page.inner_text('#instr')}")
+
+                # (d) Partial shell line (typed, no Enter), then a Run button:
+                # Phase C settles the line clear and the target app starts.
+                # Own fresh session (per-case budget pattern). The Phase-B
+                # shell-foreground shortcut in app.js now skips the quit key
+                # and the 20 s wait entirely when the shell itself is
+                # foreground (null foregroundApp, prompt line showing), so
+                # this case should no longer burn polling-rate budget.
+                page.click("#reset")
+                page.click("#boot")
+                page.wait_for_function(
+                    "() => document.getElementById('terminal').textContent.includes('v-os>')",
+                    timeout=120_000,
+                )
+                res_scenes = term_count("paint: 4 scenes")
+                res_run_lines = term_count("run paint\n")
+                page.keyboard.type("run pa")
+                page.wait_for_timeout(500)
+                page.click("button[data-run='paint']")
+                wait_count(
+                    "paint: 4 scenes", res_scenes + 1,
+                    "(d) paint did not start after partial-line Phase-C clear",
+                )
+                if term_count("run paint\n") < res_run_lines + 1:
+                    failures.append("(d) injected 'run paint' line after Phase-C clear is not clean")
+                page.wait_for_timeout(800)
+                residual_out = pathlib.Path("/var/tmp/opencode/shots/p4-residual-paint.png")
+                residual_out.parent.mkdir(parents=True, exist_ok=True)
+                capture(page, "p4-residual-paint", residual_out, 8, failures)
+                print(f"p4-residual (d): instr={page.inner_text('#instr')}")
 
             browser.close()
     finally:

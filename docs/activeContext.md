@@ -2,6 +2,21 @@
 
 ## Current
 
+- **P4-residuals switch-away hardening landed (2026-12-11):** founder delegated the pick
+  ("Pick one yourself" among P3-hardening / P4-residuals / bare-pid ADR / kernel gutter;
+  3 explorer lanes scoped all four — gutter needs ADR+COLS 80→79+re-pin, bare-pid ADR+
+  syscall 21 for unreachable harm, P3 moves wasm hash) and GO'd the recommended scope:
+  P4 items 1+2+3+5 page-only (`Showcase/web/app.js` manual-run tracking incl. `run /<app>`,
+  stale `foregroundApp` clear, edit dump/quit-confirm gating via fb-sample settle +
+  physical-Esc mirror, Phase-C settle loop + Phase-B shell-foreground skip; `screenshot.py`
+  cases (a)/(b) shared, (b-slash)/(c1)/(c2)/(d) fresh each). Gate1 FAIL (d) budget
+  exhaustion → skip fix; R1 busy-spin major → closure yield fix; final gate **9/9**
+  (`p4res-gate4.log`, tightest c1 58%); panel R2/Q1 APPROVED + R1/Q2 closure; vision PASS
+  (`p4-residual-paint.png` c0ba11fc…). Zero wasm/kernel change — canonical pins unchanged
+  (40,937,767 / `7c9f140c…` / FB `0x7c3286993036d665` / wasm 944,356 B `ae417b1b…`);
+  workspace **570/0/2**. Alignment counter **6**. Next is founder pick only (P3
+  alloc-export hardening founder-gated, P4 residuals #4/#6/#7/#8, bare-pid wait ADR,
+  kernel gutter).
 - **Founder-pick #5 capture gate golden landed (2026-12-11):** founder delegated the post-P5
   pick ("Pick whatever works best" among items 1–5) and GO'd the #5 plan: `Showcase/test/capture.mjs`
   gains `--check`/`--update-golden` modes comparing the ordered 26 dumped-frame FNV-1a32 hashes
@@ -383,11 +398,11 @@
    tuning (crossing-only, needs its own fetched-drift gate), `SLOT_COUNT`/`MAX_PROCS`
    unification, plus recorded residuals (exec-harness src over-read, Disk write8/16 wart).
    Contracts are ABI/OS **v1.1** (syscalls 0–20), MEMORY-MAP v1. **Alignment audit DONE
-   2026-12-10 (counter reset 10 → 0, now 5 at this EOL)** — see session-state decisions;
+   2026-12-10 (counter reset 10 → 0, now 6 at this EOL)** — see session-state decisions;
    P2 editor, P3 compile-and-run, P4 capabilities polish, P5 brag assets/README and the
    founder-pick #5 capture gate golden all landed. Founder-approved showcase goals P2–P5
    are complete; remaining territory is founder-pick only (P3 alloc-export hardening,
-   bare-pid wait ADR, P4 residuals, kernel gutter; regalloc-starvation +
+   bare-pid wait ADR, P4 residuals #4/#6/#7/#8, kernel gutter; regalloc-starvation +
    orphan-reparenting retired at the audit).
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop

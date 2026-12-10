@@ -5,6 +5,27 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — P4-residuals switch-away hardening: terminal-started apps switch cleanly (2026-12-11)
+
+- Page-only (`Showcase/web/app.js`): the run buttons now track apps started from the
+  terminal too (`run <app>`, bare `<app>`, `run /<app>`, extra args — mirroring the shell's
+  own parsing), clear the tracked foreground app when it exits back to the shell prompt,
+  and gate the edit quit path on its transients: while the Ctrl+S dump is showing nothing
+  is sent (≤20 s dismissal poll, fail-safe abort), and an already-pending discard-confirm
+  is answered with `y` only instead of an Esc+`y` couplet that would cancel it and insert
+  `y` into the editor buffer. Phase C clears a partial prompt line with a bounded settle
+  loop that simulates the shell's backspace echoes, and Phase B no longer sends a quit key
+  (or polls 20 s) when the shell prompt line itself is foreground.
+- `Showcase/test/screenshot.py` gains residual cases (a) manual `run edit` → button switch,
+  (b) stale-state after manual quit (asserts `foregroundApp===null`), (b-slash) manual
+  `run /edit`, (c1) dump-transient gating with buffer-integrity dumps, (c2) quit-confirm
+  `y`-only answer, (d) partial-line Phase-C clear — (a)+(b) share one session, the rest
+  each in their own fresh Reset+Boot session.
+  `Showcase/README.md` residuals updated. Exclusions unchanged by design: modified-edit
+  discard via pre-sent `y` (#4), cap literals (#6), meter 99% (#7), `lib.rs:32` wording (#8).
+- No shipped machine/wasm change: canonical pins unchanged (fetched 40,937,767, transcript
+  `7c9f140c…`, framebuffer FNV `0x7c3286993036d665`, wasm 944,356 B `ae417b1b…`).
+
 ### Added — capture gate golden: brag assets under automated check (2026-12-11)
 
 - `Showcase/test/capture.mjs` gains `--check` / `--update-golden` modes (founder-pick #5,
