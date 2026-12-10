@@ -5,6 +5,27 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — Alignment audit 2026-12-11: audit-first session, K/P measurements (docs/state only)
+
+- Founder pick audit-first-and-defer over a 1–1 council split (A=P/R1, B=K/R2),
+  executed on GO: mandatory alignment audit ran first (10th session since
+  2026-12-10; counter reset 10 → 0, EOL 1). All five north-star metrics were met
+  at v0.1.0 and remain met; NORTH-STAR's stale "S1" stage line stays flagged
+  (founder-owned, untouched).
+- K measurement: a native guest frame (`vrun --frame-out`) has 18 lit pixels at
+  x=0 — the guest framebuffer is unclipped; the ~1px left-edge clip in browser
+  screenshots is canvas fractional-scaling presentation (attribution per the
+  earlier P0 crop analysis; the probe measures the guest-unclipped half). The guest gutter
+  (ADR + COLS/contract change + re-pins) is therefore deprioritised further.
+- P measurement: largest shipped `copy_in` payloads are kernel 72,603 B,
+  disk 138,240 B, and compile source pre-capped at 65,536 B; contract maxima are
+  higher (the guest accepts VBFS images up to 512 MiB of sectors), so a length
+  cap must be chosen against contract bounds or documented as a deliberate new
+  limit. Recommendation for the next session: P3 panel residuals
+  as default. No code, contract, pin, or tag change (fetched 41,165,547 /
+  transcript `6a3463d8…` / FB `0xf1dcfcf9…` / disk 270/8 / wasm 951,497 B
+  `e733ff58…` unchanged).
+
 ### Added — Bare-pid wait: ADR-0004 `wait_gen`/`pid_gen` syscalls 21/22, ABI/OS v1.2 (2026-12-11)
 
 - `docs/adr/0004-wait-generation-syscalls.md` + additive ABI/OS v1.1→v1.2 bump

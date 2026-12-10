@@ -2,6 +2,20 @@
 
 ## Current
 
+- **Alignment audit landed (2026-12-11):** founder pick audit-first-defer (council 1–1:
+  A=P/R1, B=K/R2; synthesis audit-first-then-P-default) + GO, autonomous proceed
+  pre-approved: audit ran first (10th session since 2026-12-10; counter reset 10 → 0,
+  EOL 1; last_alignment_audit 2026-12-11). Metrics 1–5 met at v0.1.0 and still met;
+  NORTH-STAR S1 lag flagged untouched; ROADMAP accurate, cut list never applied.
+  K measurement: native guest FB (`vrun --frame-out`, `/var/tmp/opencode/audit-k-probe.log`)
+  x=0 lit=18 — guest unclipped; the ~1px clip is browser canvas fractional-scaling
+  presentation (P0-crop attribution; probe measures guest half), so the guest ADR/COLS
+  route is disproportionate (deprioritised further; optional page-side probe only on
+  founder call). P measurement: shipped `copy_in` maxima kernel 72,603 B / disk
+  138,240 B / source pre-capped 65,536 B — contract maxima are higher (disk guest
+  accepts 512 MiB of sectors), so a cap must be chosen vs contract bounds or as a
+  deliberate new limit (R1 closure). Recommendation: P3 panel residuals as the
+  next-session default; K-vs-P re-pick at fresh session. Zero code/pin/contract/tag change.
 - **Bare-pid wait ADR-0004 landed (2026-12-11):** founder pick 1 + Option A GO
   (oracle devil's-advocate: document-only strongest, spawn-`a1` unworkable since
   `syscall()` returns only `a0`): append-only syscall 21 `wait_gen` (exact generation;
@@ -460,9 +474,10 @@
    P2 editor, P3 compile-and-run, P4 capabilities polish, P5 brag assets/README, the
    founder-pick #5 capture gate golden, P4-residuals switch-away, P4 #6+#8 cap-export,
    P3 alloc-export hardening and bare-pid wait ADR-0004 all landed. Founder-approved
-   showcase goals P2–P5 are complete; remaining territory is founder-pick only (kernel
-   gutter; P3 panel residuals; P4 #4/#7 accepted-as-documented; regalloc-starvation +
-   orphan-reparenting retired at the audit).
+   showcase goals P2–P5 are complete; remaining territory is founder-pick only
+   (default P3 panel residuals per the 2026-12-11 audit; kernel gutter deprioritised
+   to presentation artifact after the native-FB measurement; P4 #4/#7
+   accepted-as-documented; regalloc-starvation + orphan-reparenting retired).
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop
    (see Current). Remaining founder pick-one territory is only the deferred-hardening
