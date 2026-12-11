@@ -366,7 +366,30 @@ def main() -> int:
                         "compile panel preset source is empty or lacks 'fib': "
                         f"{compile_preset[:120]!r}"
                     )
-                page.click("#compile-run")
+                # Double-click regression: three synchronous clicks must yield a
+                # single instantiation and a single terminal outcome. Honest
+                # limitation: count==1 is also satisfied by promise dedupe
+                # alone, so this pins no-corruption/single terminal outcome,
+                # not isolation of compileInFlight.
+                page.evaluate(
+                    """() => {
+                        window.__compileInstantiateCount = 0;
+                        const origInstantiate =
+                            WebAssembly.instantiate.bind(WebAssembly);
+                        WebAssembly.instantiate = (...args) => {
+                            window.__compileInstantiateCount++;
+                            return origInstantiate(...args);
+                        };
+                    }"""
+                )
+                page.evaluate(
+                    """() => {
+                        const btn = document.getElementById('compile-run');
+                        btn.click();
+                        btn.click();
+                        btn.click();
+                    }"""
+                )
                 try:
                     page.wait_for_function(
                         "() => document.getElementById('compile-status').textContent"
@@ -377,6 +400,14 @@ def main() -> int:
                     failures.append(
                         "compile panel status did not reach 'halted (exit 0)': "
                         f"{page.inner_text('#compile-status')!r}"
+                    )
+                instantiate_count = page.evaluate(
+                    "() => window.__compileInstantiateCount"
+                )
+                if instantiate_count != 1:
+                    failures.append(
+                        "compile panel triple-click: expected 1 instantiation, "
+                        f"got {instantiate_count!r}"
                     )
                 compile_transcript = page.inner_text("#compile-transcript")
                 if "fib(10)=55" not in compile_transcript:

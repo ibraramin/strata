@@ -62,7 +62,8 @@ const DISK_IMG: &[u8] = include_bytes!("../../../build/disk.img");
 
 /// Maximum machine steps per session. Matches the 400 M cap the session gates use for `vrun`
 /// (`ABI.md` §5 `--max-instr`); a boot-to-shell session spends ~40 M of it and the canonical smoke
-/// script ~120 M.
+/// script, at the current pin, spends fetched 41,165,547 (asserted in both runners' smokes) /
+/// steps 41,165,580.
 pub const MAX_STEPS: u64 = 400_000_000;
 
 /// Maximum caller-supplied kernel-image length accepted on the `vshow_create` copy path:
@@ -600,12 +601,15 @@ mod tests {
             },
             Err(CopyInError::TooLarge)
         );
-        // In-cap nonzero on host (mem_len 0) is OutOfBounds.
-        assert_eq!(
-            // SAFETY: bounds check fails closed on host before any dereference.
-            unsafe { copy_in_capped(16, 8, MAX_DISK_IMAGE_BYTES) },
-            Err(CopyInError::OutOfBounds)
-        );
+        // In-cap nonzero on host (mem_len 0) is OutOfBounds. Host-only premise: on wasm32
+        // linear memory is non-empty, so this assert is skipped there.
+        if cfg!(not(target_arch = "wasm32")) {
+            assert_eq!(
+                // SAFETY: bounds check fails closed on host before any dereference.
+                unsafe { copy_in_capped(16, 8, MAX_DISK_IMAGE_BYTES) },
+                Err(CopyInError::OutOfBounds)
+            );
+        }
         // Zero-len copies empty at any ptr.
         assert_eq!(
             // SAFETY: zero-len range never dereferences.

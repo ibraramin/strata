@@ -178,7 +178,7 @@ if (first && second) {
   check('bad image: OOB kernel ptr returns -1', badCreated === -1, `status ${badCreated}`);
   const diagLen = ex.vshow_transcript_len();
   const diag = Buffer.from(new Uint8Array(ex.memory.buffer, ex.vshow_transcript_ptr(), diagLen)).toString('latin1');
-  check('bad image: diag mentions bounds', diag.includes('out of bounds'), JSON.stringify(diag));
+  check('bad image: diag mentions kernel bounds', diag.includes('kernel image') && diag.includes('out of bounds'), JSON.stringify(diag));
   const recovered = ex.vshow_create(0, 0, 0, 0);
   check('bad image: embedded create recovers (status 0)', recovered === 0, `status ${recovered}`);
   ex.vshow_free();
@@ -186,8 +186,9 @@ if (first && second) {
 
 // Disk-OOB negative on a FRESH instance: an out-of-bounds disk ptr/len>0 must
 // return -1 (not trap), and the instance must still boot from embedded images.
-// The offset is far past the end (not +64 KiB): booting from the embedded kernel first grows
-// linear memory by several MiB (measured 1,310,720 -> 7,340,032 B), which would swallow a near-end ptr.
+// The offset is far past the end (not +64 KiB): the kernel vec (72,603 B) is allocated
+// before the disk bounds check, so a near-end ptr is not a stable out-of-bounds probe;
+// measured memory after a full boot is 1,310,720 -> 7,340,032 B. +16 MiB stays OOB regardless.
 {
   const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
   const ex = instance.exports;

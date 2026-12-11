@@ -167,7 +167,7 @@ sizes only, goldens re-pinned (the +336 FS step leaves transcript/framebuffer un
 | framebuffer FNV-1a | `0xf1dcfcf9a8c42be5` | `0xf1dcfcf9a8c42be5` |
 | instructions fetched | `41,165,547` | `41,165,547` |
 | disk | 270 sectors / 138,240 B, 8 files | 270 sectors / 138,240 B, 8 files (embedded) |
-| wasm | 952,131 B, sha256 `a4899b2a6a16d341aca5796b89950549bdbcc8f4c6a1ac877494a3f310746e19` | same module |
+| wasm | 952,131 B, sha256 `ed05a35772cf550842a6425374711d1af1dce68921d08cf1356b60ec7add13c3` | same module |
 | halt | exit 0 | status 1 (halt 0) |
 
 `vshow_instr_count` is the fetched count. `vrun`'s `steps` counter also includes WFI-wake retires,

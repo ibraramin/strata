@@ -5,6 +5,28 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — P3 panel nitpicks: stale doc, wasm32 test guard, site-word assert, triple-click regression (2026-12-11)
+
+- `Showcase/vshow/src/lib.rs`: `MAX_STEPS` doc no longer claims "~120M" for the canonical
+  smoke — it cites the pinned fetched 41,165,547 (asserted in both runners' smokes) / steps
+  41,165,580 (cap value unchanged); the host `copy_in_capped` classification test's
+  mem_len==0 assert is now skipped on wasm32 (`cfg!` host premise).
+- `Showcase/vshow/src/compile.rs`: the unreachable-`TooLarge` comment cites the
+  `MAX_SOURCE_BYTES` pre-check by symbol instead of a drift-prone line number.
+- `Showcase/test/smoke.mjs`: the kernel-OOB diag assert now also requires the
+  `kernel image` site word (mutant-killed); the disk-OOB comment now states the verified
+  mechanism (kernel vec allocated before the disk bounds check; the measured
+  1,310,720 → 7,340,032 B growth is full-boot allocation after the recovery create).
+- `Showcase/test/screenshot.py`: the compile panel gains a committed triple-click
+  regression (one instantiation, single `halted (exit 0)` outcome; the in-code comment
+  records that the count does not isolate the re-entrancy guard from promise dedupe).
+- Wasm-only re-pin: **952,131 B `ed05a357…`** (was `a4899b2a…`, same size; comment/test
+  line shifts moved panic-location metadata; founder-ratified after Q1 flagged the plan's
+  stop-and-report clause — see handoff). Guest pins unchanged: fetched 41,165,547,
+  transcript `6a3463d8…`, framebuffer FNV `0xf1dcfcf9a8c42be5`, disk 270/8, capture
+  golden PASS. Workspace 573/0/2; final gate 9/9 (single log); vision PASS. Tag
+  `v0.1.0` unmoved; contracts untouched (ABI/OS v1.2).
+
 ### Changed — P3 panel residuals: copy_in caps, exact exports, disk-OOB cases, compile re-entrancy guard (2026-12-11)
 
 - `Showcase/vshow/src/lib.rs`: the wasm copy surface now enforces per-site length

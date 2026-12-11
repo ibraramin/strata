@@ -2,6 +2,21 @@
 
 ## Current
 
+- **P3 panel nitpicks landed (2026-12-11):** founder pick (tidy-up) + plan GO + Q1 ratification:
+  all 5 recorded nitpicks closed — `MAX_STEPS` doc "~120M" → pinned fetched 41,165,547 (asserted both
+  smokes) / steps 41,165,580; host classification test wasm32-guarded (`cfg!` mem_len premise);
+  `compile.rs` `:289` cite → symbol anchor; `smoke.mjs` kernel-OOB site-word assert (mutant-killed,
+  exactly 1 FAIL) + disk-OOB comment corrected twice per R1 code-order arithmetic (kernel vec before
+  disk check; measured boot growth is post-recovery); `screenshot.py` committed triple-click compile
+  regression (count==1 + halted exit 0; dedupe-isolation limitation in-code). Wasm sha moved
+  `a4899b2a…` → **`ed05a357…`** at identical 952,131 B (line-shift panic metadata; byte-stable
+  rebuilds); plan's stop-and-report clause was not honored before the README re-pin — Q1
+  CHANGES_REQUESTED on process, **founder RATIFIED** (recorded in handoff/state/CHANGELOG).
+  Guest pins unchanged (41,165,547 / `6a3463d8…` / FB `0xf1dcfcf9…` / disk 270/8 / golden PASS);
+  workspace **573/0/2**; final single-log gate **9/9** (`p3nit-gate-final.log`, restart-split first
+  run superseded); vision PASS (png `c7e3b37e…`, identical across captures); panel round 1 R1/R2
+  APPROVED + Q1/Q2 CHANGES_REQUESTED closable → closure re-runs R1/Q1/Q2 + fresh **APPROVED**. Alignment counter **3**.
+  Next is founder pick only (capture-gate residuals, K page probe, deferred-hardening list).
 - **P3 panel residuals landed (2026-12-11):** founder re-pick P + GO + autonomous
   proceed pre-approved (asleep): `copy_in` per-site caps (kernel =
   `vmachine::KERNEL_MAX_PAYLOAD` 512 KiB referenced, disk 1 MiB deliberate

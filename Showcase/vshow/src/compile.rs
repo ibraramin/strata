@@ -303,7 +303,8 @@ pub extern "C" fn vcompile_run(src_ptr: u32, src_len: u32) -> i32 {
     let bytes = match unsafe { super::copy_in_capped(src_ptr, src_len, MAX_SOURCE_BYTES) } {
         Ok(bytes) => bytes,
         Err(err) => {
-            // TooLarge is unreachable while the :289 pre-check above exists; kept explicit.
+            // TooLarge is unreachable while the `MAX_SOURCE_BYTES` pre-check at the top of
+            // `vcompile_run` exists; kept explicit.
             let diag = match err {
                 super::CopyInError::TooLarge => {
                     format!("source too large: {src_len} bytes (max {MAX_SOURCE_BYTES})\n")
