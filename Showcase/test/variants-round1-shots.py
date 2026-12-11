@@ -28,7 +28,7 @@ import threading
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DIST = ROOT / "Showcase" / "dist"
-VARIANTS = ROOT / "Showcase" / "variants"
+VARIANTS = ROOT / "Showcase" / "variants-round1"
 REQUIRED_IDS = [
     "screen", "app-hint", "edit-new", "edit-dump", "boot", "reset",
     "state", "instr", "fb", "terminal", "trace",

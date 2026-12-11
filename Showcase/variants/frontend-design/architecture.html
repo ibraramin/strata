@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture — VL Stack</title>
+  <meta name="description" content="How the VL Stack fits together: vCPU, vGPU, V-OS and the toolchain, from apps down to the wasm module.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="sheet-head">
+    <div class="wrap sheet-head-in">
+      <div class="brand"><b>VL Stack</b><span>sheet 2 of 5 — architecture</span></div>
+      <nav class="mainnav" aria-label="Site">
+        <a href="index.html">Exhibit</a>
+        <a href="architecture.html" aria-current="page">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap page-head">
+    <h1>How the stack fits together</h1>
+    <p>Read this sheet top to bottom, the way a signal travels: apps written in V-lang run on the
+      kernel, the toolchain turns source into a disk image, and the CPU and GPU execute it. The
+      same machine runs natively and in your browser.</p>
+  </div>
+
+  <main class="wrap">
+    <figure class="diagram">
+      <svg viewBox="0 0 720 470" role="img" aria-labelledby="stack-title stack-desc">
+        <title id="stack-title">The VL Stack, top to bottom</title>
+        <desc id="stack-desc">Applications written in V-lang run on V-OS; V-lang and vasm produce
+          the image; vCPU with devices and vGPU execute it; vshow exposes the whole machine as a
+          WebAssembly module to the exhibit page.</desc>
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#9a3412"></path>
+          </marker>
+        </defs>
+        <rect x="150" y="10" width="420" height="58" rx="8" class="box app"></rect>
+        <text x="360" y="34" class="label" text-anchor="middle">apps — V-lang</text>
+        <text x="360" y="52" class="sub" text-anchor="middle">paint · snake · plasma · vtext · gputest · edit · shell</text>
+        <line x1="360" y1="68" x2="360" y2="94" class="edge" marker-end="url(#arrow)"></line>
+        <rect x="150" y="96" width="420" height="62" rx="8" class="box os"></rect>
+        <text x="360" y="121" class="label" text-anchor="middle">V-OS kernel — V-lang + trap shims</text>
+        <text x="360" y="140" class="sub" text-anchor="middle">scheduler · VBFS · syscalls · console · drivers</text>
+        <line x1="360" y1="158" x2="360" y2="184" class="edge" marker-end="url(#arrow)"></line>
+        <rect x="150" y="186" width="420" height="58" rx="8" class="box tool"></rect>
+        <text x="360" y="210" class="label" text-anchor="middle">toolchain — Rust host</text>
+        <text x="360" y="228" class="sub" text-anchor="middle">vlang → vasm → .vbin image</text>
+        <line x1="360" y1="244" x2="360" y2="270" class="edge" marker-end="url(#arrow)"></line>
+        <rect x="40" y="272" width="300" height="104" rx="8" class="box cpu"></rect>
+        <text x="190" y="298" class="label" text-anchor="middle">vCPU + bus</text>
+        <text x="190" y="318" class="sub" text-anchor="middle">32-bit RISC · machine mode</text>
+        <text x="190" y="336" class="sub" text-anchor="middle">timer · UART · keyboard · disk</text>
+        <text x="190" y="354" class="sub" text-anchor="middle">4 MiB RAM · trap engine</text>
+        <rect x="380" y="272" width="300" height="104" rx="8" class="box gpu"></rect>
+        <text x="530" y="298" class="label" text-anchor="middle">vGPU</text>
+        <text x="530" y="318" class="sub" text-anchor="middle">framebuffer + command ring</text>
+        <text x="530" y="336" class="sub" text-anchor="middle">spark fragment VM</text>
+        <text x="530" y="354" class="sub" text-anchor="middle">FILL · LINE · TRI · SPRITE · SHADE</text>
+        <line x1="190" y1="376" x2="300" y2="408" class="edge" marker-end="url(#arrow)"></line>
+        <line x1="530" y1="376" x2="420" y2="408" class="edge" marker-end="url(#arrow)"></line>
+        <rect x="150" y="410" width="420" height="50" rx="8" class="box wasm"></rect>
+        <text x="360" y="432" class="label" text-anchor="middle">vshow — wasm32, raw C ABI</text>
+        <text x="360" y="450" class="sub" text-anchor="middle">the exhibit page · no bindgen · no network</text>
+      </svg>
+      <figcaption>The stack, redrawn from the shipped exhibit diagram. Facts unchanged; colours follow this sheet.</figcaption>
+    </figure>
+
+    <div class="spine">
+      <div class="layer">
+        <h3>vCPU and bus</h3>
+        <p>A custom 32-bit, fixed-width RISC processor running in machine mode only. There is no
+          paging and no floating-point unit. It has 4 MiB of RAM, a trap engine, and memory-mapped
+          devices: timer, UART, keyboard and disk.</p>
+        <ul class="pins"><li>32-bit fixed-width RISC</li><li>machine mode only</li><li>no paging · no FPU</li><li>4 MiB RAM</li><li>timer · UART · keyboard · disk</li><li>trap engine</li></ul>
+      </div>
+      <div class="layer">
+        <h3>vGPU</h3>
+        <p>A 640 × 480 framebuffer driven by a synchronous 32-byte command ring. Software submits
+          commands — FILL, LINE, TRI, SPRITE, SHADE, PRESENT — and the GPU drains them before the
+          next step. The spark fragment VM executes the small straight-line shader programs that
+          SHADE submits, which is what makes plasma possible.</p>
+        <ul class="pins"><li>640 × 480 framebuffer</li><li>32-byte command ring</li><li>FILL · LINE · TRI</li><li>SPRITE · SHADE · PRESENT</li><li>spark fragment VM</li></ul>
+      </div>
+      <div class="layer">
+        <h3>V-OS kernel</h3>
+        <p>One single address space. Eight app slots of 64 KiB each, scheduled preemptively in
+          round-robin 10-tick slices. VBFS is a read-only, flat filesystem — which is why the editor
+          can only ever work in RAM. The syscall surface covers console, GPU and filesystem access,
+          and the shell is an ordinary app on top of it.</p>
+        <ul class="pins"><li>single address space</li><li>8 slots × 64 KiB</li><li>round-robin, 10-tick slices</li><li>VBFS read-only, flat</li><li>console · GPU · filesystem syscalls</li><li>shell</li></ul>
+      </div>
+      <div class="layer">
+        <h3>Toolchain</h3>
+        <p>V-lang source goes through the Rust compiler and assembler to a <code>.vbin</code> image,
+          then onto the disk image the loader checks before anything runs. The browser build wraps
+          the same machine in <code>vshow</code>: a wasm module with a raw C ABI — thirteen machine
+          functions plus nine compile functions — that imports nothing.</p>
+        <ul class="pins"><li>V-lang → vasm → .vbin</li><li>loader checks</li><li>raw C ABI</li><li>13 machine functions</li><li>9 compile functions</li><li>imports nothing</li></ul>
+      </div>
+    </div>
+
+    <div class="note-box">
+      <p>The kernel image and disk image embedded in the wasm module are the exact files the build
+        script produces. The browser exhibit is not a recording of the machine — it is the machine,
+        stepped by the same loop the native runner uses.</p>
+    </div>
+
+    <nav class="crosslinks" aria-label="Continue reading">
+      <a href="language.html">Next: the language tour</a>
+      <a href="index.html#compile">Try the compiler panel</a>
+      <a href="programs.html">Meet the programs</a>
+    </nav>
+  </main>
+
+  <footer><div class="wrap"><p>Architecture facts match the shipped exhibit. Numbers and limits are
+    detailed on the <a href="proof.html">proof sheet</a>.</p></div></footer>
+</body>
+</html>

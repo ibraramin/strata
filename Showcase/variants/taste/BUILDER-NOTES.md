@@ -1,42 +1,40 @@
-# taste rendition — builder notes
-Kind: software (developer tool), site-kind software; `data-type="software" data-radius="sharp"
-data-buttons="solid"` + page-type/site-kind metas set per skill §1.
-## Skill steps followed (§4, adapted to the brief's boundaries)
-1. Read SKILL.md + layout-v4/system/motion/copy-voice, then BRIEF.md, then the shipped page.
-2. Main action from the brief: a working exhibit — Boot / Run an app. All supplied copy kept
-   verbatim; only nav words, a fact strip using brief-given numbers, and the footer brand added.
-3. Screens planned: nav → masthead (h1 left, lede right) → exhibit → compile → docs → footer.
-   Voice: technical-dry (the page's own register, per copy-voice).
-4. Dealt, not chosen: ran `deal.mjs --type software --has ui`, `start.mjs deal --page software`,
-   `moments.mjs pick --page software`. Dealt: hero collage; palette blue-black-cornflower
-   (#0a0d14/#131824/#e9edf3/#5ab9fc — first palette; a near-black bench for a live framebuffer);
-   type geist (first); moment marquee-row. Radius sharp (skill: developer tools).
-5. Built to the deal where allowed: flat ground + dotted ruled masthead (dealt grounds), one
-   accent, sharp radii, solid buttons, equal edges (1280 wrap), hover step/press (motion.md),
-   one CSS hero entrance, skip link, hairlines only, no captions under visuals.
-6. Checked and looked (below). Skill gate/checker scripts not run (conflicts).
-## Decisions
-- The live machine is the effect/moment: plasma at true size on the real canvas, first screen;
-  no extra shader/scene/loop (brief: no JS libs or external requests; design for live exhibit).
-- Diagram restyled into the same blue family; all SVG text + stack-title/stack-desc kept.
-- Phones: controls above the screen (as shipped) so Boot is reachable first.
-## Conflicts — resolution (brief wins over skill)
-- Geist + system/motion JS vs no external requests / no JS libraries / app.js sibling only:
-  local equivalents — system-ui (tight tracking) + ui-monospace; motion layer in plain CSS.
-- Dealt collage cuts its window at the frame edge vs equal edges + brief anatomy: text-left /
-  live-window-right, uncut.
-- Dealt marquee moment needs invented words vs no fake logos/metrics: rejected; canvas carries it.
-- One-section-per-screen vs brief anatomy (masthead + 640×480 exhibit + panes > 900px):
-  masthead compressed; most of the canvas is on screen 1, controls just below the fold (defect).
-- `.taste-skill/` gate/history vs write-only-this-folder/3 files: dealer history deleted after
-  dealing; gate replaced by manual + browser checks. No photo stand-ins: subject is the UI itself.
-## Verification (staged beside real app.js + vshow.wasm from Showcase/dist, served locally)
-- Script: 18 ids once each, six [data-run] in order, canvas 640×480/tabindex/aria-label, 3
-  aria-live regions, compile preset byte-identical, honesty/pacing/H1 verbatim (trace note:
-  indentation only), no external src/href.
-- Chromium 1440×900 + 390×844: Boot → plasma "running", instructions counting, 0 h-overflow,
-  no page errors. Screenshots viewed: /var/tmp/opencode/shots/taste-{desktop,390,full}.png.
-- Compile & run: transcript "fib(10)=55", status "halted (exit 0)". Reduced-motion honoured.
+# taste — round-2 builder notes
+## Skill manual + dealers run (tasteskill 2.5.1, read SKILL.md + layout-v4.md first)
+- Kind: software (page-type/site-kind metas on every page); main action "Boot the machine".
+- Gate armed: `gate.mjs --start index.html --kind software --category ... --primary "Boot the machine"`.
+- Hero deal (`deal.mjs --type software --has ui,photo`): **product** — adapted: live canvas is the stage.
+- Page deal (`start.mjs deal --page software --trade "developer tool computer"`): palette **white-link-blue** (first; sheet+biro blue fits a dev tool), type **geist**.
+- `start.mjs css --radius sharp` (dev tools): kept its :root values (bg #fff, ink #111, accent #1a4be0).
+- Lists deal: nav-cards, footer-statement, close-type, rhythm space, solid buttons, initial mark ("V" tile).
+- Moments deal: liquid-type + counter-rolls — see conflicts; replaced by type-led moments only.
+- `copy-lint.mjs index.html --kind software`: **0 FAIL, 1 WARN** kept (below).
+## IA / design decisions
+- 5 pages, shared nav+footer on all: index (hero, machine, compile, dark stack/claim), architecture
+  (redrawn SVG stack + vCPU/vGPU/V-OS/toolchain cards with every packet fact), language (rules,
+  real fib excerpt, honesty card, link to index.html#compile), programs (shell+6 cards, each
+  `index.html?app=<name>`, shell plain index; poster capture, no captions), proof (extra page:
+  determinism, locked figures 41,159,421 / 400,000,000 / 270·8 / 573·0·2, build commands).
+- One stylesheet: equal-edge .wrap (1280, 24px gutters), sharp 2px radius, solid buttons,
+  hover lift 2px/press, focus-visible rings, definite pane heights (terminal/trace 248px,
+  compile outputs 212px, textarea 320px), canvas pixelated 4:3 scaling, reduced-motion block kills all motion.
+## Conflicts (packet wins) + resolutions
+- Geist/Google Fonts = external request → local system-ui/mono stacks, dealt palette/weights/tracking kept.
+- Dealt JS/WebGL moments + skill kit JS → packet static-only (+app.js on index only): moments become
+  static big-type statements and a static stat row; hero entrance is one CSS rise.
+- Skill's exact 1-screen sections/100svh heroes vs live exhibit (canvas+controls+panes+compile) →
+  hero is product-style head row + fact strip; machine is the next section. Skill gate not run to PASS.
+- copy-lint WARN kept: "No X, no Y" runs are packet-locked, buyer-checkable refusals.
+## Verification (staged beside Showcase/dist: copied app.js + vshow.wasm, http.server, Playwright)
+- All 17 ids present once; 6 data-run (paint..edit); canvas 640×480 tabindex0 aria; 1 role=group; 1 script tag.
+- Preset extracted from source file: byte-identical to shipped (511 chars; textarea value 510 by HTML rule).
+- Boot click → shell transcript, state/instr meters live. Plasma click → hint "Q back".
+- `?app=plasma` zero-click autostart (desktop+390): running, 249 sampled colours. Programs→plasma click-through OK.
+- Compile&run click → status "halted (exit 0)", transcript `fib(10)=55`, diag+asm populated. 0 page errors.
+- Overflow: scrollWidth==innerWidth on all 5 pages at 1440 and 390. External requests: none.
+  Link crawl: all internal href/src targets exist; app.js only on index. Screenshots in /var/tmp/opencode/shots/taste-*.
 ## Known defects
-- Controls just below the 1440×900 fold (above); terminal's first visible line sits flush under
-  its header when app.js auto-scrolls (as on the shipped page); Geist metrics approximated.
+- Canvas is black before Boot (same as shipped; Boot is one scroll/click away, hero button anchors to it).
+- Taste `gate.mjs` full PASS not claimed: section-height/hero rules conflict with the live exhibit (above).
+- SVG diagram text is small at 390px; the same facts are repeated as HTML text on architecture.html.
+
+Orchestrator reconciliation (2026-12-12): variant-local app.js/vshow.wasm copies removed — they were byte-identical to Showcase/dist (sha verified); the evaluation harness stages the dist copies beside this folder.

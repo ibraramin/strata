@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- avoid-ai-design-ignore-file: K7 focus styles live in style.css -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture — VL Stack</title>
+  <meta name="description" content="How the VL Stack fits together: vCPU, vGPU, V-OS and the toolchain that builds the image.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">VL Stack</a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="index.html">Exhibit</a>
+        <a href="architecture.html" aria-current="page">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="page-head">
+    <div class="wrap">
+      <div>
+        <h1>Four layers, one machine.</h1>
+        <p class="standfirst">
+          Everything on the <a href="index.html">exhibit page</a> is those four layers running at
+          once. Read the stack the way a signal travels: an app asks the kernel, the kernel talks to
+          the devices, and the devices do the work. The toolchain is the part that happened before
+          you pressed Boot.
+        </p>
+      </div>
+      <aside class="rating-plate" aria-label="Machine rating plate">
+        <p class="plate-title">Rating plate</p>
+        <dl>
+          <div class="row"><dt>Instruction budget</dt><dd>400,000,000</dd></div>
+          <div class="row"><dt>Canonical script</dt><dd>41,159,421 fetched</dd></div>
+          <div class="row"><dt>Framebuffer</dt><dd>640 × 480 RGBA8</dd></div>
+          <div class="row"><dt>Disk image</dt><dd>270 sectors, 8 files</dd></div>
+        </dl>
+      </aside>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <div class="bus">
+      <section class="layer sheet" aria-labelledby="layer-apps">
+        <div>
+          <h2 id="layer-apps">Applications</h2>
+          <p class="layer-names">Written in V-lang, running as V-OS programs</p>
+        </div>
+        <div class="layer-body">
+          <p>
+            Paint, snake, plasma, vtext, gputest and edit are ordinary V-OS programs. They do not
+            draw on the screen or write to the terminal directly; they ask the kernel. That is why
+            the same framebuffer appears no matter how you launched them, by button, by
+            <code>run &lt;app&gt;</code>, or by a <code>?app=</code> link from
+            <a href="programs.html">the programs page</a>.
+          </p>
+          <p>
+            The shell is the program you meet first. It owns the prompt, reads a line at a time,
+            and starts the others. <a href="programs.html">Each program is listed with its keys
+            there.</a>
+          </p>
+        </div>
+        <dl class="layer-facts">
+          <div><dt>Programs</dt><dd>shell + six apps</dd></div>
+          <div><dt>Language</dt><dd>V-lang</dd></div>
+          <div><dt>Exit</dt><dd>back to the shell prompt</dd></div>
+        </dl>
+      </section>
+
+      <section class="layer sheet" aria-labelledby="layer-os">
+        <div>
+          <h2 id="layer-os">V-OS</h2>
+          <p class="layer-names">Kernel in V-lang, with small trap shims in assembly</p>
+        </div>
+        <div class="layer-body">
+          <p>
+            V-OS has a single address space and eight application slots of 64 KiB each. Apps are
+            loaded into a slot and preemptively scheduled round-robin in 10-tick slices, so a
+            running app gives the machine back on a schedule rather than when it feels like it.
+          </p>
+          <p>
+            The filesystem is VBFS: a read-only, flat filesystem baked into the disk image, which
+            holds eight files in 270 sectors. Read-only means nothing an app does can change it.
+            In particular the editor's scratch buffer lives in RAM only, and its dump goes to the
+            terminal, never to disk.
+          </p>
+          <p>
+            Programs reach the machine through syscalls: console output, GPU submission,
+            filesystem reads and the rest of the surface, plus the shell that ties them together.
+            Assembly appears in the kernel only for the boot and trap shims the language contract
+            allows.
+          </p>
+        </div>
+        <dl class="layer-facts">
+          <div><dt>Address space</dt><dd>single</dd></div>
+          <div><dt>App slots</dt><dd>8 × 64 KiB</dd></div>
+          <div><dt>Schedule</dt><dd>round-robin, 10-tick slices</dd></div>
+          <div><dt>Filesystem</dt><dd>VBFS, read-only, flat</dd></div>
+        </dl>
+      </section>
+
+      <section class="layer sheet" aria-labelledby="layer-cpu">
+        <div>
+          <h2 id="layer-cpu">vCPU</h2>
+          <p class="layer-names">The processor, with its devices on the bus</p>
+        </div>
+        <div class="layer-body">
+          <p>
+            The vCPU is a custom 32-bit, fixed-width RISC machine. It runs in machine mode only:
+            there is no paging and no floating-point unit, because nothing in this machine needs
+            either. Main memory is 4 MiB of RAM.
+          </p>
+          <p>
+            Around the core sits the bus the page actually shows you. A timer paces the scheduler
+            and the games, a UART carries every character the terminal prints, a keyboard queue
+            delivers the keystrokes you type, and a disk device serves the VBFS image. A trap
+            engine takes exceptions and system calls out of the instruction stream and hands them
+            to the kernel.
+          </p>
+          <p>
+            The trace pane on the exhibit is this core's step log, and the instruction meter is
+            its fetch count against a session budget of 400,000,000.
+          </p>
+        </div>
+        <dl class="layer-facts">
+          <div><dt>Word</dt><dd>32-bit, fixed-width RISC</dd></div>
+          <div><dt>Mode</dt><dd>machine only</dd></div>
+          <div><dt>Absent, on purpose</dt><dd>no paging, no FPU</dd></div>
+          <div><dt>RAM</dt><dd>4 MiB</dd></div>
+          <div><dt>Devices</dt><dd>timer, UART, keyboard, disk</dd></div>
+        </dl>
+      </section>
+
+      <section class="layer sheet" aria-labelledby="layer-gpu">
+        <div>
+          <h2 id="layer-gpu">vGPU</h2>
+          <p class="layer-names">Framebuffer plus a command ring</p>
+        </div>
+        <div class="layer-body">
+          <p>
+            The vGPU owns a 640 × 480 framebuffer in RGBA8, which is exactly the canvas on the
+            exhibit page. Software does not poke pixels one by one. It submits commands into a
+            synchronous 32-byte command ring, and the GPU executes them in order:
+            <code>FILL</code>, <code>LINE</code>, <code>TRI</code>, <code>SPRITE</code>,
+            <code>SHADE</code> and <code>PRESENT</code>.
+          </p>
+          <p>
+            <code>SHADE</code> is where the spark fragment shader VM earns its place. A spark
+            program is straight-line arithmetic evaluated per pixel, which is how the plasma demo
+            shades the whole frame. The plasma shader is compiled to spark at build time and
+            uploaded through the GPU driver; running the demo compiles nothing.
+          </p>
+        </div>
+        <dl class="layer-facts">
+          <div><dt>Framebuffer</dt><dd>640 × 480 RGBA8</dd></div>
+          <div><dt>Command ring</dt><dd>synchronous, 32-byte commands</dd></div>
+          <div><dt>Commands</dt><dd>FILL, LINE, TRI, SPRITE, SHADE, PRESENT</dd></div>
+          <div><dt>Shader VM</dt><dd>spark, straight-line arithmetic</dd></div>
+        </dl>
+      </section>
+
+      <section class="layer sheet" aria-labelledby="layer-tools">
+        <div>
+          <h2 id="layer-tools">Toolchain</h2>
+          <p class="layer-names">Rust on the host, before the machine ever runs</p>
+        </div>
+        <div class="layer-body">
+          <p>
+            V-lang source goes through the V-lang compiler and then the vasm assembler to produce
+            a <code>.vbin</code> image. The loader checks that image the same way the native
+            runner does, and rejects anything malformed before a single instruction executes. The
+            kernel image and disk image embedded in the wasm module are the exact files
+            <code>bash OS/build.sh</code> produces.
+          </p>
+          <p>
+            For the browser, the whole machine sits behind vshow, a wasm32 module with a raw C
+            ABI: thirteen machine functions (create, step, framebuffer, transcript, trace, key,
+            instruction count, session cap, reset, free) plus nine compile functions for the
+            exhibit's compile panel. It imports nothing. No wasm-bindgen, no JS glue beyond
+            copying byte ranges out of linear memory, and no network requests after load.
+          </p>
+          <p>
+            One boundary the exhibit is careful about: the compile panel runs the host-side Rust
+            compiler that has been compiled to WebAssembly. It is not compiling inside V-OS — no
+            kernel, shell, syscall or disk is involved, and nothing is saved.
+          </p>
+        </div>
+        <dl class="layer-facts">
+          <div><dt>Pipeline</dt><dd>V-lang → vasm → .vbin image</dd></div>
+          <div><dt>Loader</dt><dd>validates the image first</dd></div>
+          <div><dt>wasm module</dt><dd>raw C ABI, imports nothing</dd></div>
+          <div><dt>Exports</dt><dd>13 machine + 9 compile functions</dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <section class="sheet diagram-sheet" aria-labelledby="diagram-heading">
+      <h2 id="diagram-heading">The stack, drawn once</h2>
+      <figure>
+        <svg viewBox="0 0 720 470" role="img" aria-labelledby="stack-title stack-desc">
+          <title id="stack-title">The VL Stack, top to bottom</title>
+          <desc id="stack-desc">Applications written in V-lang run on V-OS; V-lang and vasm produce
+            the image; vCPU with devices and vGPU execute it; vshow exposes the whole machine as a
+            WebAssembly module to the exhibit page.</desc>
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#0b5a56"></path>
+            </marker>
+          </defs>
+
+          <rect x="150" y="10" width="420" height="58" rx="6" class="box b-app"></rect>
+          <text x="360" y="34" class="label" text-anchor="middle">apps — V-lang</text>
+          <text x="360" y="52" class="sub" text-anchor="middle">paint, snake, plasma, vtext, gputest, edit, shell</text>
+
+          <line x1="360" y1="68" x2="360" y2="94" class="edge" marker-end="url(#arrow)"></line>
+
+          <rect x="150" y="96" width="420" height="62" rx="6" class="box b-os"></rect>
+          <text x="360" y="121" class="label" text-anchor="middle">V-OS kernel — V-lang + trap shims</text>
+          <text x="360" y="140" class="sub" text-anchor="middle">scheduler, VBFS, syscalls, console, drivers</text>
+
+          <line x1="360" y1="158" x2="360" y2="184" class="edge" marker-end="url(#arrow)"></line>
+
+          <rect x="150" y="186" width="420" height="58" rx="6" class="box b-tool"></rect>
+          <text x="360" y="210" class="label" text-anchor="middle">toolchain — Rust host</text>
+          <text x="360" y="228" class="sub" text-anchor="middle">vlang, then vasm, then the .vbin image</text>
+
+          <line x1="360" y1="244" x2="360" y2="270" class="edge" marker-end="url(#arrow)"></line>
+
+          <rect x="40" y="272" width="300" height="104" rx="6" class="box b-cpu"></rect>
+          <text x="190" y="298" class="label" text-anchor="middle">vCPU + bus</text>
+          <text x="190" y="318" class="sub" text-anchor="middle">32-bit RISC, machine mode</text>
+          <text x="190" y="336" class="sub" text-anchor="middle">timer, UART, keyboard, disk</text>
+          <text x="190" y="354" class="sub" text-anchor="middle">4 MiB RAM, trap engine</text>
+
+          <rect x="380" y="272" width="300" height="104" rx="6" class="box b-gpu"></rect>
+          <text x="530" y="298" class="label" text-anchor="middle">vGPU</text>
+          <text x="530" y="318" class="sub" text-anchor="middle">framebuffer + command ring</text>
+          <text x="530" y="336" class="sub" text-anchor="middle">spark fragment VM</text>
+          <text x="530" y="354" class="sub" text-anchor="middle">FILL, LINE, TRI, SPRITE, SHADE</text>
+
+          <line x1="190" y1="376" x2="300" y2="408" class="edge" marker-end="url(#arrow)"></line>
+          <line x1="530" y1="376" x2="420" y2="408" class="edge" marker-end="url(#arrow)"></line>
+
+          <rect x="150" y="410" width="420" height="50" rx="6" class="box b-wasm"></rect>
+          <text x="360" y="432" class="label" text-anchor="middle">vshow — wasm32, raw C ABI</text>
+          <text x="360" y="450" class="sub" text-anchor="middle">the exhibit page, imports nothing</text>
+        </svg>
+        <figcaption>
+          The same picture the shipped page drew, redrawn in this site's colours. Nothing about
+          the layout of the machine changed; only the ink did. The two device boxes at the bottom
+          are peers: the CPU computes, the GPU draws, and both answer to the kernel above them.
+        </figcaption>
+      </figure>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <nav aria-label="Site">
+        <a href="index.html">Exhibit</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html">Proof</a>
+      </nav>
+      <p>
+        One static page set and one <code>.wasm</code> file. No network requests after load, no
+        third-party scripts, no WASI. Built from the repository by
+        <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

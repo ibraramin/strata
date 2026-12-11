@@ -1,29 +1,43 @@
-# design-studio — builder notes
+# Builder notes — design-studio (round 2)
 
-Skill steps followed (DESIGN.md brand contract, read in full; adopting.md skimmed — install/air-gap logistics, not applicable to a static rendition):
-1. Bound `:root` palette verbatim (oklch bg/surface/surface-2/fg/muted/border/accent/accent-on); no raw hex outside `:root` (SVG marker fill moved to a CSS class).
-2. Typography as specified: serif display (system serif stack, 600, clamp 44–72px, −0.028em, dual-tone H1), grotesk body 15.5px/1.55, mono labels at +0.07em uppercase, tabular-nums on meters/specs/trace.
-3. Flat + specular depth only (`inset 0 1px` specular token on `.app-window`); hairline 1px grid carries layout; no gradients, no drop shadows, no radii on bento cells.
-4. Anchored hero/exhibit in a multi-pane `.app-window`: window chrome with traffic dots (aria-hidden), active canvas tab, UART/trace as the inspection side; trace pane gets the manual's dot-matrix texture.
-5. Buttons per manual (6px radius, 9×16 padding; primary = accent fill + accent-on ink). Accent rationed to ≤2 moments per viewport (Boot, plus its status/specular cues); compile/docs viewports get their own single accent (Compile & run / filled wasm box).
-6. `data-design-id` on every section; containers 1180px/32px gutters; breakpoints 920px (single-column `minmax(0,1fr)`) and 640px per manual. Subtracted everywhere else: no new sections beyond a real-numbers spec strip (640×480, 400,000,000, 13 + 9 functions — all from BRIEF).
+## Manual steps followed (DESIGN.md, read first)
+1. `:root` verbatim: obsidian/surface/surface-2/fg/muted/border, phosphor `--accent` +
+   `--accent-on`; no gradients/shadows, hairline-only depth, specular inset only.
+2. Serif display 600/−0.028em dual-tone headline over grotesk body + mono labels
+   (+0.07em); tabular numerics in meters/panes. Buttons 6px/9×16, primary accent fill.
+3. Hero = multi-pane `.app-window` (traffic lights, active tab); `.bento-hairline`
+   flush cells for proof + programs; sections hairline-separated, each `data-design-id`.
+4. Tables only in `.tablewrap` scrollers; 1180px container, 32px gutters, one column
+   ≤1023px and at 390px with no page h-overflow; focus outlines + reduced-motion rules.
 
-Conflicts with BRIEF hard rules + resolution (site wins):
-- Manual font stacks name Inter/JetBrains Mono first-class, but BRIEF forbids external font loads → stacks kept as local fallbacks only, resolving to system fonts; nothing is fetched.
-- Manual palette has no warn/error colours, but app.js toggles `data-tone` → ok = accent; warn/error stay `--fg` with dotted/solid underline + weight so state remains legible without inventing tokens.
-- Manual bans gradients; dot-matrix texture uses a tiny radial-gradient dot pattern (not a colour wash) — this is the manual's own inspection-pane component.
-- Manual says ≤920px single column, but the bento metres/spec strip keep 3/2 columns down to 640px where they still fit; below 640px they stack to 1fr.
-- Diagram must keep text/titles: restyled square/flush inside a scroller (`min-width:560px` on the SVG) so 390px never overflows the page; all SVG copy + `stack-title`/`stack-desc` untouched.
+## IA / design decisions
+- Four pages, shared sticky topnav: Exhibit (live window + compile + proof bento),
+  Architecture (redrawn stack SVG; CPU/GPU/OS/toolchain tables), Language (rules table,
+  preset excerpt, `#compile` links), Programs (poster + 7 cards, `index.html?app=…`).
+- Round-1 lesson first: terminal/trace flex-fill the window row, 15rem floor, internal
+  scroll; compile panes fixed 10rem/15rem, textarea 21rem; hint/meters/bar reserve
+  min-heights — growing output shifts nothing.
+- Index keeps every shipped hook/id, six `data-run`, `role="group"`, aria-live, and the
+  fib preset byte-identical (extraction diff). Shipped `app.js` copied unchanged, index only.
 
-Checks run: Python diff vs Showcase/web/index.html — every id/hook present (screen canvas 640×480 tabindex=0 + aria-label, app-hint, edit-new, edit-dump, boot, reset, six data-run, state, instr, fb, terminal, trace, all compile-*), `compile-source` preset byte-identical, aria-live ×3 and controls role=group preserved, honesty paragraphs verbatim (H1 split by a span for dual-tone; rendered textContent unchanged). No external URLs; no hex outside `:root`; CSS braces balanced.
-Screenshot: skipped — no Chromium binary on this box (`which chromium/google-chrome` empty); harness screenshots live (booted/plasma) as planned. Layout designed for both pre-boot placeholders and the running framebuffer.
+## Conflicts + resolutions
+- Named webfonts vs no-external-requests: manual's own system stacks only, zero fetches.
+- No warn/error token: `--fg` + weight/underline, with CSS warning comment; no new hues.
+- ≤2 accent moments/viewport: accent = headline em, primaries, current-nav underline,
+  one traffic light; kickers/card tags toned to fg/muted. No raw hex outside `:root`.
 
-Defect found by harness + fix (2026-12-11):
-- `variants-shots.py` failed at `page.click("#compile-run")`: "element is not stable" for 30s while plasma printed. Cause: `.panes` used a `1fr` row + stretched exhibit and `#terminal` was `flex:1`, so growing UART/trace text grew the panes and pushed everything below down continuously.
-- Fix (style.css only, shipped-page sizing): exhibit `align-items:start`; panes auto rows; `#terminal` definite `height:15.5rem` + internal scroll, `#trace` `12.4rem` (overflow hidden, as shipped); compile outputs definite `14rem` / asm `20rem` with `flex:none`. Design look unchanged (palette, app-window, dot texture kept).
-- Trace ink raised `--muted` → `color-mix(in oklch, var(--fg) 85%, var(--muted))` for AA legibility over the dotted surface; still quieter than UART.
-- Verified locally: staged variant beside dist `app.js`+`vshow.wasm` on loopback, booted, ran plasma 5s — `#compile-run` bbox identical across reads 1s apart — then a real click fired compile → transcript `fib(10)=55`, status `halted (exit 0)`. No page errors.
+## Verification (staged beside dist + `vshow.wasm`, http.server, Playwright)
+- Boot: `waiting for input · stepping paused`, UART boot banner. PASS
+- Plasma: running/`Q back`; compile-run dy=0.0/dx=0 after 6s, terminal internal scroll
+  (391/1623). PASS — the round-1 layout-shift failure does not recur.
+- Compile: `halted (exit 0) · 1192 instructions`, transcript `fib(10)=55`, asm shown. PASS
+- `?app=plasma` fresh: running, `Q back`, ~41M instr, zero clicks. PASS
+- 1280px + 390px screenshots of all pages (`/var/tmp/opencode/shots/design-studio/`),
+  scrollWidth==clientWidth everywhere, zero external requests. PASS
 
-Known defects / risks:
-- Accent-on text inside the filled wasm diagram box relies on `--accent-on` contrast (≈AA at 14px bold mono); verify in the harness screenshot.
-- Traffic-light dots are neutral (palette has no red/yellow/green) — intentional per palette, noted here in case it reads as unfinished.
+## Known defects
+- Tables scroll inside `.tablewrap` at 390px by manual design; the page never does.
+- Pre-boot panes are tall empty boxes — the definite-height trade-off against shift.
+- `hero-poster.png` (319K) is a brag capture of the current build; captions say so.
+
+Orchestrator reconciliation (2026-12-12): variant-local app.js/vshow.wasm copies removed — they were byte-identical to Showcase/dist (sha verified); the evaluation harness stages the dist copies beside this folder.

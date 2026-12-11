@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="solid" data-motion="hover">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Language — V-lang · VL Stack</title>
+  <meta name="description" content="V-lang is a strict, C-like systems language: 32-bit integers only, no implicit conversions, pointers, structs and arrays, with extern syscall and MMIO builtins.">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-in">
+      <a class="brand" href="index.html" aria-label="VL Stack, exhibit page">
+        <span class="mark" aria-hidden="true">V</span>
+        <span><span class="brand-name">VL Stack</span><span class="brand-sub">vCPU · vGPU · V-lang · V-OS</span></span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a class="nav-link" href="index.html">Exhibit</a>
+        <a class="nav-link" href="architecture.html">Architecture</a>
+        <a class="nav-link" href="language.html" aria-current="page">Language</a>
+        <a class="nav-link" href="programs.html">Programs</a>
+        <a class="nav-link" href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="page-title" style="padding-bottom:56px">
+      <div class="wrap">
+        <div class="hero-grid">
+          <div class="hero-text rise">
+            <p class="kicker">The language</p>
+            <h1 id="page-title">V-lang: strict, small, exact.</h1>
+          </div>
+          <div class="hero-side rise-2">
+            <p class="lede">A strict, C-like systems language for a machine with no paging and no floating-point unit. It says what it means, converts nothing silently, and reaches hardware through explicit builtins. The kernel, the shell and every app on this site are written in it.</p>
+            <div class="hero-actions"><a class="button button-primary" href="index.html#compile">Run it in the compile panel</a></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="rules-title">
+      <div class="wrap">
+        <div class="split">
+          <div class="split-text">
+            <p class="eyebrow">The rules</p>
+            <h2 id="rules-title">No silent conversions</h2>
+            <p style="margin-top:14px">The habits that make V-lang predictable on a 32-bit machine:</p>
+            <ul class="check-list">
+              <li><strong>32-bit integers only</strong> — there is no floating point to convert to, because the vCPU has no FPU.</li>
+              <li><strong>No implicit conversions.</strong> If a value changes width or sign, the source says so.</li>
+              <li><strong>Pointers, structs and arrays</strong> are first-class — memory is described, not hidden.</li>
+              <li><strong><code>extern</code> builtins</strong> cover syscall and MMIO access, so hardware is reached by name.</li>
+              <li><strong>spark shaders</strong> are a straight-line arithmetic subset: the plasma fragment program is compiled to it at build time.</li>
+            </ul>
+          </div>
+          <div class="split-visual">
+            <pre class="code" aria-label="V-lang excerpt: printing fib(10) through memory-mapped UART output"><code><span class="cm">// the exhibit preset — compiled live</span>
+const UART_TX: u32 = 0x701000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+fn putu(n: i32) {
+    if n &gt;= 10 {
+        putu(n / 10);
+    }
+    putc((n % 10 + 48) as u8);
+}
+
+#[entry]
+fn main() -&gt; i32 {
+    var a: i32 = 0;
+    var b: i32 = 1;
+    for i in 0..10 {
+        let next: i32 = a + b;
+        a = b;
+        b = next;
+    }
+    puts("fib(10)=");
+    putu(a);
+    putc('\n');
+    return 0;
+}</code></pre>
+            <p class="small" style="margin-top:12px">The same preset sits in the <a href="index.html#compile">compile panel on the exhibit page</a>, byte for byte. Edit it there and compile it again.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" style="padding-top:0" aria-labelledby="shape-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Reading it</p>
+          <h2 id="shape-title">What the excerpt shows</h2>
+        </div>
+        <dl class="spec-rows">
+          <div class="spec-row"><dt>Hardware by address</dt><dd><code>UART_TX</code> is a constant address, and <code>mmio_write8</code> writes one byte there. Output is memory-mapped I/O, not a library call.</dd></div>
+          <div class="spec-row"><dt>Explicit casts</dt><dd><code>(n % 10 + 48) as u8</code> narrows in plain sight. Nothing widens, truncates or changes sign on its own.</dd></div>
+          <div class="spec-row"><dt>One entry point</dt><dd><code>#[entry] fn main() -&gt; i32</code> is where a program starts; it returns a status the runtime can report.</dd></div>
+          <div class="spec-row"><dt>Pointers and arrays</dt><dd><code>s: *u8</code> with <code>s[i]</code> indexing walks a NUL-terminated string the way the machine sees it.</dd></div>
+        </dl>
+        <div class="card" style="margin-top:32px;background:#111;color:#fff;border-color:#111">
+          <h3>Where it runs — and where it does not</h3>
+          <p style="color:#bcbcbc;margin-top:8px">The compile panel runs the host-side Rust V-lang compiler compiled to WebAssembly in the tab, producing a halt-mode session on the emulated vCPU. It is <strong style="color:#fff">not compiling inside V-OS</strong> — no kernel, shell, syscall or disk — and <strong style="color:#fff">nothing is saved</strong>. V-OS programs themselves are built into the disk image by the toolchain on the host. <a href="index.html#compile" style="color:#fff">Open the compile panel</a>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="closing">
+    <div class="wrap">
+      <p class="footer-word">Strict. Small.<br>Exact.</p>
+      <nav class="footer-links" aria-label="Site">
+        <a class="nav-link" href="index.html">Exhibit</a>
+        <a class="nav-link" href="architecture.html">Architecture</a>
+        <a class="nav-link" href="language.html" aria-current="page">Language</a>
+        <a class="nav-link" href="programs.html">Programs</a>
+        <a class="nav-link" href="proof.html">Proof</a>
+      </nav>
+      <p class="footer-line">The kernel, shell and apps inside the machine are V-lang compiled by the in-repo compiler. <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code> rebuilds the whole site.</p>
+    </div>
+  </footer>
+</body>
+</html>

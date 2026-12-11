@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- avoid-ai-design-ignore-file: K7 focus styles live in style.css -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proof — VL Stack</title>
+  <meta name="description" content="Determinism, native and wasm parity, and the clean-clone build commands for the VL Stack.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">VL Stack</a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="index.html">Exhibit</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html" aria-current="page">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="page-head">
+    <div class="wrap">
+      <div>
+        <h1>Same keystrokes, same machine.</h1>
+        <p class="standfirst">
+          The exhibit makes one testable promise: the machine has no host clock, no threads and no
+          randomness in it, so the same keystrokes always produce the same transcript, the same
+          framebuffer and the same instruction count. This page collects that promise, the numbers
+          that back it, and the commands that rebuild the whole thing from a clean clone.
+        </p>
+      </div>
+      <aside class="rating-plate" aria-label="Machine rating plate">
+        <p class="plate-title">Rating plate</p>
+        <dl>
+          <div class="row"><dt>Instruction budget</dt><dd>400,000,000</dd></div>
+          <div class="row"><dt>Canonical script</dt><dd>41,159,421 fetched</dd></div>
+          <div class="row"><dt>Framebuffer</dt><dd>640 × 480 RGBA8</dd></div>
+          <div class="row"><dt>Disk image</dt><dd>270 sectors, 8 files</dd></div>
+        </dl>
+      </aside>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <div class="proof-grid">
+      <div class="prose">
+        <h2>Determinism is a property, not a mood</h2>
+        <p>
+          The canonical script — the keystroke sequence the project uses as its reference run —
+          fetches 41,159,421 instructions. Run it again and you get that number again, the same
+          transcript again, and the same final frame. The session budget behind the meter is
+          400,000,000 fetched instructions, shown on the exhibit as a count and a percentage used.
+        </p>
+        <p>
+          This is what "nothing is pre-rendered" buys you. The pixels on the canvas are the
+          machine's framebuffer, copied out of wasm memory; the terminal text is its UART stream.
+          There is no host code standing in for the machine, and no recording being played back.
+        </p>
+
+        <h3>Nothing is faked</h3>
+        <ul>
+          <li>The kernel image and the disk image embedded in the wasm module are the exact files
+            <code>bash OS/build.sh</code> produces, and the loader validates them like the CLI
+            does.</li>
+          <li>The page drives the same step loop as the native runner: the timer advances from
+            retired instructions, GPU submits drain synchronously, and WFI fast-forwards the
+            timer. Native and wasm runs agree because they are the same machine logic.</li>
+          <li>Every demo app is V-lang source in the repository, compiled by the in-repo compiler
+            and running inside the emulated machine, including the plasma fragment shader.</li>
+        </ul>
+
+        <h3>Boundaries that stay stated</h3>
+        <ul>
+          <li>The compile panel runs the host-side Rust V-lang compiler compiled to WebAssembly in
+            the tab. It is not compiling inside V-OS, and nothing is saved.</li>
+          <li>Exhibit pacing slows snake and plasma to human speed in the browser. That slowing is
+            page-side only; guest timing is unchanged on the native runner.</li>
+          <li>Edit is RAM-only. Its dumps go to the terminal, never to disk, because VBFS is
+            read-only.</li>
+        </ul>
+
+        <h3>The workspace suite</h3>
+        <p>
+          At the time of writing, the workspace test suite stands at 573 passed, 0 failed and
+          2 ignored. The figure that matters for this page is the zero: the machine, the compiler
+          and the exhibit are covered by tests that run before anything is shipped to a browser.
+        </p>
+      </div>
+
+      <figure class="shot sheet">
+        <img src="assets/hero-poster.png" alt="Still capture of the running VL Stack exhibit" width="640" height="480">
+        <figcaption>
+          A brag capture of the current build, kept from the project assets. The live exhibit on
+          <a href="index.html">the first page</a> is the real machine, not this picture of one.
+        </figcaption>
+      </figure>
+    </div>
+
+    <section aria-labelledby="build-heading">
+      <h2 id="build-heading">From a clean clone to a running page</h2>
+      <p style="color: var(--muted); max-width: 70ch; margin-top: 0;">
+        Two commands build the kernel, the disk image and the static bundle. Serve the output
+        folder with any static file server and the exhibit is the whole deployment story:
+        one page set, one wasm module, no network requests after load.
+      </p>
+      <div class="build-steps">
+        <figure class="sheet">
+          <h3>Build the machine</h3>
+          <p>Kernel and disk image, exactly as the wasm module embeds them.</p>
+          <code>bash OS/build.sh</code>
+        </figure>
+        <figure class="sheet">
+          <h3>Build the exhibit</h3>
+          <p>The static browser bundle with its single wasm module.</p>
+          <code>bash Showcase/build.sh</code>
+        </figure>
+        <figure class="sheet">
+          <h3>Serve it</h3>
+          <p>Any static server over the output folder, for example:</p>
+          <code>python3 -m http.server</code>
+        </figure>
+      </div>
+    </section>
+
+    <section class="claim" aria-labelledby="proof-claim-heading">
+      <h2 id="proof-claim-heading">Why any of this exists</h2>
+      <blockquote>
+        <p>“I designed the ISA, the machine, the toolchain, the language, the GPU, the kernel, the
+        drivers, and the apps inside it — and you can boot it in your browser.”</p>
+      </blockquote>
+      <p style="color: var(--muted); margin-top: 1rem; max-width: 70ch;">
+        The claim is the founder's, and the exhibit is its evidence: boot the machine on
+        <a href="index.html">the first page</a>, run a program from
+        <a href="programs.html">the programs page</a>, and check that the count comes back the
+        same every time.
+      </p>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <nav aria-label="Site">
+        <a href="index.html">Exhibit</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html">Proof</a>
+      </nav>
+      <p>
+        One static page set and one <code>.wasm</code> file. No network requests after load, no
+        third-party scripts, no WASI. Built from the repository by
+        <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

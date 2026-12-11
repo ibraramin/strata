@@ -1,40 +1,38 @@
-# Builder notes — default rendition
+# default — round-2 builder notes
 
-Skill/manual: none (disciplined defaults, per assignment). Direction: a flat
-paper sheet the machine sits on — all dark surfaces belong to the machine
-(canvas bezel, UART, trace, compile output), so the live framebuffer is
-the only hero visual.
+## Design / IA
+- **Vision:** paper lab-bench. Warm paper sheets, ink rules, hard offset shadows,
+  serif display (Iowan/Palatino/Georgia stack) + system sans + mono labels;
+  the machine stays in dark instrument panels so the exhibit pops off the page.
+- **Pages:** `index` (hero + live machine + compile panel + fact strip),
+  `architecture` (redrawn stack SVG, facts unchanged + 4 spec tables + build steps),
+  `language` (5 rules + real fib excerpt annotated + link to `index.html#compile`),
+  `programs` (shell card + 6 typographic cards, each `index.html?app=<name>`),
+  `proof` (extra page: determinism, native↔wasm parity, honesty invariants,
+  clean-clone build commands) — invented beyond the minimum set.
+- Shared sticky nav + footer on every page; `aria-current="page"` per page.
 
-Decisions
-- Palette drawn from the machine, restated on paper: `--paper #f6f4ee`,
-  ink `#17191d`, one terminal green `#0e6b4a`. No gradients, glows,
-  shadows, or secondary hues.
-- Type: system serif (Iowan/Palatino/Georgia) for H1, section titles and
-  the claim quote; system sans for body; mono for kickers, pane heads,
-  meters and machine output. Hierarchy by size/weight, not boxes.
-- Hairlines replace boxes-within-boxes: sections open with a 2px ink rule;
-  panes are ruled sections, not cards; compile outputs separated by
-  whitespace + one rule under each head. Square corners throughout.
-- Diagram restyled monochrome (white boxes, ink labels, green only on the
-  vshow row/arrows); geometry, text and titles/desc untouched.
-- Buttons de-pilled: rectangle, 1px ink border, invert on hover;
-  Boot/Compile solid machine green. Motion = hover/press only, killed
-  under `prefers-reduced-motion`.
+## Conflicts + resolutions
+- Webfonts demanded by taste vs packet "no external requests": used local
+  system stacks only (serif/sans/mono) — zero requests after load.
+- No copied binary assets: program cards are typographic (key chips, numbers),
+  so nothing in `docs/assets/` was needed; no hotlinks anywhere.
+- Dark shipped theme vs light paper: kept canvas/terminal/trace/compile-output
+  dark (`#screen` pixelated, scales down) so the instrument reads as hardware.
 
-Removed vs current page: background radial gradients, screen-frame
-gradient + drop shadow, pill buttons, rounded cards, rainbow diagram
-fills, boxed inline code, `body { min-width: 360px }`, kicker nowrap hack.
+## Verification (staged beside Showcase/dist app.js+vshow.wasm, Playwright/Chromium)
+- [x] Index id contract: all 18 ids ×1, canvas 640×480/tabindex/aria-label,
+      6×`data-run` in order, `role="group"`, sibling `style.css`+`app.js`.
+- [x] `compile-source` preset byte-identical to shipped (511 chars, script-compared).
+- [x] Boot → shell prompt in terminal; Compile & run → `fib(10)=55` + assembly shown.
+- [x] `?app=plasma` autostart: running, ~850 sampled colours, canvas shot viewed.
+- [x] Programs cards: all 6 `?app=` links present; crawl: no missing internal targets.
+- [x] No external requests (network listener); other pages load no `app.js`.
+- [x] Desktop 1280 + 390px screenshots of all 5 pages, viewed; no h-overflow (DOM check).
+- [x] Contrast pairs ≥5.2:1; `:focus-visible` outlines; reduced-motion block kills motion.
 
-Contract (script-checked): every id/hook incl. canvas 640x480
-tabindex/aria-label, six `[data-run]` in order, three `aria-live`
-regions, controls `role="group"`, SVG text + stack titles, and the
-`compile-source` preset byte-identical to `Showcase/web/`. Only sibling
-`style.css`/`app.js` references; no external requests. No conflicts with
-the hard rules were hit — no webfonts/frameworks were wanted.
-
-Known defects / unverified
-- Not screenshotted by the builder (no browser tool here); harness
-  screenshots at desktop + 390px are the visual gate. Reasoned for both:
-  controls above canvas at <=760px, meters stack, grids go one column.
-- At ~761-1080px UART/trace sit side by side with unequal heights
-  (trace carries the extra note); reads as ruled columns, accepted.
+## Known defects / notes
+- One captured plasma frame landed between presents (blank canvas instant);
+  repeated sampling confirmed live frames — an app.js pacing trait, not a page defect.
+- Meter count wraps to two lines at narrow widths (column stacking on mobile).
+- Shots are evidence only in /var/tmp/opencode/shots/default-*.png (not shipped).

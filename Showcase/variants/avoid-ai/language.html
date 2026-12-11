@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- avoid-ai-design-ignore-file: K7 focus styles live in style.css -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Language — VL Stack</title>
+  <meta name="description" content="V-lang: a strict C-like systems language for the VL Stack, with the preset snippet from the live compile panel.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">VL Stack</a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="index.html">Exhibit</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html" aria-current="page">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="page-head">
+    <div class="wrap">
+      <div>
+        <h1>V-lang, the strict one.</h1>
+        <p class="standfirst">
+          V-lang is a strict, C-like systems language written for one 32-bit machine. The kernel,
+          the drivers and every app on <a href="programs.html">the programs page</a> are written in
+          it. This tour uses the exact preset that ships in
+          <a href="index.html#compile">the live compile panel</a>, so anything described here is
+          code you can run by scrolling back.
+        </p>
+      </div>
+      <aside class="rating-plate" aria-label="Machine rating plate">
+        <p class="plate-title">Rating plate</p>
+        <dl>
+          <div class="row"><dt>Instruction budget</dt><dd>400,000,000</dd></div>
+          <div class="row"><dt>Canonical script</dt><dd>41,159,421 fetched</dd></div>
+          <div class="row"><dt>Framebuffer</dt><dd>640 × 480 RGBA8</dd></div>
+          <div class="row"><dt>Disk image</dt><dd>270 sectors, 8 files</dd></div>
+        </dl>
+      </aside>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <div class="tour">
+      <section aria-labelledby="lang-numbers">
+        <h2 id="lang-numbers">Numbers are 32-bit, and conversions are your job</h2>
+        <div class="tour-body">
+          <p>
+            V-lang has 32-bit integers only. There are no floats and no wider integer types hiding
+            behind a <code>long</code>, because the machine word is 32 bits and the language
+            declines to pretend otherwise. Signed values use <code>i32</code>; the smaller types
+            you see in the preset, <code>u32</code> and <code>u8</code>, are widths of that same
+            integer family.
+          </p>
+          <p>
+            Nothing converts implicitly. Where a C compiler might quietly widen a value, V-lang
+            makes you write the cast. In the preset, <code>putu</code> turns a digit into a byte
+            with <code>(n % 10 + 48) as u8</code> — arithmetic first, conversion spelled out,
+            because the UART takes bytes.
+          </p>
+        </div>
+      </section>
+
+      <section aria-labelledby="lang-shape">
+        <h2 id="lang-shape">Pointers, structs and arrays, spelled out</h2>
+        <div class="tour-body">
+          <p>
+            The language gives you the pieces a systems program actually needs: pointers such as
+            <code>*u8</code>, structs, and arrays, with indexing you can reason about. The preset's
+            <code>puts</code> is the whole argument in miniature — a pointer to bytes, walked until
+            the terminating zero, one byte at a time.
+          </p>
+          <ul>
+            <li><code>while s[i] != 0</code> reads through a <code>*u8</code> until the string ends.</li>
+            <li><code>var i: u32 = 0;</code> declares a mutable counter with its type written down.</li>
+            <li><code>let next: i32 = a + b;</code> binds a value in the fib loop without pretending it can change.</li>
+          </ul>
+          <p>
+            Recursion is plain recursion. <code>putu</code> prints a number by calling itself on
+            the tens digit before printing the units, the oldest trick in the book, with no library
+            underneath it. V-lang ships no runtime comforts, so a 30-line program is complete
+            enough to print.
+          </p>
+        </div>
+      </section>
+
+      <section aria-labelledby="lang-builtins">
+        <h2 id="lang-builtins">The machine is reached through builtins</h2>
+        <div class="tour-body">
+          <p>
+            A V-lang program talks to hardware two ways. <code>extern</code> builtins expose the
+            syscall surface — console output, GPU submission, filesystem reads — as functions the
+            kernel provides. And memory-mapped device registers are reached directly, which is how
+            the preset's <code>putc</code> works:
+          </p>
+          <p>
+            <code>mmio_write8(UART_TX, c)</code> writes one byte to the UART transmit register at
+            <code>0x701000</code>. That single builtin is the entire output path of the preset
+            program. Every character the compile panel shows comes through it, then out of the
+            emulated UART, byte by byte.
+          </p>
+          <p>
+            The same pattern, scaled up, is how the kernel's drivers submit GPU commands and how
+            the shell reads the keyboard. There is no hidden platform layer to learn; the builtins
+            <em>are</em> the platform.
+          </p>
+        </div>
+      </section>
+
+      <section aria-labelledby="lang-spark">
+        <h2 id="lang-spark">Spark is the shader subset</h2>
+        <div class="tour-body">
+          <p>
+            Programs that draw through the GPU sometimes need per-pixel arithmetic, and that subset
+            of the language is spark: straight-line arithmetic, evaluated for each fragment. No
+            loops, no recursion, nothing that branches differently per pixel — a fixed sequence of
+            operations whose cost is known before it starts.
+          </p>
+          <p>
+            The plasma demo is the worked example. Its fragment shader is written as spark, compiled
+            to spark at build time, and uploaded through the GPU driver. On the
+            <a href="programs.html">programs page</a> you can run it; here it is enough to know
+            that the swirling frame is arithmetic, not a picture.
+          </p>
+        </div>
+      </section>
+
+      <section aria-labelledby="lang-preset">
+        <h2 id="lang-preset">The preset, in full</h2>
+        <div class="tour-body">
+          <figure class="code-sheet sheet">
+            <pre><code>const UART_TX: u32 = 0x701000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+fn putu(n: i32) {
+    if n &gt;= 10 {
+        putu(n / 10);
+    }
+    putc((n % 10 + 48) as u8);
+}
+
+#[entry]
+fn main() -&gt; i32 {
+    var a: i32 = 0;
+    var b: i32 = 1;
+    for i in 0..10 {
+        let next: i32 = a + b;
+        a = b;
+        b = next;
+    }
+    puts("fib(10)=");
+    putu(a);
+    putc('\n');
+    return 0;
+}</code></pre>
+            <figcaption>
+              The preset from the <a href="index.html#compile">compile panel</a>, unchanged. It
+              computes the tenth Fibonacci number, prints the label and the value through the UART,
+              and returns zero. Edit it on the exhibit page and the generated assembly appears
+              beside the output.
+            </figcaption>
+          </figure>
+          <p>
+            Two honesty notes travel with this snippet, because they are easy to blur. The compile
+            panel runs the host-side Rust V-lang compiler compiled to WebAssembly in your tab; it
+            is not compiling inside V-OS, and nothing is saved. The resulting program then runs on
+            the emulated vCPU in a halt-mode session — the small rt0-halt runtime, then HALT. No
+            kernel, shell, syscall or disk filesystem is involved in that second step.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <nav aria-label="Site">
+        <a href="index.html">Exhibit</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html">Proof</a>
+      </nav>
+      <p>
+        One static page set and one <code>.wasm</code> file. No network requests after load, no
+        third-party scripts, no WASI. Built from the repository by
+        <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

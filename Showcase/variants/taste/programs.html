@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="solid" data-motion="hover">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Programs — VL Stack</title>
+  <meta name="description" content="The programs that run inside the machine: shell, paint, snake, plasma, vtext, gputest and edit — each launchable live from this page.">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-in">
+      <a class="brand" href="index.html" aria-label="VL Stack, exhibit page">
+        <span class="mark" aria-hidden="true">V</span>
+        <span><span class="brand-name">VL Stack</span><span class="brand-sub">vCPU · vGPU · V-lang · V-OS</span></span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a class="nav-link" href="index.html">Exhibit</a>
+        <a class="nav-link" href="architecture.html">Architecture</a>
+        <a class="nav-link" href="language.html">Language</a>
+        <a class="nav-link" href="programs.html" aria-current="page">Programs</a>
+        <a class="nav-link" href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="page-title" style="padding-bottom:56px">
+      <div class="wrap">
+        <div class="hero-grid">
+          <div class="hero-text rise">
+            <p class="kicker">Inside the machine</p>
+            <h1 id="page-title">Seven programs. One machine.</h1>
+          </div>
+          <div class="hero-side rise-2">
+            <p class="lede">Every program below is V-lang running on the emulated vCPU and vGPU — nothing here is a recording. Pick one and it boots and launches on the exhibit page, with zero further clicks.</p>
+            <div class="hero-actions"><a class="button button-primary" href="index.html?app=plasma">Launch plasma now</a></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="all-title">
+      <div class="wrap">
+        <div class="split" style="margin-bottom:40px">
+          <div class="split-text">
+            <p class="eyebrow">The set</p>
+            <h2 id="all-title">From prompt to plasma</h2>
+            <p style="margin-top:14px">The shell is the prompt itself. The other six are what you run from it — drawing tests, a game, a shader, a reader and an editor that lives only in RAM.</p>
+            <p class="key-row"><span>Boot once, then</span> <kbd>help</kbd> <kbd>ls</kbd> <kbd>run &lt;app&gt;</kbd> <kbd>exit</kbd></p>
+          </div>
+          <figure class="poster-frame split-visual">
+            <img src="hero-poster.png" width="640" height="480" alt="Framebuffer captured from the running VL Stack machine">
+          </figure>
+        </div>
+
+        <div class="card-grid">
+          <article class="card">
+            <span class="tag tag-accent">The prompt</span>
+            <h3>shell</h3>
+            <p>The machine’s own prompt. Type a command, read the reply on the UART terminal.</p>
+            <ul>
+              <li><code>help</code>, <code>ls</code>, <code>cat /README</code>, <code>exit</code></li>
+              <li><code>run &lt;app&gt;</code> starts a program; a bare app name aliases <code>run</code></li>
+              <li>Line editing with backspace</li>
+            </ul>
+            <a class="launch-link" href="index.html">Open the exhibit shell</a>
+          </article>
+
+          <article class="card">
+            <span class="tag">GPU scenes</span>
+            <h3>paint</h3>
+            <p>Four deterministic GPU scenes drawn through the command ring on the vGPU.</p>
+            <ul>
+              <li>Keys <kbd>1</kbd>–<kbd>4</kbd>: fills, a line fan, a triangle sunburst, a sprite gallery</li>
+              <li><kbd>q</kbd> quits back to the shell</li>
+            </ul>
+            <a class="launch-link" href="index.html?app=paint">Launch paint</a>
+          </article>
+
+          <article class="card">
+            <span class="tag">Timer game</span>
+            <h3>snake</h3>
+            <p>A timer-paced game on the framebuffer, steering from the emulated keyboard queue.</p>
+            <ul>
+              <li><kbd>w</kbd><kbd>a</kbd><kbd>s</kbd><kbd>d</kbd> steer, <kbd>q</kbd> quits</li>
+              <li>Score is drawn on the framebuffer</li>
+              <li>Wall or self collision ends the game</li>
+            </ul>
+            <a class="launch-link" href="index.html?app=snake">Launch snake</a>
+          </article>
+
+          <article class="card">
+            <span class="tag tag-accent">Shader VM</span>
+            <h3>plasma</h3>
+            <p>The fragment shader is compiled to spark at build time, then uploaded via the GPU driver and shaded on the emulated GPU.</p>
+            <ul>
+              <li>Loops shading 640 × 480 frames until <kbd>q</kbd></li>
+              <li>Nothing is compiled at run time — the build produced the shader</li>
+            </ul>
+            <a class="launch-link" href="index.html?app=plasma">Launch plasma</a>
+          </article>
+
+          <article class="card">
+            <span class="tag">Reader</span>
+            <h3>vtext</h3>
+            <p>A paginated text reader showing <code>/README</code> from the read-only VBFS disk.</p>
+            <ul>
+              <li>26 rows per page</li>
+              <li>Space turns the page, <kbd>q</kbd> quits</li>
+            </ul>
+            <a class="launch-link" href="index.html?app=vtext">Launch vtext</a>
+          </article>
+
+          <article class="card">
+            <span class="tag">Proof run</span>
+            <h3>gputest</h3>
+            <p>A one-shot proof of the GPU command path through the driver.</p>
+            <ul>
+              <li>Exercises FILL, LINE, TRI and SHADE, then PRESENT</li>
+              <li>Exits 0 on its own — no keystroke needed</li>
+            </ul>
+            <a class="launch-link" href="index.html?app=gputest">Launch gputest</a>
+          </article>
+
+          <article class="card" style="grid-column:1/-1">
+            <span class="tag">Editor — RAM only</span>
+            <h3>edit</h3>
+            <p>An in-RAM text editor. <strong>RAM-only: nothing is saved to disk</strong> — VBFS is read-only, so a dump goes to the terminal and nowhere else.</p>
+            <div class="key-row"><kbd>F2</kbd><span>new scratch</span><kbd>F4</kbd><span>dump to terminal</span><kbd>Esc</kbd><span>quit-confirm</span></div>
+            <a class="launch-link" href="index.html?app=edit">Launch edit</a>
+          </article>
+        </div>
+
+        <p class="small" style="margin-top:24px">Exhibit pacing slows snake and plasma to human speed in the browser; guest timing is unchanged on the native runner. Every launch link boots the same machine on the exhibit page.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="closing">
+    <div class="wrap">
+      <p class="footer-word">Pick one.<br>It boots itself.</p>
+      <nav class="footer-links" aria-label="Site">
+        <a class="nav-link" href="index.html">Exhibit</a>
+        <a class="nav-link" href="architecture.html">Architecture</a>
+        <a class="nav-link" href="language.html">Language</a>
+        <a class="nav-link" href="programs.html" aria-current="page">Programs</a>
+        <a class="nav-link" href="proof.html">Proof</a>
+      </nav>
+      <p class="footer-line">All seven programs are V-lang source in this repository, compiled by the in-repo compiler and executed on the emulated machine. No network requests after load.</p>
+    </div>
+  </footer>
+</body>
+</html>

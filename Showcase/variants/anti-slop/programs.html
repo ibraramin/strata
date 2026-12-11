@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Programs: VL Stack</title>
+  <meta name="description" content="The programs that run inside the machine: shell, paint, snake, plasma, vtext, gputest and edit, each launchable from this page.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="brand" href="index.html">VL Stack</a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="index.html">Machine</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html" aria-current="page">Programs</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="prog-top">
+      <div class="intro">
+        <h1>Programs inside the machine</h1>
+        <p class="lede">Seven programs, all V-lang, all running on the emulated vCPU. Each launch link
+        boots the machine and starts that program with no further clicks. The shell is the prompt you
+        land on when no program is named.</p>
+      </div>
+
+      <figure class="capture">
+        <img src="hero-poster.png" width="640" height="480" alt="Plasma shader frame from a capture of the current build">
+        <figcaption>Plasma frame from a capture of the current build. The live machine is on the
+        <a href="index.html">machine page</a>; nothing here is a recording of the programs below.</figcaption>
+      </figure>
+    </div>
+
+    <div class="program-rows">
+      <article class="program-row">
+        <h2>shell</h2>
+        <p>The prompt itself. <code>help</code> lists commands, <code>ls</code> shows the eight files
+        on the disk, <code>cat /README</code> prints the readme, <code>run &lt;app&gt;</code> starts a
+        program (a bare program name works too), and <code>exit</code> halts the machine with status 0.
+        Line editing supports backspace.</p>
+        <p class="keys"><span>Try typing</span>help, ls, cat /README</p>
+        <a class="paper-btn" href="index.html">Boot to the shell</a>
+        <pre class="shell-sample" aria-label="Example shell commands"><span class="prompt">v-os&gt;</span> help
+<span class="prompt">v-os&gt;</span> ls
+<span class="prompt">v-os&gt;</span> cat /README
+<span class="prompt">v-os&gt;</span> run vtext
+<span class="prompt">v-os&gt;</span> exit</pre>
+      </article>
+
+      <article class="program-row">
+        <h2>paint</h2>
+        <p>Four deterministic GPU scenes: colour fills, a line fan, a triangle sunburst, and a sprite
+        gallery. The same key always draws the same scene, because the machine has no randomness.</p>
+        <p class="keys"><span>Keys</span>1, 2, 3, 4 scenes; q quits</p>
+        <a class="paper-btn primary" href="index.html?app=paint">Run paint</a>
+      </article>
+
+      <article class="program-row">
+        <h2>snake</h2>
+        <p>Timer-paced snake. The score is drawn on the framebuffer, and hitting a wall or your own
+        trail ends the game. Pacing on this page is slowed to human speed; guest timing is unchanged
+        on the native runner.</p>
+        <p class="keys"><span>Keys</span>w a s d steer; q quits</p>
+        <a class="paper-btn primary" href="index.html?app=snake">Run snake</a>
+      </article>
+
+      <article class="program-row">
+        <h2>plasma</h2>
+        <p>A fragment shader compiled to spark at build time and uploaded through the GPU driver. It
+        shades frames in a loop until you quit. This is the fastest way to see the GPU earn its keep:
+        every pixel is computed on the emulated shader VM.</p>
+        <p class="keys"><span>Keys</span>q quits</p>
+        <a class="paper-btn primary" href="index.html?app=plasma">Run plasma</a>
+      </article>
+
+      <article class="program-row">
+        <h2>vtext</h2>
+        <p>A paginated text reader showing <code>/README</code> from the disk, 26 rows to a page.</p>
+        <p class="keys"><span>Keys</span>space next page; q quits</p>
+        <a class="paper-btn primary" href="index.html?app=vtext">Run vtext</a>
+      </article>
+
+      <article class="program-row">
+        <h2>gputest</h2>
+        <p>A one-shot proof of the driver path: FILL, LINE, TRI and SHADE submitted through the GPU
+        driver, then PRESENT. It exits 0 on its own when the frame is done.</p>
+        <p class="keys"><span>Keys</span>none needed, it exits by itself</p>
+        <a class="paper-btn primary" href="index.html?app=gputest">Run gputest</a>
+      </article>
+
+      <article class="program-row">
+        <h2>edit</h2>
+        <p>An in-RAM text editor. <code>F2</code> starts a new scratch buffer, <code>F4</code> dumps
+        the buffer to the terminal. <span class="warn-line">RAM only: nothing is saved to disk,
+        because VBFS is read-only.</span> Esc asks you to confirm before quitting.</p>
+        <p class="keys"><span>Keys</span>F2 new scratch; F4 dump to terminal; Esc quit-confirm</p>
+        <a class="paper-btn primary" href="index.html?app=edit">Run edit</a>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <nav class="foot-nav" aria-label="Site, footer">
+        <a href="index.html">Machine</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html">Programs</a>
+      </nav>
+      <p>Disk image: 270 sectors, 8 files. The same keystrokes always produce the same transcript,
+      framebuffer and instruction count.</p>
+    </div>
+  </footer>
+</body>
+</html>

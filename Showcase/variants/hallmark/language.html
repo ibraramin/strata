@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Language: VL Stack</title>
+  <meta name="description" content="A tour of V-lang: a strict C-like systems language for the VL Stack, with 32-bit integers, explicit types and extern builtins.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">VL Stack</a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="index.html">Live machine</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html" aria-current="page">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <h1>Language</h1>
+      <p class="lead">V-lang is a strict, C-like systems language. It looks familiar on purpose, and it refuses the conveniences that hide machine width, conversion and control.</p>
+    </div>
+
+    <section class="section two-col" aria-label="Language rules">
+      <div class="prose">
+        <h2>The rules</h2>
+        <ul>
+          <li><strong>32-bit integers only.</strong> The machine word is 32 bits, and the language types say so. There is no wider default integer to fall back on.</li>
+          <li><strong>No implicit conversions.</strong> If a value has to change type or width, the source says so with an explicit cast.</li>
+          <li><strong>Pointers, structs and arrays</strong> are first-class. Low-level layout is written out, not inferred.</li>
+          <li><strong><code>extern</code> builtins</strong> reach the machine directly: system calls and memory-mapped device writes are declared in the language and called like functions.</li>
+          <li><strong>One entry point.</strong> The <code>#[entry]</code> function is where a program starts.</li>
+        </ul>
+      </div>
+      <div class="prose">
+        <h2>The shader subset</h2>
+        <p>Spark is the fragment shader language for the vGPU. It is a straight-line arithmetic subset: expressions over the pixel being shaded, with no loops to hide cost in. Plasma is written in spark, compiled to spark bytecode at build time, and uploaded to the GPU through the driver at run time.</p>
+        <p>That split is the point. The language subset matches what the small shader VM can actually retire, so a program that compiles is a program the GPU can run.</p>
+      </div>
+    </section>
+
+    <section class="section" aria-label="Preset example">
+      <div class="section-head">
+        <h2>A real program, running on this site</h2>
+        <p class="lead">This is the preset in the compile panel. It writes to the UART by memory-mapped output, one byte at a time.</p>
+      </div>
+      <figure class="plain">
+        <pre class="listing">const UART_TX: u32 = 0x701000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+fn putu(n: i32) {
+    if n >= 10 {
+        putu(n / 10);
+    }
+    putc((n % 10 + 48) as u8);
+}
+
+#[entry]
+fn main() -&gt; i32 {
+    var a: i32 = 0;
+    var b: i32 = 1;
+    for i in 0..10 {
+        let next: i32 = a + b;
+        a = b;
+        b = next;
+    }
+    puts("fib(10)=");
+    putu(a);
+    putc('\n');
+    return 0;
+}</pre>
+        <figcaption class="figcap">Read it for the explicit types: <code>u32</code> for the device address, <code>u8</code> for one transmitted byte, <code>i32</code> for the arithmetic, and a cast only where the source asks for one.</figcaption>
+      </figure>
+      <div class="two-col prose">
+        <div>
+          <h3>What the types are doing</h3>
+          <p>The UART register address is a <code>u32</code> because it is a machine address. A character is a <code>u8</code> because the device takes a byte. The cast from <code>i32</code> to <code>u8</code> is written in the source, at the exact place the width changes.</p>
+        </div>
+        <div>
+          <h3>Where it runs</h3>
+          <p>The compile panel runs the host-side Rust compiler, compiled to WebAssembly, in this tab. The output is a halt-mode session on the emulated vCPU. It is not compiling inside V-OS, and nothing is saved.</p>
+          <p><a class="btn btn-primary" href="index.html#compile">Open the compile panel</a></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section prose" aria-label="Language and machine">
+      <h2>Built for this machine, not adapted to it</h2>
+      <p>The kernel, drivers and every app on the <a href="programs.html">Programs page</a> are V-lang source in this repository, compiled by the in-repo compiler. The language has no garbage collector, no hidden allocation and no floating point, because the vCPU has none of those either.</p>
+      <p>Compiling a snippet on the live page runs the same compiler that builds the apps, in halt mode, on the same emulated CPU that boots V-OS.</p>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <p class="foot-title">VL Stack</p>
+      <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI. Built by <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.</p>
+    </div>
+  </footer>
+</body>
+</html>

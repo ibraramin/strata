@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture: VL Stack</title>
+  <meta name="description" content="How the VL Stack fits together: vCPU, vGPU, V-OS and the toolchain, from apps down to the WebAssembly module.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">VL Stack</a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="index.html">Live machine</a>
+        <a href="architecture.html" aria-current="page">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <h1>Architecture</h1>
+      <p class="lead">Four parts, one machine. Apps written in V-lang run on V-OS, which runs on the vCPU and vGPU. The toolchain builds the image, and a small WebAssembly module carries the whole machine to this page.</p>
+    </div>
+
+    <section class="section" aria-label="Stack diagram">
+      <figure class="plain diagram fig">
+        <svg viewBox="0 0 720 470" role="img" aria-labelledby="stack-title stack-desc">
+          <title id="stack-title">The VL Stack, top to bottom</title>
+          <desc id="stack-desc">Applications written in V-lang run on V-OS; V-lang and vasm produce
+            the image; vCPU with devices and vGPU execute it; vshow exposes the whole machine as a
+            WebAssembly module to this page.</desc>
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead"></path>
+            </marker>
+          </defs>
+
+          <rect x="150" y="10" width="420" height="58" class="box b-app"></rect>
+          <text x="360" y="34" class="label" text-anchor="middle">apps: V-lang</text>
+          <text x="360" y="52" class="sub" text-anchor="middle">paint · snake · plasma · vtext · gputest · edit · shell</text>
+
+          <line x1="360" y1="68" x2="360" y2="94" class="edge" marker-end="url(#arrow)"></line>
+
+          <rect x="150" y="96" width="420" height="62" class="box b-os"></rect>
+          <text x="360" y="121" class="label" text-anchor="middle">V-OS kernel: V-lang + trap shims</text>
+          <text x="360" y="140" class="sub" text-anchor="middle">scheduler · VBFS · syscalls · console · drivers</text>
+
+          <line x1="360" y1="158" x2="360" y2="184" class="edge" marker-end="url(#arrow)"></line>
+
+          <rect x="150" y="186" width="420" height="58" class="box b-tool"></rect>
+          <text x="360" y="210" class="label" text-anchor="middle">toolchain: Rust host</text>
+          <text x="360" y="228" class="sub" text-anchor="middle">vlang → vasm → .vbin image</text>
+
+          <line x1="360" y1="244" x2="360" y2="270" class="edge" marker-end="url(#arrow)"></line>
+
+          <rect x="40" y="272" width="300" height="104" class="box b-cpu"></rect>
+          <text x="190" y="298" class="label" text-anchor="middle">vCPU + bus</text>
+          <text x="190" y="318" class="sub" text-anchor="middle">32-bit RISC · machine mode</text>
+          <text x="190" y="336" class="sub" text-anchor="middle">timer · UART · keyboard · disk</text>
+          <text x="190" y="354" class="sub" text-anchor="middle">4 MiB RAM · trap engine</text>
+
+          <rect x="380" y="272" width="300" height="104" class="box b-gpu"></rect>
+          <text x="530" y="298" class="label" text-anchor="middle">vGPU</text>
+          <text x="530" y="318" class="sub" text-anchor="middle">framebuffer + command ring</text>
+          <text x="530" y="336" class="sub" text-anchor="middle">spark fragment VM</text>
+          <text x="530" y="354" class="sub" text-anchor="middle">FILL · LINE · TRI · SPRITE · SHADE</text>
+
+          <line x1="190" y1="376" x2="300" y2="408" class="edge" marker-end="url(#arrow)"></line>
+          <line x1="530" y1="376" x2="420" y2="408" class="edge" marker-end="url(#arrow)"></line>
+
+          <rect x="150" y="410" width="420" height="50" class="box b-wasm"></rect>
+          <text x="360" y="432" class="label" text-anchor="middle">vshow: wasm32, raw C ABI</text>
+          <text x="360" y="450" class="sub" text-anchor="middle">this page · no bindgen · no network</text>
+        </svg>
+      </figure>
+      <p class="small-note">Arrows point at what provides the service below. The kernel image and disk image embedded in the wasm module are the exact files <code>bash OS/build.sh</code> produces, and the loader validates them like the CLI does.</p>
+
+      <div class="dim-wrap" aria-label="Framebuffer width">
+        <p class="dim-value">640 × 480 <span class="num">RGBA8</span></p>
+        <div class="dim" aria-hidden="true"></div>
+        <div class="dim-ends"><span>0 px</span><span>640 px</span></div>
+        <p class="dim-caption">The framebuffer the vGPU presents. The canvas on the <a href="index.html">live machine</a> shows these pixels directly.</p>
+      </div>
+    </section>
+
+    <section class="section" aria-label="Register of parts">
+      <div class="section-head">
+        <h2>The register</h2>
+        <p class="lead">Each part on one line of the drawing, with the facts that define it.</p>
+      </div>
+
+      <div class="register-wrap">
+      <table class="register">
+        <caption>vCPU: the processor</caption>
+        <thead><tr><th scope="col">Fact</th><th scope="col">Detail</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Instruction set</th><td>Custom 32-bit, fixed-width RISC. Machine mode only. No paging and no floating-point unit.</td></tr>
+          <tr><th scope="row">Memory</th><td>4 MiB of RAM on the bus, shared with memory-mapped devices.</td></tr>
+          <tr><th scope="row">Devices</th><td>Timer, UART, keyboard and disk, reached through the bus. The terminal on the live page is the UART stream.</td></tr>
+          <tr><th scope="row">Traps</th><td>A trap engine takes exceptions and system calls into the kernel. The trace pane shows each step the CPU retires.</td></tr>
+        </tbody>
+      </table>
+      </div>
+
+      <div class="register-wrap">
+      <table class="register">
+        <caption>vGPU: the graphics processor</caption>
+        <thead><tr><th scope="col">Fact</th><th scope="col">Detail</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Framebuffer</th><td><span class="num">640 × 480</span> RGBA8, presented to the page canvas.</td></tr>
+          <tr><th scope="row">Command ring</th><td>A synchronous 32-byte command ring. The driver writes a command and the GPU drains it before returning. Commands are FILL, LINE, TRI, SPRITE, SHADE and PRESENT.</td></tr>
+          <tr><th scope="row">Shader VM</th><td>The spark fragment shader VM runs per-pixel programs. Plasma is compiled to spark at build time and uploaded through the GPU driver.</td></tr>
+        </tbody>
+      </table>
+      </div>
+
+      <div class="register-wrap">
+      <table class="register">
+        <caption>V-OS: the operating system</caption>
+        <thead><tr><th scope="col">Fact</th><th scope="col">Detail</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Address space</th><td>One single address space for kernel and apps. No paging, because the CPU has none.</td></tr>
+          <tr><th scope="row">App slots</th><td>8 app slots of 64 KiB each.</td></tr>
+          <tr><th scope="row">Scheduling</th><td>Preemptive round-robin, in 10-tick slices.</td></tr>
+          <tr><th scope="row">Filesystem</th><td>VBFS is a read-only, flat filesystem. The disk image holds 270 sectors and 8 files. Nothing writes to it, which is why the editor is RAM-only.</td></tr>
+          <tr><th scope="row">Syscalls</th><td>The syscall surface covers console output and input, GPU submission, and filesystem reads. Drivers for the UART, keyboard, timer, disk and GPU sit below it.</td></tr>
+          <tr><th scope="row">Shell</th><td>The shell is an app like the others. It reads lines from the keyboard device and writes to the UART.</td></tr>
+        </tbody>
+      </table>
+      </div>
+
+      <div class="register-wrap">
+      <table class="register">
+        <caption>Toolchain and wasm module</caption>
+        <thead><tr><th scope="col">Fact</th><th scope="col">Detail</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Build path</th><td>V-lang source goes through <code>vlang</code> and <code>vasm</code> to a <code>.vbin</code> image. The loader checks the image before it runs.</td></tr>
+          <tr><th scope="row">WebAssembly module</th><td><code>vshow</code> compiles the machine to a wasm32 module with a raw C ABI. It exports thirteen machine functions and nine compile functions, and imports nothing.</td></tr>
+          <tr><th scope="row">No glue layer</th><td>No wasm-bindgen and no JS library beyond copying byte ranges out of linear memory. A static file server is the whole deployment.</td></tr>
+          <tr><th scope="row">Build commands</th><td><code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>, then serve <code>Showcase/dist/</code> with any static server.</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </section>
+
+    <section class="section prose" aria-label="What to try">
+      <h2>What to try next</h2>
+      <p>Boot the machine and read the trace while a program runs. The step log and the fetched-instruction meter are the same execution seen from two sides.</p>
+      <p><a class="btn btn-primary" href="index.html">Boot the machine</a></p>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <p class="foot-title">VL Stack</p>
+      <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI. Built by <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.</p>
+    </div>
+  </footer>
+</body>
+</html>

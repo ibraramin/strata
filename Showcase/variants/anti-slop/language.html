@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Language: VL Stack</title>
+  <meta name="description" content="A tour of V-lang, the strict C-like systems language the kernel, drivers, apps and shaders are written in.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="brand" href="index.html">VL Stack</a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="index.html">Machine</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html" aria-current="page">Language</a>
+        <a href="programs.html">Programs</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="intro">
+      <h1>V-lang</h1>
+      <p class="lede">A strict, C-like systems language. The kernel, the drivers, the apps and the
+      plasma shader are all written in it, and the same compiler is compiled to WebAssembly for the
+      compile panel on the <a href="index.html#compile">machine page</a>.</p>
+    </div>
+
+    <div class="prose">
+      <h2>The rules that shape the code</h2>
+      <ul class="rule-list">
+        <li><strong>32-bit integers only.</strong> There is no floating point in the language or the
+        machine, so arithmetic is integer arithmetic everywhere, shaders included.</li>
+        <li><strong>No implicit conversions.</strong> A conversion is written out, for example
+        <code>(n % 10 + 48) as u8</code>, so narrowings and sign changes are visible at the call site.</li>
+        <li><strong>Pointers, structs and arrays are explicit.</strong> Indexing a byte pointer walks
+        a string the way the preset below does, with the zero byte as the end marker.</li>
+        <li><strong>Hardware is reached through <code>extern</code> builtins.</strong> Syscalls,
+        memory-mapped device registers and the GPU driver entry points are declared, not magic.</li>
+        <li><strong>One entry point.</strong> <code>#[entry]</code> marks <code>main</code>, which
+        returns an <code>i32</code> status.</li>
+      </ul>
+
+      <h2>From the preset on the machine page</h2>
+      <p>This is the tail of the snippet loaded in the compile panel. It computes Fibonacci numbers in
+      a loop, prints the result to the UART by memory-mapped write, and returns 0.</p>
+      <pre class="excerpt">#[entry]
+fn main() -&gt; i32 {
+    var a: i32 = 0;
+    var b: i32 = 1;
+    for i in 0..10 {
+        let next: i32 = a + b;
+        a = b;
+        b = next;
+    }
+    puts("fib(10)=");
+    putu(a);
+    putc('\n');
+    return 0;
+}</pre>
+      <p>Edit the full snippet and run it on the <a href="index.html#compile">compile panel</a>. The
+      compiler running there is the host-side Rust compiler compiled to WebAssembly. It is not
+      compiling inside V-OS: no kernel, shell, syscall or disk filesystem is involved, and nothing
+      is saved. The result runs as a halt-mode session on the emulated vCPU.</p>
+
+      <h2>Output below the language</h2>
+      <p>V-lang compiles to assembly for the assembler (<code>vasm</code>), which produces the
+      <code>.vbin</code> image the loader checks and runs. The compile panel shows all three stages
+      it can: program output on the UART, compiler diagnostics, and the generated assembly.</p>
+
+      <h2>spark, the shader subset</h2>
+      <p>The GPU fragment shader is a separate, smaller language surface for the spark VM. It is
+      straight-line arithmetic per pixel: no loops, no calls into the kernel. The plasma program
+      writes its shader in spark, the build compiles it, and the GPU driver uploads it at run time.
+      See <a href="programs.html">Programs</a> for what that looks like frame by frame, and
+      <a href="architecture.html">Architecture</a> for where the VM sits.</p>
+
+      <h2>What to notice when you read the preset</h2>
+      <ul class="rule-list">
+        <li><code>mmio_write8(UART_TX, c)</code> is the whole output path. A byte store to a device
+        address is how text reaches the terminal.</li>
+        <li><code>putu</code> recurses to print digits most-significant first, and converts each digit
+        with an explicit <code>as u8</code> cast.</li>
+        <li>Types are written on every binding: <code>var i: u32 = 0</code>, <code>let next: i32</code>.
+        The compiler does not infer its way around a missing type.</li>
+      </ul>
+      <p><a class="paper-btn primary" href="index.html#compile">Open the compile panel</a></p>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <nav class="foot-nav" aria-label="Site, footer">
+        <a href="index.html">Machine</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html">Programs</a>
+      </nav>
+      <p>One static page set and one <code>.wasm</code> file. No network requests after load.</p>
+    </div>
+  </footer>
+</body>
+</html>

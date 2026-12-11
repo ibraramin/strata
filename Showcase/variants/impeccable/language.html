@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Language — VL Stack</title>
+  <meta name="description" content="The V-lang tour: a strict C-like systems language for a 32-bit RISC machine, with extern syscall and MMIO builtins and the spark shader subset.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="wrap">
+      <a class="wordmark" href="index.html" aria-label="VL Stack exhibit home"><span class="mark" aria-hidden="true"></span><span>VL STACK</span></a>
+      <nav aria-label="Site">
+        <ul class="nav-links">
+          <li><a href="index.html">Exhibit</a></li>
+          <li><a href="architecture.html">Architecture</a></li>
+          <li><a href="language.html" aria-current="page">Language</a></li>
+          <li><a href="programs.html">Programs</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="page-head">
+      <h1>A strict C-like language for a machine with no spare parts.</h1>
+      <p class="lede">V-lang is the language the kernel, the drivers and every app on the exhibit are written in. It compiles ahead of time — on the Rust host toolchain, through vasm, into the machine image — and it is deliberately small: everything the machine cannot do, the language refuses to pretend.</p>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <div class="sheet-grid">
+      <section class="sheet" aria-labelledby="types-title">
+        <div class="sheet-head"><span class="tag">Types</span><h2 id="types-title">Integers, and nothing implicit</h2></div>
+        <div class="sheet-body">
+          <p><strong style="color:var(--ks-ink)">32-bit integers only.</strong> There is no floating point in the language because there is none in the machine — no FPU, no paging cleverness to hide behind.</p>
+          <p><strong style="color:var(--ks-ink)">No implicit conversions.</strong> Width and signedness changes are written out, every time: <code>(n % 10 + 48) as u8</code> in the preset below is a cast the programmer chose, not one the compiler slipped in. If a value needs to cross a boundary, the source says so.</p>
+        </div>
+      </section>
+
+      <section class="sheet" aria-labelledby="pointers-title">
+        <div class="sheet-head"><span class="tag">Data</span><h2 id="pointers-title">Pointers, structs, arrays</h2></div>
+        <div class="sheet-body">
+          <p>The data model is the machine's: <strong style="color:var(--ks-ink)">pointers</strong> with explicit arithmetic, <strong style="color:var(--ks-ink)">structs</strong> laid out in memory order, and <strong style="color:var(--ks-ink)">arrays</strong> indexed directly — <code>s[i]</code> walks a string byte by byte in the preset.</p>
+          <p>One flat address space means a pointer is just a number you are responsible for. The kernel's drivers, the framebuffer writes and the command ring are all ordinary V-lang operating on ordinary addresses.</p>
+        </div>
+      </section>
+
+      <section class="sheet" aria-labelledby="extern-title">
+        <div class="sheet-head"><span class="tag">Boundary</span><h2 id="extern-title"><code>extern</code> builtins: syscalls &amp; MMIO</h2></div>
+        <div class="sheet-body">
+          <p>Where V-lang touches the machine, it says so at the boundary. <code>extern</code> declares the builtins that reach out: <strong style="color:var(--ks-ink)">syscalls</strong> into V-OS (console, GPU, filesystem) and <strong style="color:var(--ks-ink)">MMIO</strong> accesses to device registers.</p>
+          <p>The preset's whole output path is one MMIO builtin: <code>mmio_write8(UART_TX, c)</code> writes a byte to the UART at <code>0x701000</code>. That is the terminal on the exhibit — there is no host print hiding behind it.</p>
+        </div>
+      </section>
+
+      <section class="sheet" aria-labelledby="spark-title">
+        <div class="sheet-head"><span class="tag">Shader</span><h2 id="spark-title">Spark: the shader subset</h2></div>
+        <div class="sheet-body">
+          <p>Fragment shaders are written in a spark subset of the language and compiled to spark at build time, then uploaded through the GPU driver. Plasma is the running example — you can <a href="programs.html">launch it from the programs page</a>.</p>
+          <p>The subset is <strong style="color:var(--ks-ink)">straight-line arithmetic</strong>: compute a value per pixel from position and uniforms, in order, with no loops to bound and no branches to mispredict on a machine that has neither to spare.</p>
+        </div>
+      </section>
+    </div>
+
+    <section class="section-gap" aria-labelledby="preset-title">
+      <h2 class="section-title" id="preset-title">The preset, verbatim</h2>
+      <div class="well">
+        <div class="well-head">V-lang — the compile panel preset (fib)</div>
+        <pre><code>const UART_TX: u32 = 0x701000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+fn putu(n: i32) {
+    if n &gt;= 10 {
+        putu(n / 10);
+    }
+    putc((n % 10 + 48) as u8);
+}
+
+#[entry]
+fn main() -&gt; i32 {
+    var a: i32 = 0;
+    var b: i32 = 1;
+    for i in 0..10 {
+        let next: i32 = a + b;
+        a = b;
+        b = next;
+    }
+    puts("fib(10)=");
+    putu(a);
+    putc('\n');
+    return 0;
+}</code></pre>
+      </div>
+      <div class="cols">
+        <div class="prose">
+          <p>Read it as a parts list. A constant names the UART address. <code>putc</code> is one MMIO write. <code>puts</code> walks a pointer until the NUL byte. <code>putu</code> recurses to print most-significant digits first, and its <code>as u8</code> cast is the visible price of the no-implicit-conversions rule. <code>#[entry] main</code> returns an <code>i32</code> exit status.</p>
+          <p>Nothing here is illustrative pseudo-code. This exact source is loaded into the compile panel, and <a href="index.html#compile">the panel is one click from here</a>.</p>
+        </div>
+        <div class="callout">
+          <p style="margin:0"><strong>Where it runs.</strong> The compile panel runs the host-side Rust V-lang compiler compiled to WebAssembly in the tab, producing a halt-mode session on the emulated vCPU. It is <strong>not compiling inside V-OS</strong> — no kernel, shell, syscall or disk — and <strong>nothing is saved</strong>. The exhibit's boot path (kernel, VBFS disk, shell, apps) is the other half of the machine, on the <a href="index.html">exhibit page</a>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot wrap">
+    <nav class="foot-nav" aria-label="Site">
+      <a href="index.html">Exhibit</a><a href="architecture.html">Architecture</a><a href="language.html">Language</a><a href="programs.html">Programs</a>
+    </nav>
+    <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI. Built by <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.</p>
+  </footer>
+</body>
+</html>

@@ -920,4 +920,14 @@ window.addEventListener('keydown', (event) => {
   }
 });
 
+// Deep-link autostart (?app=plasma, used by the Programs-page cards): validate
+// against the canonical app list, then replay through the normal pre-load
+// pending-run path (bootPage re-clicks the button once the module is ready).
+// Missing/unknown values are ignored — plain index.html behaves as before.
+const autostartApp = new URLSearchParams(location.search).get('app');
+if (autostartApp && CANONICAL_APPS.includes(autostartApp)) {
+  pendingRunApp = autostartApp;
+  bootRequested = true;
+}
+
 bootPage();

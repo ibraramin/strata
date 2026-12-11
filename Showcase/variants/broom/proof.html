@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proof · VL Stack</title>
+  <meta name="description" content="The locked counts behind the exhibit: instruction budget, the canonical script, the disk image, the test suite, and the build commands.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap head-row">
+      <a class="wordmark" href="index.html">VL Stack</a>
+      <nav class="site-nav" aria-label="Site pages">
+        <ul>
+          <li><a href="index.html">Exhibit</a></li>
+          <li><a href="architecture.html">Architecture</a></li>
+          <li><a href="language.html">Language</a></li>
+          <li><a href="programs.html">Programs</a></li>
+          <li><a href="proof.html" aria-current="page">Proof</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap">
+      <div class="page-head">
+        <h1>Proof: the counts, and how to rebuild them</h1>
+        <p class="lede">Every number below is a locked fact of the shipped build. Run the same
+          commands from a clean clone and the same machine boots.</p>
+      </div>
+
+      <section class="section" aria-label="the counts">
+        <dl class="proof-list">
+          <div class="card"><dt>Session instruction budget</dt><dd>400,000,000</dd><p>Fetched instructions per session. The exhibit meter shows the count and the percentage used.</p></div>
+          <div class="card"><dt>Canonical script, fetched instructions</dt><dd>41,159,421</dd><p>The fixed keystroke script, replayed on this machine, lands on this count every time.</p></div>
+          <div class="card"><dt>Framebuffer</dt><dd>640 × 480</dd><p>RGBA8 pixels, drawn by the vGPU into the canvas you see on the exhibit page.</p></div>
+          <div class="card"><dt>Disk image</dt><dd>270 sectors</dd><p>8 files on a read-only VBFS volume: the kernel image, the apps and the README the shell reads.</p></div>
+          <div class="card"><dt>Workspace tests</dt><dd>573 passed</dd><p>573 passed, 0 failed, 2 ignored in the workspace suite at the time of writing.</p></div>
+          <div class="card"><dt>Browser module surface</dt><dd>13 + 9</dd><p>Thirteen machine functions plus nine compile functions in the raw C ABI. The module imports nothing.</p></div>
+        </dl>
+      </section>
+
+      <section class="section" aria-label="determinism">
+        <div class="section-head">
+          <h2>Determinism: same keystrokes, same result</h2>
+          <p>There is no host clock, no thread and no randomness in the machine. The timer advances
+            from retired instructions, GPU submits drain synchronously, and a WFI wake-up
+            fast-forwards the timer by a fixed rule. So the same keystrokes always produce the same
+            UART transcript, the same framebuffer and the same instruction count, in the browser and
+            on the native runner.</p>
+        </div>
+        <div class="prose">
+          <p>Two honest exceptions, both page-side. Exhibit pacing slows snake and plasma to human
+            speed in the browser only; guest timing is unchanged on the native runner. And the editor
+            is RAM-only: F4 dumps go to the terminal, never to disk, because VBFS is read-only.</p>
+        </div>
+      </section>
+
+      <section class="section" aria-label="build commands">
+        <div class="section-head">
+          <h2>Build and serve</h2>
+          <p>From the repository root. The output is one static page set plus one .wasm file; any
+            static server over the dist folder is the whole deployment.</p>
+        </div>
+        <pre class="block plain">bash OS/build.sh &amp;&amp; bash Showcase/build.sh</pre>
+        <p class="lead-link">Then serve <code>Showcase/dist/</code> with any static file server and open
+          the page. No network requests follow the load: no CDN, no third-party scripts, no webfonts.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-foot wrap">
+    <div class="foot-row">
+      <ul aria-label="Site pages">
+        <li><a href="index.html">Exhibit</a></li>
+        <li><a href="architecture.html">Architecture</a></li>
+        <li><a href="language.html">Language</a></li>
+        <li><a href="programs.html">Programs</a></li>
+        <li><a href="proof.html">Proof</a></li>
+      </ul>
+      <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI.</p>
+    </div>
+  </footer>
+</body>
+</html>

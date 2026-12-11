@@ -5,6 +5,21 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — Frontend bake-off round 2: ground-up multi-page renditions (2026-12-12)
+
+- Founder-corrected rebuild: nine ground-up multi-page frontends in `Showcase/variants/<name>/`
+  (default + anti-slop, avoid-ai, broom, design-studio, frontend-design, hallmark, impeccable,
+  taste) from one shared `PACKET.md` (locked facts/honesty invariants; minimum pages index /
+  architecture / language / programs with live-launch cards; design and copy free; six variants
+  add an invented proof page). Round-1 single-page reskins archived intact at
+  `Showcase/variants-round1/`.
+- Enabling change: shipped `Showcase/web/app.js` accepts `?app=<paint|snake|plasma|vtext|gputest|edit>`
+  deep-link autostart (whitelist-validated, replays the normal run path; unknown values ignored,
+  plain page unchanged). New multipage harness `Showcase/test/variants2-shots.py` (PASS 9/9).
+- **No winner adopted**: shipped `web/index.html`+`style.css` untouched (only the autostart block
+  in `app.js`); variants not copied into `dist/`. Guest pins unchanged (fetched 41,159,421,
+  transcript `92d2be68…`, wasm `dc04526f…`); gate 9/9; vision live PASS 9/9. Tag unmoved.
+
 ### Added — Frontend bake-off: 9 renditions in `Showcase/variants/` (2026-12-11)
 
 - Founder-requested de-slop bake-off: nine renditions of the showcase page — `default` (no-skill

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VL Stack — programs in the machine</title>
+  <meta name="description" content="paint, snake, plasma, vtext, gputest and edit — plus the shell itself. Each launches live on the exhibit page.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topnav">
+    <div class="wrap topnav-in">
+      <a class="wordmark" href="index.html">VL&nbsp;Stack<span aria-hidden="true">.</span></a>
+      <nav aria-label="Site">
+        <a href="index.html">Exhibit</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html" aria-current="page">Programs</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap" id="main">
+    <section data-design-id="prog-hero">
+      <p class="kicker"><b>Catalogue</b> · Seven ways in</p>
+      <h1>Programs that <em>actually run.</em></h1>
+      <p class="lede">Every card below launches its program on the emulated machine — zero clicks after
+      the link. Keystrokes go to the emulated keyboard; the screen is the 640 × 480 framebuffer and the
+      terminal pane is the machine&rsquo;s UART. Exhibit pacing slows snake/plasma to human speed in the
+      browser; guest timing is unchanged on the native runner.</p>
+    </section>
+
+    <section data-design-id="prog-shot">
+      <figure class="shot">
+        <img src="assets/hero-poster.png" alt="Captured still from the current VL Stack build, showing the machine running in the browser">
+        <figcaption>Brag capture of the current build (<code>docs/assets/hero-poster.png</code>, copied
+        beside this page). The cards below are live, not pictures: each link boots the machine and
+        autostarts its program.</figcaption>
+      </figure>
+    </section>
+
+    <section data-design-id="prog-cards">
+      <div class="sec-head"><p class="kicker"><b>Launch</b> · index.html?app=…</p>
+        <p>Autostart is implemented in <code>app.js</code>; unknown app names are ignored.</p></div>
+      <div class="bento-hairline programs-grid">
+        <article>
+          <span class="tag">The prompt itself</span>
+          <h3>shell</h3>
+          <p class="keys">help · ls · cat /README · run &lt;app&gt; · exit · backspace edits the line</p>
+          <p>Boot and you are at <code>v-os&gt;</code>. <code>help</code> lists the commands,
+          <code>ls</code> shows the eight-file disk, a bare app name aliases <code>run</code>, and
+          <code>exit</code> halts the machine with status 0.</p>
+          <a class="btn launch" href="index.html">Open the shell →</a>
+        </article>
+        <article>
+          <span class="tag">GPU scenes</span>
+          <h3>paint</h3>
+          <p class="keys">keys 1–4 switch scene · q quits</p>
+          <p>Four deterministic GPU scenes on keys <code>1</code>–<code>4</code>: fills, a line fan,
+          a triangle sunburst, and a sprite gallery. <code>q</code> quits back to the shell.</p>
+          <a class="btn primary launch" href="index.html?app=paint">Run paint live →</a>
+        </article>
+        <article>
+          <span class="tag">Timer-paced</span>
+          <h3>snake</h3>
+          <p class="keys">w / a / s / d steer · q quits</p>
+          <p>Timer-paced play with the score on the framebuffer. Wall or self collision ends the game;
+          <code>q</code> quits. Browser pacing slows turns to human speed — guest timing is unchanged
+          on the native runner.</p>
+          <a class="btn primary launch" href="index.html?app=snake">Run snake live →</a>
+        </article>
+        <article>
+          <span class="tag">Spark shader</span>
+          <h3>plasma</h3>
+          <p class="keys">q quits · loops until then</p>
+          <p>The fragment shader is compiled to spark at build time and uploaded via the GPU driver;
+          the program loops shading frames until <code>q</code>. This is the one to watch while the
+          terminal pane scrolls — the layout does not move.</p>
+          <a class="btn primary launch" href="index.html?app=plasma">Run plasma live →</a>
+        </article>
+        <article>
+          <span class="tag">Text reader</span>
+          <h3>vtext</h3>
+          <p class="keys">space = next page · q quits</p>
+          <p>A paginated reader showing <code>/README</code>, 26 rows per page. Space turns the page;
+          <code>q</code> quits.</p>
+          <a class="btn primary launch" href="index.html?app=vtext">Run vtext live →</a>
+        </article>
+        <article>
+          <span class="tag">One-shot proof</span>
+          <h3>gputest</h3>
+          <p class="keys">no keys — exits 0 on its own</p>
+          <p>A single proof of FILL / LINE / TRI / SHADE + PRESENT through the driver. It exits 0 on
+          its own and drops you back at the prompt.</p>
+          <a class="btn primary launch" href="index.html?app=gputest">Run gputest live →</a>
+        </article>
+        <article>
+          <span class="tag">RAM-only editor</span>
+          <h3>edit</h3>
+          <p class="keys">F2 new scratch · F4 dump · Esc quit-confirm</p>
+          <p>An in-RAM text editor. <code>F2</code> starts a new scratch, <code>F4</code> dumps the buffer
+          to the terminal, <code>Esc</code> asks before quitting a modified buffer. <strong>Nothing is
+          saved to disk</strong> — VBFS is read-only, so dumps go to the terminal, never to disk.</p>
+          <a class="btn primary launch" href="index.html?app=edit">Run edit live →</a>
+        </article>
+      </div>
+      <p style="color:var(--muted);max-width:72ch;margin:1.5rem 0 0">
+        Prefer typing? Boot the <a href="index.html">exhibit</a>, click the screen, and try
+        <code>run plasma</code> — or just press <code>plasma</code>, the bare-name alias.</p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="foot-nav">
+        <a href="index.html">Exhibit</a><a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a><a href="programs.html">Programs</a>
+      </div>
+      <p>One static page set and one <code>.wasm</code> file. No network requests after load, no
+      third-party scripts, no WASI. Built from the repository by
+      <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.</p>
+    </div>
+  </footer>
+</body>
+</html>

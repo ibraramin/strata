@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="solid" data-motion="hover">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture — VL Stack</title>
+  <meta name="description" content="How the VL Stack fits together: the vCPU, the vGPU, V-OS and the toolchain, from silicon-level contracts up to the apps.">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-in">
+      <a class="brand" href="index.html" aria-label="VL Stack, exhibit page">
+        <span class="mark" aria-hidden="true">V</span>
+        <span><span class="brand-name">VL Stack</span><span class="brand-sub">vCPU · vGPU · V-lang · V-OS</span></span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a class="nav-link" href="index.html">Exhibit</a>
+        <a class="nav-link" href="architecture.html" aria-current="page">Architecture</a>
+        <a class="nav-link" href="language.html">Language</a>
+        <a class="nav-link" href="programs.html">Programs</a>
+        <a class="nav-link" href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="page-title" style="padding-bottom:56px">
+      <div class="wrap">
+        <div class="hero-grid">
+          <div class="hero-text rise">
+            <p class="kicker">Architecture</p>
+            <h1 id="page-title">Four layers. One machine.</h1>
+          </div>
+          <div class="hero-side rise-2">
+            <p class="lede">Apps run on an operating system, the operating system runs on a processor and a graphics device, and a toolchain on the host builds all of it into one image. Each layer here is real code in this repository — and the exhibit runs the same stack in your tab.</p>
+            <div class="hero-actions"><a class="button button-primary" href="index.html">Boot the stack</a></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="stack-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Top to bottom</p>
+          <h2 id="stack-heading">The stack, drawn once</h2>
+          <p>Read it down: what you type, what schedules it, what builds it, what executes it, and how this page reaches it.</p>
+        </div>
+        <figure class="diagram">
+          <svg viewBox="0 0 720 470" role="img" aria-labelledby="stack-title stack-desc">
+            <title id="stack-title">The VL Stack, top to bottom</title>
+            <desc id="stack-desc">Applications written in V-lang run on V-OS; V-lang and vasm produce the image; vCPU with devices and vGPU execute it; vshow exposes the whole machine as a WebAssembly module to this page.</desc>
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#1a4be0"></path>
+              </marker>
+            </defs>
+            <rect x="150" y="10" width="420" height="58" rx="2" class="box app"></rect>
+            <text x="360" y="34" class="label on-dark" text-anchor="middle">apps — V-lang</text>
+            <text x="360" y="52" class="sub on-dark" text-anchor="middle">paint · snake · plasma · vtext · gputest · edit · shell</text>
+            <line x1="360" y1="68" x2="360" y2="94" class="edge" marker-end="url(#arrow)"></line>
+            <rect x="150" y="96" width="420" height="62" rx="2" class="box os"></rect>
+            <text x="360" y="121" class="label" text-anchor="middle">V-OS kernel — V-lang + trap shims</text>
+            <text x="360" y="140" class="sub" text-anchor="middle">scheduler · VBFS · syscalls · console · drivers</text>
+            <line x1="360" y1="158" x2="360" y2="184" class="edge" marker-end="url(#arrow)"></line>
+            <rect x="150" y="186" width="420" height="58" rx="2" class="box tool"></rect>
+            <text x="360" y="210" class="label" text-anchor="middle">toolchain — Rust host</text>
+            <text x="360" y="228" class="sub" text-anchor="middle">vlang → vasm → .vbin image</text>
+            <line x1="360" y1="244" x2="360" y2="270" class="edge" marker-end="url(#arrow)"></line>
+            <rect x="40" y="272" width="300" height="104" rx="2" class="box cpu"></rect>
+            <text x="190" y="298" class="label" text-anchor="middle">vCPU + bus</text>
+            <text x="190" y="318" class="sub" text-anchor="middle">32-bit RISC · machine mode</text>
+            <text x="190" y="336" class="sub" text-anchor="middle">timer · UART · keyboard · disk</text>
+            <text x="190" y="354" class="sub" text-anchor="middle">4 MiB RAM · trap engine</text>
+            <rect x="380" y="272" width="300" height="104" rx="2" class="box gpu"></rect>
+            <text x="530" y="298" class="label" text-anchor="middle">vGPU</text>
+            <text x="530" y="318" class="sub" text-anchor="middle">framebuffer + command ring</text>
+            <text x="530" y="336" class="sub" text-anchor="middle">spark fragment VM</text>
+            <text x="530" y="354" class="sub" text-anchor="middle">FILL · LINE · TRI · SPRITE · SHADE</text>
+            <line x1="190" y1="376" x2="300" y2="408" class="edge" marker-end="url(#arrow)"></line>
+            <line x1="530" y1="376" x2="420" y2="408" class="edge" marker-end="url(#arrow)"></line>
+            <rect x="150" y="410" width="420" height="50" rx="2" class="box wasm"></rect>
+            <text x="360" y="432" class="label on-dark" text-anchor="middle">vshow — wasm32, raw C ABI</text>
+            <text x="360" y="450" class="sub on-dark" text-anchor="middle">this page · no bindgen · no network</text>
+          </svg>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" style="padding-top:0" aria-labelledby="layers-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">The contracts</p>
+          <h2 id="layers-title">Each layer keeps its word</h2>
+        </div>
+        <div class="card-grid">
+          <article class="card">
+            <span class="tag">Processor</span>
+            <h3>vCPU — a 32-bit RISC machine</h3>
+            <ul>
+              <li>Custom 32-bit, fixed-width RISC instruction set.</li>
+              <li>Machine-mode only: <strong>no paging, no FPU</strong> — memory is addressed as it is.</li>
+              <li><strong>4 MiB RAM</strong> on the bus, reached the same way by kernel and apps.</li>
+              <li>Devices on the bus: timer, UART, keyboard and disk.</li>
+              <li>A trap engine takes faults and calls into the kernel.</li>
+            </ul>
+          </article>
+          <article class="card">
+            <span class="tag">Graphics</span>
+            <h3>vGPU — framebuffer plus a shader VM</h3>
+            <ul>
+              <li><strong>640 × 480 RGBA8</strong> framebuffer — the canvas on the exhibit page is exactly this memory.</li>
+              <li>Synchronous <strong>32-byte command ring</strong>: FILL, LINE, TRI, SPRITE, SHADE and PRESENT.</li>
+              <li>Submits drain synchronously, so a presented frame is finished, not promised.</li>
+              <li><strong>spark</strong>, the fragment shader VM, runs per-pixel programs such as plasma.</li>
+            </ul>
+          </article>
+          <article class="card">
+            <span class="tag">Operating system</span>
+            <h3>V-OS — one address space, eight apps</h3>
+            <ul>
+              <li>Single address space; <strong>8 app slots of 64 KiB</strong> each.</li>
+              <li><strong>Preemptive round-robin</strong> scheduling in 10-tick slices, driven by the timer.</li>
+              <li><strong>VBFS</strong>: a read-only, flat filesystem — 270 sectors, 8 files on the shipped disk.</li>
+              <li>Syscall surface covering console, GPU and filesystem, plus the shell you type into.</li>
+            </ul>
+          </article>
+          <article class="card">
+            <span class="tag">Toolchain</span>
+            <h3>Build — V-lang to image to wasm</h3>
+            <ul>
+              <li><strong>V-lang → vasm → .vbin</strong> image: the kernel and apps are built before the page exists.</li>
+              <li>The loader checks the image the way the CLI does, before a single step runs.</li>
+              <li>The host build compiles the crate set to a wasm module with a <strong>raw C ABI</strong>.</li>
+              <li>Thirteen machine functions plus nine compile functions — and it <strong>imports nothing</strong>.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section dark-band" aria-labelledby="type-title">
+      <div class="wrap">
+        <p class="eyebrow">The short version</p>
+        <h2 id="type-title" class="big-statement">Nothing here is a <span class="accent-word">picture</span> of a computer.</h2>
+        <p style="max-width:62ch;margin-top:24px">The framebuffer is the GPU’s memory, the terminal is the UART’s byte stream, and the instruction meter counts fetched words on the emulated vCPU. Install nothing, download nothing after load — <a href="index.html">boot it and type <code>help</code></a>.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="closing">
+    <div class="wrap">
+      <p class="footer-word">Four layers.<br>One machine.</p>
+      <nav class="footer-links" aria-label="Site">
+        <a class="nav-link" href="index.html">Exhibit</a>
+        <a class="nav-link" href="architecture.html" aria-current="page">Architecture</a>
+        <a class="nav-link" href="language.html">Language</a>
+        <a class="nav-link" href="programs.html">Programs</a>
+        <a class="nav-link" href="proof.html">Proof</a>
+      </nav>
+      <p class="footer-line">Built by <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>. One static page set, one <code>.wasm</code> for the exhibit, no network requests after load.</p>
+    </div>
+  </footer>
+</body>
+</html>

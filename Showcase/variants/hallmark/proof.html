@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proof: VL Stack</title>
+  <meta name="description" content="Why the VL Stack is deterministic: same keystrokes, same transcript, same framebuffer, same instruction count, from a clean clone.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">VL Stack</a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="index.html">Live machine</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html" aria-current="page">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <h1>Proof</h1>
+      <p class="lead">A machine you can boot in a browser should also be a machine you can check. This page collects the checks.</p>
+    </div>
+
+    <section class="section" aria-label="Determinism">
+      <div class="section-head">
+        <h2>Same keystrokes, same result</h2>
+        <p class="lead">The machine takes no host clock, no threads and no randomness. The timer advances from retired instructions, so the input sequence is the whole story.</p>
+      </div>
+      <div class="three-col">
+        <div class="program-card">
+          <h3>Transcript</h3>
+          <p>The UART output for a given run is byte-for-byte the same every time. Type the same shell commands and read the same answers.</p>
+        </div>
+        <div class="program-card">
+          <h3>Framebuffer</h3>
+          <p>The 640 by 480 framebuffer settles to the same pixels. Paint scene 3 is a sunburst today and the same sunburst tomorrow.</p>
+        </div>
+        <div class="program-card">
+          <h3>Instruction count</h3>
+          <p>The canonical script fetches <span class="num">41,159,421</span> instructions, inside a session budget of <span class="num">400,000,000</span>. The meter on the live page shows the fetched count and the share of the budget used.</p>
+        </div>
+      </div>
+      <div class="dim-wrap" aria-label="Canonical script instruction count against the session budget">
+        <div class="dim-track">
+          <span class="dim-mark-label">41,159,421 fetched</span>
+          <span class="dim-mark" aria-hidden="true"></span>
+          <div class="dim" aria-hidden="true"></div>
+        </div>
+        <div class="dim-ends"><span>0</span><span>400,000,000 session budget</span></div>
+        <p class="dim-caption">The mark sits at the canonical script count, about a tenth of the way along the session budget. Room is left to keep running.</p>
+      </div>
+    </section>
+
+    <section class="section two-col" aria-label="Parity and build">
+      <div class="prose">
+        <h2>Native and wasm run the same loop</h2>
+        <p>The page drives the same step loop as the native runner: the timer advances from retired instructions, GPU submits drain synchronously, and WFI fast-forwards the timer.</p>
+        <p>The kernel image and disk image embedded in the wasm module are the exact files the build produces. The disk image holds 270 sectors and 8 files, and the loader validates both images the way the CLI does.</p>
+      </div>
+      <div class="prose">
+        <h2>Build it from a clean clone</h2>
+        <pre class="listing">bash OS/build.sh &amp;&amp; bash Showcase/build.sh</pre>
+        <p>Then serve <code>Showcase/dist/</code> with any static server. One static page set and one <code>.wasm</code> file. No network requests after load, no CDN, no third-party scripts.</p>
+        <p>The workspace test suite reports, at time of writing, <span class="num">573 passed, 0 failed, 2 ignored</span>.</p>
+      </div>
+    </section>
+
+    <section class="section" aria-label="Tour capture">
+      <div class="section-head">
+        <h2>The machine, recorded</h2>
+        <p class="lead">A capture of the current build. The live exhibit runs the same images on the same emulated hardware.</p>
+      </div>
+      <figure class="plain fig">
+        <video controls poster="assets/hero-poster.png" width="640" height="480" preload="metadata">
+          <source src="assets/tour.mp4" type="video/mp4">
+          Your browser does not support the video tag. The <a href="index.html">live machine</a> runs the same programs.
+        </video>
+        <figcaption class="figcap">Tour capture of the current build, poster frame included in this folder.</figcaption>
+      </figure>
+      <p><a class="btn btn-primary" href="index.html?app=plasma">Watch plasma live</a></p>
+    </section>
+
+    <section class="section prose" aria-label="Limits stated plainly">
+      <h2>The limits, stated plainly</h2>
+      <ul>
+        <li>The compile panel is a halt-mode session on the emulated vCPU, compiled by the host Rust compiler in your tab. It is not compiling inside V-OS, and nothing is saved.</li>
+        <li>Exhibit pacing slows snake and plasma in the browser only. Guest timing is unchanged on the native runner.</li>
+        <li>The editor is RAM-only. Dumps go to the terminal, never to disk, because VBFS is read-only.</li>
+      </ul>
+      <p>Those are properties of the design, not fine print. The machine is small on purpose, and it says so where you can see it.</p>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <p class="foot-title">VL Stack</p>
+      <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI. Built by <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.</p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,59 +1,67 @@
 <!doctype html>
-<html lang="en" data-type="software" data-radius="sharp" data-buttons="solid" data-motion="css">
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="solid" data-motion="hover">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>VL Stack — boot a self-built computer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VL Stack — boot a computer built from scratch</title>
   <meta name="description" content="A custom 32-bit CPU, GPU with a shader VM, systems language and operating system, compiled to WebAssembly and booted in this page.">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta name="theme-color" content="#0a0d14">
-  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- taste: software/devtool. palette blue-black-cornflower (dealt, first) — near-black bench for a live framebuffer; type geist dealt, local system equivalent (no external fonts). hero collage adapted: text left, live machine window right, uncut, equal edges. radius sharp (developer tool). moment: the machine itself, running plasma on the canvas. -->
-  <header class="nav">
-    <div class="wrap nav-row">
-      <a class="skip-link" href="#top">Skip to content</a>
-      <a class="brand" href="#top" aria-label="VL Stack, back to top">
-        <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span class="brand-name">VL&nbsp;Stack</span>
+  <!-- taste deal: kind software; palette white-link-blue (sheet+biro blue for a dev tool); type geist->local system stack; hero product (live canvas stage); nav-cards, footer-statement, close-type, space, solid, initial -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-in">
+      <a class="brand" href="index.html" aria-label="VL Stack, exhibit page">
+        <span class="mark" aria-hidden="true">V</span>
+        <span><span class="brand-name">VL Stack</span><span class="brand-sub">vCPU · vGPU · V-lang · V-OS</span></span>
       </a>
-      <nav class="nav-links" aria-label="Page sections">
-        <a href="#exhibit">Exhibit</a>
-        <a href="#compile">Compile</a>
-        <a href="#docs">The stack</a>
+      <nav class="site-nav" aria-label="Site">
+        <a class="nav-link" href="index.html" aria-current="page">Exhibit</a>
+        <a class="nav-link" href="architecture.html">Architecture</a>
+        <a class="nav-link" href="language.html">Language</a>
+        <a class="nav-link" href="programs.html">Programs</a>
+        <a class="nav-link" href="proof.html">Proof</a>
       </nav>
     </div>
   </header>
 
-  <main id="top">
-    <div class="masthead" data-enter>
-      <div class="wrap masthead-grid">
-        <div class="hero-text">
-          <p class="kicker">VL Stack · vCPU · vGPU · V-lang · V-OS</p>
-          <h1>Boot a computer that was built from scratch.</h1>
+  <main id="main">
+    <section class="hero" aria-labelledby="page-title">
+      <div class="wrap">
+        <div class="hero-grid">
+          <div class="hero-text rise">
+            <p class="kicker">A computer, and everything inside it</p>
+            <h1 id="page-title">Boot a computer that was built from scratch.</h1>
+          </div>
+          <div class="hero-side rise-2">
+            <p class="lede">This page runs a complete machine compiled to WebAssembly: a custom 32-bit RISC CPU, a memory-mapped GPU with its own shader VM, a compiler and assembler, and an operating system whose shell, filesystem and apps all execute inside this tab.</p>
+            <div class="hero-actions">
+              <a class="button button-primary" href="#machine">Boot the machine</a>
+              <a class="button" href="programs.html">See the programs</a>
+            </div>
+          </div>
         </div>
-        <div class="hero-side">
-          <p class="lede">
-            This page runs a complete machine compiled to WebAssembly: a custom 32-bit RISC CPU, a
-            memory-mapped GPU with its own shader VM, a compiler and assembler, and an operating system
-            whose shell, filesystem and apps all execute inside this tab. The pixels on the canvas are
-            the machine&rsquo;s framebuffer; the text in the terminal is its UART. Nothing is pre-rendered and
-            no host code stands in for the machine.
-          </p>
-          <p class="hero-facts">
-            <span>640 &times; 480 framebuffer</span>
-            <span>400,000,000 instruction cap</span>
-            <span>13 machine functions &middot; 9 compile functions</span>
-          </p>
-        </div>
+        <dl class="fact-strip rise-3" aria-label="Machine facts">
+          <div><dt>Instruction cap</dt><dd>400,000,000</dd></div>
+          <div><dt>Framebuffer</dt><dd>640 × 480 · RGBA8</dd></div>
+          <div><dt>Disk image</dt><dd>270 sectors · 8 files</dd></div>
+          <div><dt>After load</dt><dd>No network requests</dd></div>
+        </dl>
+        <p class="small hero-note">The pixels on the canvas are the machine’s framebuffer; the text in the terminal is its UART. Nothing is pre-rendered and no host code stands in for the machine.</p>
       </div>
-    </div>
+    </section>
 
-    <div class="wrap">
-      <section class="exhibit" id="exhibit" aria-label="the running machine">
+    <section class="section" id="machine" aria-label="the running machine">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">The exhibit</p>
+          <h2>The running machine</h2>
+          <p>Boot it, click the screen and type. Keystrokes go to the emulated keyboard; everything you see is produced by the emulated machine.</p>
+        </div>
+
         <div class="screen-panel">
           <div class="screen-frame">
             <canvas id="screen" width="640" height="480" tabindex="0"
@@ -76,26 +84,26 @@
             <button type="button" data-run="gputest">Run gputest</button>
             <button type="button" data-run="edit">Run edit</button>
           </div>
+          <p class="hint">
+            Boot the machine, click the screen and type; keystrokes are queued on the emulated
+            keyboard. Try <code>help</code>, <code>ls</code>, <code>cat /README</code>,
+            <code>run vtext</code>, <code>exit</code>. Everything is deterministic: the same keystrokes
+            always produce the same transcript, framebuffer and instruction count.
+          </p>
           <dl class="meters">
             <div><dt>state</dt><dd id="state">idle</dd></div>
             <div><dt>instructions fetched</dt><dd id="instr">0 / 400,000,000 · 0% used</dd></div>
             <div><dt>framebuffer</dt><dd id="fb">640 × 480 · RGBA8</dd></div>
           </dl>
-          <p class="hint">
-            Boot the machine, click the screen and type — keystrokes are queued on the emulated
-            keyboard. Try <code>help</code>, <code>ls</code>, <code>cat /README</code>,
-            <code>run vtext</code>, <code>exit</code>. Everything is deterministic: the same keystrokes
-            always produce the same transcript, framebuffer and instruction count.
-          </p>
         </div>
 
         <div class="panes">
-          <section class="pane">
-            <h2>UART terminal <span>fd 1 transcript</span></h2>
+          <section class="pane pane-dark" aria-labelledby="terminal-title">
+            <h2 id="terminal-title">UART terminal <span>fd 1 transcript</span></h2>
             <pre id="terminal" aria-live="polite">(press Boot)</pre>
           </section>
-          <section class="pane">
-            <h2>Instruction trace <span>most recent steps</span></h2>
+          <section class="pane" aria-labelledby="trace-title">
+            <h2 id="trace-title">Instruction trace <span>most recent steps</span></h2>
             <pre id="trace">(no steps yet)</pre>
             <p class="pane-note">
               The first column counts machine steps; a WFI wake-up retires without a fetch, so it can
@@ -104,12 +112,16 @@
             </p>
           </section>
         </div>
-      </section>
+      </div>
+    </section>
 
-      <section class="pane compile" id="compile" aria-label="compile and run a V-lang snippet">
-        <h2>Compile &amp; run <span>a halt-mode session on the emulated vCPU</span></h2>
-        <p class="compile-honesty">Edit the preset V-lang snippet and run it. The Rust V-lang compiler, compiled to WebAssembly and running in this tab, compiles it on your machine; the result runs on the emulated vCPU in a halt-mode session (the tiny rt0-halt runtime, then HALT). This is not compiling inside V-OS — no kernel, shell, syscall or disk filesystem is involved, and nothing is saved.</p>
-        <textarea id="compile-source" rows="14" spellcheck="false" aria-label="V-lang snippet source">
+    <section class="section" aria-label="compile and run a V-lang snippet" style="padding-top:0">
+      <div class="wrap">
+        <div class="compile" id="compile">
+          <p class="eyebrow">V-lang, live</p>
+          <h2>Compile &amp; run <span class="small">a halt-mode session on the emulated vCPU</span></h2>
+          <p class="compile-honesty">Edit the preset V-lang snippet and run it. The Rust V-lang compiler, compiled to WebAssembly and running in this tab, compiles it on your machine; the result runs on the emulated vCPU in a halt-mode session (the tiny rt0-halt runtime, then HALT). <strong>This is not compiling inside V-OS</strong>: no kernel, shell, syscall or disk filesystem is involved, and <strong>nothing is saved</strong>. The language tour is on the <a href="language.html">language page</a>.</p>
+          <textarea id="compile-source" rows="14" spellcheck="false" aria-label="V-lang snippet source">
 
 const UART_TX: u32 = 0x701000;
 
@@ -147,133 +159,101 @@ fn main() -> i32 {
     return 0;
 }
 </textarea>
-        <div class="compile-bar">
-          <button id="compile-run" type="button" class="primary">Compile &amp; run</button>
-          <p id="compile-status" aria-live="polite">ready — the preset prints fib(10)</p>
+          <div class="compile-bar">
+            <button id="compile-run" type="button">Compile &amp; run</button>
+            <p id="compile-status" aria-live="polite">ready — the preset prints fib(10)</p>
+          </div>
+          <div class="compile-outputs">
+            <div class="compile-output">
+              <h3>Program output (UART)</h3>
+              <pre id="compile-transcript">(no output yet)</pre>
+            </div>
+            <div class="compile-output">
+              <h3>Diagnostics</h3>
+              <pre id="compile-diag">(no diagnostics yet)</pre>
+            </div>
+            <div class="compile-output">
+              <h3>Generated assembly</h3>
+              <pre id="compile-asm">(no assembly yet)</pre>
+            </div>
+          </div>
         </div>
-        <div class="compile-outputs">
-          <div class="compile-output">
-            <h3>Program output (UART)</h3>
-            <pre id="compile-transcript">(no output yet)</pre>
-          </div>
-          <div class="compile-output">
-            <h3>Diagnostics</h3>
-            <pre id="compile-diag">(no diagnostics yet)</pre>
-          </div>
-          <div class="compile-output compile-asm-output">
-            <h3>Generated assembly</h3>
-            <pre id="compile-asm">(no assembly yet)</pre>
-          </div>
-        </div>
-      </section>
+      </div>
+    </section>
 
-      <section class="docs" id="docs">
-        <h2>What is actually running</h2>
-        <div class="docs-grid">
-          <figure class="diagram">
+    <section class="section dark-band" aria-labelledby="running-title">
+      <div class="wrap">
+        <div class="split">
+          <div class="split-text">
+            <p class="eyebrow">Nothing faked</p>
+            <h2 id="running-title">What is actually running</h2>
+            <blockquote style="margin-top:20px">“I designed the ISA, the machine, the toolchain, the language, the GPU, the kernel, the drivers, and the apps inside it — and you can boot it in your browser.”</blockquote>
+            <ul class="check-list">
+              <li>The kernel and disk images in the wasm module are the exact files <code>bash OS/build.sh</code> produces; the loader validates them like the CLI does.</li>
+              <li>The page drives the same step loop as the native runner: the timer advances from retired instructions, GPU submits drain synchronously, WFI fast-forwards the timer.</li>
+              <li>Every demo app is V-lang source in this repository, compiled by the in-repo compiler, running inside the emulated machine, including the plasma shader, compiled to spark at build time and uploaded through the GPU driver.</li>
+              <li>The terminal is the UART byte stream and the trace is the CPU’s step log; both are deterministic, with no host clock, threads or randomness.</li>
+            </ul>
+            <p style="margin-top:20px"><a class="button button-dark" href="architecture.html" style="background:#fff;color:#111;border-color:#fff">How the stack fits together</a></p>
+          </div>
+          <figure class="diagram split-visual" style="margin:0">
             <svg viewBox="0 0 720 470" role="img" aria-labelledby="stack-title stack-desc">
               <title id="stack-title">The VL Stack, top to bottom</title>
-              <desc id="stack-desc">Applications written in V-lang run on V-OS; V-lang and vasm produce
-                the image; vCPU with devices and vGPU execute it; vshow exposes the whole machine as a
-                WebAssembly module to this page.</desc>
+              <desc id="stack-desc">Applications written in V-lang run on V-OS; V-lang and vasm produce the image; vCPU with devices and vGPU execute it; vshow exposes the whole machine as a WebAssembly module to this page.</desc>
               <defs>
                 <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#5ab9fc"></path>
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#1a4be0"></path>
                 </marker>
               </defs>
-
-              <rect x="150" y="10" width="420" height="58" rx="4" class="box app"></rect>
-              <text x="360" y="34" class="label" text-anchor="middle">apps — V-lang</text>
-              <text x="360" y="52" class="sub" text-anchor="middle">paint · snake · plasma · vtext · gputest · edit · shell</text>
-
+              <rect x="150" y="10" width="420" height="58" rx="2" class="box app"></rect>
+              <text x="360" y="34" class="label on-dark" text-anchor="middle">apps — V-lang</text>
+              <text x="360" y="52" class="sub on-dark" text-anchor="middle">paint · snake · plasma · vtext · gputest · edit · shell</text>
               <line x1="360" y1="68" x2="360" y2="94" class="edge" marker-end="url(#arrow)"></line>
-
-              <rect x="150" y="96" width="420" height="62" rx="4" class="box os"></rect>
+              <rect x="150" y="96" width="420" height="62" rx="2" class="box os"></rect>
               <text x="360" y="121" class="label" text-anchor="middle">V-OS kernel — V-lang + trap shims</text>
               <text x="360" y="140" class="sub" text-anchor="middle">scheduler · VBFS · syscalls · console · drivers</text>
-
               <line x1="360" y1="158" x2="360" y2="184" class="edge" marker-end="url(#arrow)"></line>
-
-              <rect x="150" y="186" width="420" height="58" rx="4" class="box tool"></rect>
+              <rect x="150" y="186" width="420" height="58" rx="2" class="box tool"></rect>
               <text x="360" y="210" class="label" text-anchor="middle">toolchain — Rust host</text>
               <text x="360" y="228" class="sub" text-anchor="middle">vlang → vasm → .vbin image</text>
-
               <line x1="360" y1="244" x2="360" y2="270" class="edge" marker-end="url(#arrow)"></line>
-
-              <rect x="40" y="272" width="300" height="104" rx="4" class="box cpu"></rect>
+              <rect x="40" y="272" width="300" height="104" rx="2" class="box cpu"></rect>
               <text x="190" y="298" class="label" text-anchor="middle">vCPU + bus</text>
               <text x="190" y="318" class="sub" text-anchor="middle">32-bit RISC · machine mode</text>
               <text x="190" y="336" class="sub" text-anchor="middle">timer · UART · keyboard · disk</text>
               <text x="190" y="354" class="sub" text-anchor="middle">4 MiB RAM · trap engine</text>
-
-              <rect x="380" y="272" width="300" height="104" rx="4" class="box gpu"></rect>
+              <rect x="380" y="272" width="300" height="104" rx="2" class="box gpu"></rect>
               <text x="530" y="298" class="label" text-anchor="middle">vGPU</text>
               <text x="530" y="318" class="sub" text-anchor="middle">framebuffer + command ring</text>
               <text x="530" y="336" class="sub" text-anchor="middle">spark fragment VM</text>
               <text x="530" y="354" class="sub" text-anchor="middle">FILL · LINE · TRI · SPRITE · SHADE</text>
-
               <line x1="190" y1="376" x2="300" y2="408" class="edge" marker-end="url(#arrow)"></line>
               <line x1="530" y1="376" x2="420" y2="408" class="edge" marker-end="url(#arrow)"></line>
-
-              <rect x="150" y="410" width="420" height="50" rx="4" class="box wasm"></rect>
-              <text x="360" y="432" class="label" text-anchor="middle">vshow — wasm32, raw C ABI</text>
-              <text x="360" y="450" class="sub" text-anchor="middle">this page · no bindgen · no network</text>
+              <rect x="150" y="410" width="420" height="50" rx="2" class="box wasm"></rect>
+              <text x="360" y="432" class="label on-dark" text-anchor="middle">vshow — wasm32, raw C ABI</text>
+              <text x="360" y="450" class="sub on-dark" text-anchor="middle">this page · no bindgen · no network</text>
             </svg>
           </figure>
-
-          <div class="doc-copy">
-            <h3>The claim</h3>
-            <blockquote>
-              “I designed the ISA, the machine, the toolchain, the language, the GPU, the kernel, the
-              drivers, and the apps inside it — and you can boot it in your browser.”
-            </blockquote>
-
-            <h3>Nothing is faked</h3>
-            <ul>
-              <li>The kernel image and the disk image embedded in the wasm module are the exact files
-                <code>bash OS/build.sh</code> produces; the loader validates them like the CLI does.</li>
-              <li>The page drives the same step loop as the native runner: the timer advances from
-                retired instructions, GPU submits drain synchronously, WFI fast-forwards the timer.</li>
-              <li>Every demo app is V-lang source in this repository, compiled by the in-repo compiler,
-                running inside the emulated machine — including the plasma fragment shader, which is
-                compiled to spark at build time and uploaded through the GPU driver.</li>
-              <li>The terminal is the UART byte stream and the trace is the CPU's step log; both are
-                deterministic, with no host clock, threads or randomness.</li>
-            </ul>
-
-            <h3>Why a raw C ABI</h3>
-            <p>
-              <code>vshow</code> exports thirteen plain machine functions — create, step, framebuffer,
-              transcript, trace, key, instruction count, session cap, reset, free — plus nine compile functions
-              for the panel above, and imports nothing. No
-              wasm-bindgen, no JS glue beyond copying byte ranges out of linear memory, no CDN, no
-              bundler. A static file server is the whole deployment story.
-            </p>
-
-            <h3>What to try</h3>
-            <ul>
-              <li><code>help</code> lists the shell commands; <code>ls</code> shows the eight-file disk.</li>
-              <li><code>run plasma</code> compiles nothing at run time — it uploads the shader the build
-                produced and shades 640 × 480 pixels on the emulated GPU.</li>
-              <li><code>run snake</code> uses the timer and the keyboard queue; <code>w/a/s/d</code>
-                move, <code>q</code> quits.</li>
-              <li><code>exit</code> halts the machine with status 0 — a clean shutdown you can watch in
-                the trace.</li>
-            </ul>
-          </div>
         </div>
-      </section>
-    </div>
+        <div style="margin-top:36px;max-width:78ch">
+          <h3>Why a raw C ABI</h3>
+          <p style="margin-top:10px"><code>vshow</code> exports thirteen plain machine functions: create, step, framebuffer, transcript, trace, key, instruction count, session cap, reset and free, plus nine compile functions for the panel above, and imports nothing. No wasm-bindgen, no JS glue beyond copying byte ranges out of linear memory, no CDN, no bundler. A static file server is the whole deployment story.</p>
+        </div>
+      </div>
+    </section>
   </main>
 
-  <footer>
+  <footer class="closing">
     <div class="wrap">
-      <p class="footer-brand">VL Stack</p>
-      <p>
-        One static page and one <code>.wasm</code> file. No network requests after load, no
-        third-party scripts, no WASI. Built from the repository by
-        <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.
-      </p>
+      <p class="footer-word">Same keystrokes.<br>Same machine.</p>
+      <nav class="footer-links" aria-label="Site">
+        <a class="nav-link" href="index.html" aria-current="page">Exhibit</a>
+        <a class="nav-link" href="architecture.html">Architecture</a>
+        <a class="nav-link" href="language.html">Language</a>
+        <a class="nav-link" href="programs.html">Programs</a>
+        <a class="nav-link" href="proof.html">Proof</a>
+      </nav>
+      <p class="footer-line">One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI. Built from the repository by <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>, then served from <code>Showcase/dist/</code>.</p>
     </div>
   </footer>
 

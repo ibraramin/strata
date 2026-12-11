@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proof and determinism — VL Stack</title>
+  <meta name="description" content="The locked numbers behind VL Stack: instruction cap, canonical script count, disk image, workspace tests, and the clean-clone build.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="sheet-head">
+    <div class="wrap sheet-head-in">
+      <div class="brand"><b>VL Stack</b><span>sheet 5 of 5 — proof</span></div>
+      <nav class="mainnav" aria-label="Site">
+        <a href="index.html">Exhibit</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html" aria-current="page">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap page-head">
+    <h1>Same keystrokes, same machine</h1>
+    <p>The machine has no host clock, no threads and no randomness. Give it the same keystrokes and
+      it always produces the same transcript, the same framebuffer and the same instruction count —
+      in the browser exactly as on the native runner. These are the numbers that claim rests on.</p>
+  </div>
+
+  <main class="wrap">
+    <table class="facts">
+      <tr><th scope="row">Instruction cap</th><td>400,000,000 fetched instructions per session. The meter on the exhibit shows the fetched count and the percentage used.</td></tr>
+      <tr><th scope="row">Framebuffer</th><td>640 × 480 RGBA8 — the canvas on the exhibit is the GPU's real framebuffer, drawn pixel for pixel.</td></tr>
+      <tr><th scope="row">Canonical script</th><td>41,159,421 fetched instructions for the canonical scripted run. Replay the same keystrokes and you land on the same count.</td></tr>
+      <tr><th scope="row">Disk image</th><td>270 sectors, 8 files, served read-only by VBFS inside the machine.</td></tr>
+      <tr><th scope="row">Workspace tests</th><td>573 passed, 0 failed, 2 ignored at the time of writing — the full workspace suite covering CPU, GPU, toolchain and OS.</td></tr>
+      <tr><th scope="row">Browser module</th><td>One wasm module, raw C ABI: thirteen machine functions plus nine compile functions, importing nothing. No network requests after load.</td></tr>
+    </table>
+
+    <h2 class="sec">Build it yourself from a clean clone</h2>
+    <p class="lede-narrow">Two commands produce the kernel, the disk image and the static browser
+      bundle. Serve <code>Showcase/dist/</code> with any static file server and open the page.</p>
+    <div class="build-box"><code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code></div>
+
+    <h2 class="sec">What “deterministic” does and does not claim</h2>
+    <ul>
+      <li><strong>Does claim:</strong> same boot image, same keystrokes, same transcript, same
+        framebuffer, same fetched-instruction count — native and wasm paths included.</li>
+      <li><strong>Does not claim:</strong> real-time speed. The browser exhibit slows snake and
+        plasma to human speed; that pacing is page-side only and does not change guest timing on
+        the native runner.</li>
+      <li><strong>Honesty note:</strong> the compile panel on the exhibit is a halt-mode session —
+        host compiler in wasm, no kernel, shell, syscall or disk — and nothing is saved there either.</li>
+    </ul>
+
+    <nav class="crosslinks" aria-label="Continue reading">
+      <a href="index.html">Boot the machine</a>
+      <a href="architecture.html">Re-read the architecture</a>
+      <a href="programs.html">Browse the programs</a>
+    </nav>
+  </main>
+
+  <footer><div class="wrap"><p>Every number on this sheet is a locked fact from the project packet —
+    no invented metrics, no testimonials, no logos.</p></div></footer>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The V-lang tour — VL Stack</title>
+  <meta name="description" content="V-lang: a strict C-like systems language with 32-bit integers only, no implicit conversions, and extern syscall and MMIO builtins.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="sheet-head">
+    <div class="wrap sheet-head-in">
+      <div class="brand"><b>VL Stack</b><span>sheet 3 of 5 — the language</span></div>
+      <nav class="mainnav" aria-label="Site">
+        <a href="index.html">Exhibit</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html" aria-current="page">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap page-head">
+    <h1>A strict language for a small machine</h1>
+    <p>V-lang is a strict, C-like systems language. Every app inside the machine — shell, editor,
+      snake, the plasma driver path — is written in it. Read the specimen, then edit the same code
+      in the <a href="index.html#compile">live compile panel</a>.</p>
+  </div>
+
+  <main class="wrap">
+    <div class="specimen">
+      <figure>
+        <pre class="code"><span class="c">// The preset snippet from the exhibit compile panel</span>
+const UART_TX: u32 = 0x701000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+fn putu(n: i32) {
+    if n &gt;= 10 {
+        putu(n / 10);
+    }
+    putc((n % 10 + 48) as u8);
+}
+
+#[entry]
+fn main() -&gt; i32 {
+    var a: i32 = 0;
+    var b: i32 = 1;
+    for i in 0..10 {
+        let next: i32 = a + b;
+        a = b;
+        b = next;
+    }
+    puts("fib(10)=");
+    putu(a);
+    putc('\n');
+    return 0;
+}</pre>
+        <figcaption>This exact preset loads in the compile panel. Running it prints <code>fib(10)=55</code> to the UART transcript.</figcaption>
+      </figure>
+
+      <div>
+        <div class="margin-note">
+          <h3>What you are looking at</h3>
+          <p><code>mmio_write8</code> is a builtin: it writes a byte straight to the UART device at
+            <code>0x701000</code>. There is no library call and no operating system in this snippet —
+            the compile panel runs it in a halt-mode session on the emulated vCPU, then halts.</p>
+        </div>
+        <dl class="rules">
+          <div><dt>32-bit integers only</dt><dd><code>i32</code> and <code>u32</code> are the working
+            types, with narrower spellings such as <code>u8</code> where bytes matter. No floats:
+            the machine has no FPU.</dd></div>
+          <div><dt>No implicit conversions</dt><dd>Mixing widths or signedness is an error until you
+            say so. The cast in <code>putu</code> — <code>(n % 10 + 48) as u8</code> — is written out
+            on purpose.</dd></div>
+          <div><dt>Pointers, structs, arrays</dt><dd><code>*u8</code> walks a string byte by byte.
+            The same machinery builds the keyboard queue, the framebuffer rows and the app slots.</dd></div>
+          <div><dt><code>extern</code> builtins reach the machine</dt><dd>Syscall and MMIO builtins are
+            declared <code>extern</code>. Inside V-OS they become syscalls; in the halt-mode panel,
+            MMIO writes go to the emulated devices.</dd></div>
+          <div><dt>Spark shaders are a subset on purpose</dt><dd>The <code>spark</code> fragment
+            language is straight-line arithmetic only — no loops, no branches — small enough to run
+            per pixel on the GPU's fragment VM, which is how plasma shades 640 × 480 pixels.</dd></div>
+        </dl>
+      </div>
+    </div>
+
+    <div class="note-box">
+      <p><strong>Keep the honesty straight:</strong> the compile panel is the host-side Rust compiler
+        compiled to WebAssembly, running in this tab. It is not compiling inside V-OS — no kernel,
+        shell, syscall or disk is involved — and nothing is saved. Edit the preset here:
+        <a href="index.html#compile">open the compile panel</a>.</p>
+    </div>
+
+    <h2 class="sec">Where the language shows up</h2>
+    <p class="lede-narrow">The shell prompt, the snake game loop, the editor screen and every GPU
+      command the apps submit are V-lang programs running on the emulated machine. The
+      <a href="programs.html">programs sheet</a> lists each one with a link that boots it here.</p>
+
+    <nav class="crosslinks" aria-label="Continue reading">
+      <a href="index.html#compile">Compile the preset</a>
+      <a href="architecture.html">Back to architecture</a>
+      <a href="programs.html">Meet the programs</a>
+    </nav>
+  </main>
+
+  <footer><div class="wrap"><p>The specimen above is the shipped preset, unchanged. The full
+    language contracts live in the repository docs the build is compiled from.</p></div></footer>
+</body>
+</html>

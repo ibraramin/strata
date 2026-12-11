@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Language · VL Stack</title>
+  <meta name="description" content="V-lang, a strict C-like systems language: 32-bit integers only, no implicit conversions, extern builtins for the machine.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap head-row">
+      <a class="wordmark" href="index.html">VL Stack</a>
+      <nav class="site-nav" aria-label="Site pages">
+        <ul>
+          <li><a href="index.html">Exhibit</a></li>
+          <li><a href="architecture.html">Architecture</a></li>
+          <li><a href="language.html" aria-current="page">Language</a></li>
+          <li><a href="programs.html">Programs</a></li>
+          <li><a href="proof.html">Proof</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap">
+      <div class="page-head">
+        <h1>Language: V-lang, strict and C-like</h1>
+        <p class="lede">V-lang is the language the kernel and every app are written in. It is a strict
+          C-like systems language for one 32-bit machine: no hidden conversions, no runtime library
+          between the source and the hardware.</p>
+      </div>
+
+      <section class="section" aria-label="a real V-lang excerpt">
+        <div class="section-head">
+          <h2>The preset fib snippet</h2>
+          <p>This is the exact preset in the compile panel. It writes bytes to the UART by memory-mapped
+            I/O, computes fib(10) with 32-bit integers, and prints the result.</p>
+        </div>
+        <pre class="block">const UART_TX: u32 = 0x701000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+fn putu(n: i32) {
+    if n &gt;= 10 {
+        putu(n / 10);
+    }
+    putc((n % 10 + 48) as u8);
+}
+
+#[entry]
+fn main() -&gt; i32 {
+    var a: i32 = 0;
+    var b: i32 = 1;
+    for i in 0..10 {
+        let next: i32 = a + b;
+        a = b;
+        b = next;
+    }
+    puts(&quot;fib(10)=&quot;);
+    putu(a);
+    putc(&#x27;\n&#x27;);
+    return 0;
+}</pre>
+        <p class="lead-link"><a href="index.html#compile">Open the compile panel</a> to edit and run this snippet on the emulated vCPU.</p>
+      </section>
+
+      <section class="section" aria-label="language rules">
+        <table>
+          <caption>What V-lang fixes and what it leaves to the programmer</caption>
+          <thead>
+            <tr><th scope="col">Topic</th><th scope="col">The rule</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Integers</strong></td><td>32-bit integers only. There is no float type, matching a CPU with no FPU.</td></tr>
+            <tr><td><strong>Conversions</strong></td><td>No implicit conversions. A narrowing or signedness change is written with a cast, as in <code>(n % 10 + 48) as u8</code> in the snippet above.</td></tr>
+            <tr><td><strong>Data</strong></td><td>Pointers, structs and arrays are core types. String literals are NUL-terminated byte arrays, walked by index in <code>puts</code>.</td></tr>
+            <tr><td><strong>Machine access</strong></td><td><code>extern</code> builtins reach the hardware directly: <code>mmio_write8</code> writes a byte to a memory-mapped device such as the UART transmitter at <code>0x701000</code>.</td></tr>
+            <tr><td><strong>Entry point</strong></td><td><code>#[entry] fn main() -&gt; i32</code> is where a program starts. Recursion is fine: <code>putu</code> calls itself per digit.</td></tr>
+            <tr><td><strong>Shaders</strong></td><td>The spark subset is straight-line arithmetic per pixel: no loops, no calls into the CPU language. The plasma shader is compiled to spark at build time and uploaded through the GPU driver.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="section" aria-label="what the compile panel is">
+        <div class="prose">
+          <h2>Where this code runs in the exhibit</h2>
+          <p>The compile panel runs the host-side Rust V-lang compiler compiled to WebAssembly in the tab.
+            It produces a halt-mode session on the emulated vCPU. It is <strong>not compiling inside V-OS</strong>:
+            no kernel, shell, syscall or disk is involved, and <strong>nothing is saved</strong>.</p>
+          <p>The apps on the <a href="programs.html">Programs page</a> are different: they were compiled by
+            the in-repo toolchain into the disk image, and they run inside V-OS on the emulated machine.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-foot wrap">
+    <div class="foot-row">
+      <ul aria-label="Site pages">
+        <li><a href="index.html">Exhibit</a></li>
+        <li><a href="architecture.html">Architecture</a></li>
+        <li><a href="language.html">Language</a></li>
+        <li><a href="programs.html">Programs</a></li>
+        <li><a href="proof.html">Proof</a></li>
+      </ul>
+      <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI.</p>
+    </div>
+  </footer>
+</body>
+</html>

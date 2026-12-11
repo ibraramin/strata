@@ -1,43 +1,26 @@
-# broom rendition — builder notes
-
-## Skill steps followed
-- Read studio-hand (§6a) first, then principles, bans, design-tables, components,
-  product-types, spacing, interaction, finishing, checklist; followed
-  `commands/redesign.md`: keep content/structure, change the system, restyle in
-  type → spacing → colour → motion order, then run `detect.mjs`.
-- §2.0: one separation technique — fill. Ivory page, white surfaces, ink-dark
-  wells only for machine output. Dropped the shipped fill+border+shadow
-  stacking, gradients, glow and pill radii (999px).
-- Semantic tokens only, one warm grey ramp, one accent: iOS orange `#ff8d28`
-  with ink text on it (§6a.7); darkened `#9a3d00` where orange is text.
-- Type: one system sans voice; mono only for code/logs. No uppercase labels,
-  no mono headings, no left accent bar on the blockquote.
-- 4px-based spacing scale; containers set padding+gap. All buttons in a row
-  share one height (40px desktop, 44px ≤760px). Soft radii: 12/16/8/4.
-- Motion: 150ms colour/press-scale only, inside `prefers-reduced-motion:
-  no-preference`; reduced motion drops durations to .01ms. Hover gated by
-  `(hover: hover)`; focus is a 2px outline, never a glow; disabled is its own
-  fill+text step, not opacity. Added skip link and theme-color (§6e.4/.128).
-- Checklist walk done; DOM/copy/ids left as shipped per redesign §5 — type,
-  spacing, colour and motion carry the look; SVG diagram moved to the neutral
-  ramp with one accent-tinted box, text/titles untouched.
-
-## Conflicts with site hard rules (site wins)
-- Skill prefers webfonts; brief forbids external requests → system stacks.
-- Skill bans em dashes: 13 detector taste findings remain, all in copy the
-  brief locks verbatim. Named here, deliberately unfixed.
-- Shipped page separated by stroke; broom prefers fill. Variant brief permits
-  art-direction, so the whole system moved to fill, uniformly (§2.0).
-
-## Checks run
-- `detect.mjs Showcase/variants/broom`: 0 must, 0 drift after fixes; only the
-  13 verbatim-copy em-dash taste findings above.
-- Contract script: every shipped id present (only addition: `main`), six
-  `[data-run]` buttons, compile preset byte-identical, honesty copy and H1
-  unchanged, zero external URLs in HTML/CSS.
-- Contrast computed for ink/secondary/accent/status/well pairs: all ≥5.2:1.
-
+# broom round-2 builder notes
+## Skill steps followed (broom vendor copy)
+1. SKILL.md + studio-hand.md first, then bans, principles, design-tables, product-types (website), copy, finishing, checklist.
+2. Audit of shipped page: stock dark palette, violet gradients, 999px pills, fill+border+shadow cards: all broom bans. No declared token system exists to inherit, so style.css :root declares one: precise tone, website density (17px base, 44px controls).
+3. Shape named before code (6a.34): index is the workbench; other pages are reading pages, each a different skeleton (diagram+layers, code-first, lead card+grid, number cards).
+4. One separation technique (6a.1/2.0): fill only. Page #f4f5f2, white cards, sunken inner blocks, one dark plate for the machine. No resting shadow or border.
+5. One accent (#136842, white text), one grey family, two type families (system sans + ui-monospace), radii 16/12/8. Copy: noun headings, buttons naming results, no exclamations or marketing adjectives, numbers only from PACKET locked facts.
+6. detect.mjs run on the folder: zero `must` findings; the one fixable `taste` item fixed.
+## IA decisions
+Pages: index (Exhibit), architecture, language, programs, proof. Shared nav with aria-current everywhere.
+Index puts the exhibit first (6b: most characteristic thing first), compile card below, keep-reading links last. Architecture redraws the shipped SVG stack diagram in new tokens, facts unchanged. Language leads with the real fib preset, then a rules table. Programs: shell as wide lead card plus six app cards, each with a screenshot captured from the running machine and a ?app= launch link. Proof: six locked counts, determinism, build commands.
+## Conflicts and resolutions
+- Broom wants a distinctive webfont; packet bans external requests. Local system stacks used; declared here.
+- Broom bans em dashes; packet locks the founder quote verbatim and it contains one (architecture.html). Packet wins; detector `taste` finding left and named.
+- Broom wants one primary action per screen; the locked contract ships Boot and Compile & run as primaries in separate sections. Both kept.
+- Remaining detect `drift` is scale-inference: no prior system file exists to drift from; the scale is declared in style.css.
+## Verification (folder served locally, Playwright Chromium)
+- Boot reaches the shell prompt; all 18 contract ids and six data-run buttons present; app.js on index only, no script on other pages.
+- ?app=plasma autostart: consecutive canvas samples differ with zero clicks.
+- Compile preset value byte-identical to shipped (scripted compare); Compile & run yields transcript `fib(10)=55`, status halted (exit 0).
+- All 5 pages at 390px and 1280px: no horizontal overflow (scrollWidth check). Internal-link crawl clean; external-request sweep: none.
 ## Known defects
-- Not screenshotted: app.js/wasm are staged by the harness, not present here;
-  verified by reading + detector instead (per SKILL.md limits).
-- Terminal/trace wells scroll internally — necessary for machine logs, kept.
+- Vision inspection was impossible: the observer subagent hit the session depth limit. Screenshots are at /var/tmp/opencode/shots/broom/ for the orchestrator; layout was verified by reading plus DOM measurement, not by eye.
+- Screenshot alt texts claim only running state, not scene detail, because the builder cannot view its own captures.
+
+Orchestrator reconciliation (2026-12-12): variant-local app.js/vshow.wasm copies removed — they were byte-identical to Showcase/dist (sha verified); the evaluation harness stages the dist copies beside this folder.

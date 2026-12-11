@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Programs inside the machine — VL Stack</title>
+  <meta name="description" content="Every program that runs inside V-OS — shell, paint, snake, plasma, vtext, gputest and edit — each launchable on the live exhibit.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="sheet-head">
+    <div class="wrap sheet-head-in">
+      <div class="brand"><b>VL Stack</b><span>sheet 4 of 5 — programs catalogue</span></div>
+      <nav class="mainnav" aria-label="Site">
+        <a href="index.html">Exhibit</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html" aria-current="page">Programs</a>
+        <a href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap page-head">
+    <h1>Programs that live inside the machine</h1>
+    <p>Each entry below is an app compiled from V-lang source in this repository, running on the
+      emulated vCPU. Choose <strong>Launch</strong> and the exhibit boots with that app already
+      running — no further clicks. Click the screen first so your keystrokes reach the machine.</p>
+  </div>
+
+  <main class="wrap">
+    <div class="catalogue">
+      <div class="prog">
+        <div><h3>shell</h3><div class="keys">help · ls · cat /README · run · exit</div></div>
+        <p>The prompt itself. <code>help</code> lists commands, <code>ls</code> shows the eight files
+          on the disk, <code>cat /README</code> prints the readme, <code>run &lt;app&gt;</code> starts
+          a program (a bare app name works too), and <code>exit</code> halts the machine. Line editing
+          supports backspace.</p>
+        <a class="launch" href="index.html">Launch shell</a>
+      </div>
+      <div class="prog">
+        <div><h3>paint</h3><div class="keys">keys 1–4 · q quits</div></div>
+        <p>Four deterministic GPU scenes on keys <code>1</code> to <code>4</code>: fills, a line fan,
+          a triangle sunburst, and a sprite gallery. A tour of what the command ring can draw.</p>
+        <a class="launch" href="index.html?app=paint">Launch paint</a>
+      </div>
+      <div class="prog">
+        <div><h3>snake</h3><div class="keys">w a s d steer · q quits</div></div>
+        <p>Timer-paced on the emulated hardware timer. Steer with <code>w</code><code>a</code><code>s</code><code>d</code>;
+          the score is drawn on the framebuffer, and hitting a wall or yourself ends the game.
+          Pacing is slowed to human speed by the page — guest timing is unchanged natively.</p>
+        <a class="launch" href="index.html?app=snake">Launch snake</a>
+      </div>
+      <div class="prog">
+        <div><h3>plasma</h3><div class="keys">q quits</div></div>
+        <p>The fragment shader is compiled to spark at build time and uploaded through the GPU
+          driver, then loops shading frames on the emulated GPU until you press <code>q</code>.
+          As with snake, exhibit pacing is page-side only.</p>
+        <a class="launch" href="index.html?app=plasma">Launch plasma</a>
+      </div>
+      <div class="prog">
+        <div><h3>vtext</h3><div class="keys">space next page · q quits</div></div>
+        <p>A paginated text reader showing <code>/README</code> from the disk image — 26 rows per
+          page, space for the next page, <code>q</code> to quit.</p>
+        <a class="launch" href="index.html?app=vtext">Launch vtext</a>
+      </div>
+      <div class="prog">
+        <div><h3>gputest</h3><div class="keys">runs, then exits 0 on its own</div></div>
+        <p>A one-shot proof of the GPU path: FILL, LINE, TRI and SHADE submitted through the driver
+          and finished with PRESENT. It exits 0 by itself when the frame is done.</p>
+        <a class="launch" href="index.html?app=gputest">Launch gputest</a>
+      </div>
+      <div class="prog">
+        <div><h3>edit</h3><div class="keys">F2 new · F4 dump · Esc quit-confirm</div></div>
+        <p>An in-RAM text editor. <code>F2</code> starts a new scratch file, <code>F4</code> dumps the
+          text to the UART terminal, <code>Esc</code> asks you to confirm quitting. Nothing is saved
+          to disk — the filesystem is read-only, so dumps go to the terminal and nowhere else.</p>
+        <a class="launch" href="index.html?app=edit">Launch edit</a>
+      </div>
+    </div>
+
+    <div class="note-box">
+      <p><strong>RAM-only, by design:</strong> edit never writes to disk because VBFS is read-only.
+        If you want text out of the machine, dump it with <code>F4</code> and read it in the terminal.</p>
+    </div>
+
+    <figure>
+      <img class="shot" src="assets/hero-poster.png" alt="Capture of the VL Stack machine running an in-machine program, from the current build">
+      <figcaption>A capture from the current build. Every launch link above runs the real app on the emulated machine — this picture is only documentation.</figcaption>
+    </figure>
+
+    <nav class="crosslinks" aria-label="Continue reading">
+      <a href="index.html">Open the exhibit</a>
+      <a href="language.html">Read the language tour</a>
+      <a href="proof.html">Check the proof sheet</a>
+    </nav>
+  </main>
+
+  <footer><div class="wrap"><p>Launch links use <code>index.html?app=&lt;name&gt;</code>; the exhibit
+    boots and starts the app with zero further clicks. Unknown app names are ignored.</p></div></footer>
+</body>
+</html>

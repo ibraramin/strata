@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="solid" data-motion="hover">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proof — VL Stack</title>
+  <meta name="description" content="Determinism evidence for the VL Stack: the same keystrokes produce the same transcript, framebuffer and instruction count, on the native runner and in the browser.">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-in">
+      <a class="brand" href="index.html" aria-label="VL Stack, exhibit page">
+        <span class="mark" aria-hidden="true">V</span>
+        <span><span class="brand-name">VL Stack</span><span class="brand-sub">vCPU · vGPU · V-lang · V-OS</span></span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a class="nav-link" href="index.html">Exhibit</a>
+        <a class="nav-link" href="architecture.html">Architecture</a>
+        <a class="nav-link" href="language.html">Language</a>
+        <a class="nav-link" href="programs.html">Programs</a>
+        <a class="nav-link" href="proof.html" aria-current="page">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="page-title" style="padding-bottom:56px">
+      <div class="wrap">
+        <div class="hero-grid">
+          <div class="hero-text rise">
+            <p class="kicker">Proof</p>
+            <h1 id="page-title">Same keystrokes, same count.</h1>
+          </div>
+          <div class="hero-side rise-2">
+            <p class="lede">The machine has no host clock, no threads and no randomness. Feed it the same keystrokes twice and you get the same transcript, the same framebuffer and the same instruction count — in the browser and on the native runner.</p>
+            <div class="hero-actions"><a class="button button-primary" href="index.html">Watch it count</a></div>
+          </div>
+        </div>
+        <dl class="stat-row rise-3" style="margin-top:40px" aria-label="Locked machine figures">
+          <div class="stat"><span class="stat-num">41,159,421</span><span class="stat-label">Canonical script, instructions fetched</span></div>
+          <div class="stat"><span class="stat-num">400,000,000</span><span class="stat-label">Session instruction cap — the meter shows fetched + % used</span></div>
+          <div class="stat"><span class="stat-num">270 / 8</span><span class="stat-label">Disk image: sectors / files</span></div>
+          <div class="stat"><span class="stat-num">573 / 0 / 2</span><span class="stat-label">Workspace tests: passed / failed / ignored</span></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="how-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">How it stays honest</p>
+          <h2 id="how-title">Four ways to check it</h2>
+        </div>
+        <div class="card-grid">
+          <article class="card">
+            <span class="tag">01 · Repeat</span>
+            <h3>Run the script twice</h3>
+            <p>Boot, run the same commands, and compare. The UART transcript, the framebuffer and the fetched-instruction count come back identical, because nothing in the machine consults the host wall clock.</p>
+          </article>
+          <article class="card">
+            <span class="tag">02 · Compare runners</span>
+            <h3>Native and wasm agree</h3>
+            <p>The page drives the same step loop as the native runner: the timer advances from retired instructions, GPU submits drain synchronously, and WFI fast-forwards the timer. One machine definition, two hosts.</p>
+          </article>
+          <article class="card">
+            <span class="tag">03 · Watch the budget</span>
+            <h3>The meter is the machine</h3>
+            <p>The instruction meter counts fetched words against the 400,000,000 session cap. The trace pane is the CPU’s own step log — step, pc, word, next, tag — not a page-side reconstruction.</p>
+          </article>
+          <article class="card">
+            <span class="tag">04 · Rebuild it</span>
+            <h3>Clean-clone build</h3>
+            <p>The images embedded in the wasm module are the exact files the build produces, and the loader validates them like the CLI. Rebuild from a clean clone with the two commands below and serve the result.</p>
+          </article>
+        </div>
+        <div style="margin-top:32px">
+          <p class="cmd"><code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code></p>
+          <p class="small" style="margin-top:12px">Then serve <code>Showcase/dist/</code> with any static file server. One static page set and one <code>.wasm</code>; no network requests after load, no CDN, no third-party scripts.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section dark-band" aria-labelledby="claim-title">
+      <div class="wrap">
+        <p class="eyebrow">The claim, kept whole</p>
+        <h2 id="claim-title" class="big-statement">Run it. Count it. <span class="accent-word">Run it again.</span></h2>
+        <p style="max-width:62ch;margin-top:24px">“I designed the ISA, the machine, the toolchain, the language, the GPU, the kernel, the drivers, and the apps inside it — and you can boot it in your browser.” Nothing is pre-rendered; no host code stands in for the machine; demos execute on the emulated machine. <a href="index.html?app=plasma">Boot straight into plasma</a> and watch the count move.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="closing">
+    <div class="wrap">
+      <p class="footer-word">Run it again.</p>
+      <nav class="footer-links" aria-label="Site">
+        <a class="nav-link" href="index.html">Exhibit</a>
+        <a class="nav-link" href="architecture.html">Architecture</a>
+        <a class="nav-link" href="language.html">Language</a>
+        <a class="nav-link" href="programs.html">Programs</a>
+        <a class="nav-link" href="proof.html" aria-current="page">Proof</a>
+      </nav>
+      <p class="footer-line">Determinism holds because the machine contains no host clock, threads or randomness. Figures above are the locked exhibit numbers: 400,000,000 cap, 640 × 480 RGBA8, 270 sectors / 8 files.</p>
+    </div>
+  </footer>
+</body>
+</html>

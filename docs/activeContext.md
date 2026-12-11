@@ -2,6 +2,17 @@
 
 ## Current
 
+- **Frontend bake-off ROUND 2 built, none adopted (2026-12-12):** founder corrected round 1 (ground-up
+  multi-page, not a reskin) + decisions (multi-page files, live-launch cards, facts locked/copy free,
+  archive round 1). Round 1 → `variants-round1/` (R100 renames); shared enabling change shipped
+  `app.js` `?app=` autostart (whitelist, pending-run replay; probe+vision PASS); `PACKET.md` = same
+  starting point (locked facts/honesty/minimum pages index+architecture+language+programs, design free,
+  6/9 invented proof). 9 fresh designer lanes built disjoint folders; byte-identical app.js/wasm copies
+  removed in reconcile. `variants2-shots.py` **PASS 9/9** (exact id=, preset, ?app= click-through, link
+  crawl, live boot/plasma/compile, overflow ≤1 all pages); vision live-sheet **PASS 9/9** (pre-boot
+  caveats recorded: design-studio contrast, hero-first fold). Shipped `web/` html+css untouched, gate 9/9
+  pins unchanged (41,159,421/`92d2be68…`/`dc04526f…`). Panel R1/R2/Q1 APPROVED + Q2 closure + fresh APPROVED.
+  Counter **7**. Next: founder picks a winner; adoption separate+gated.
 - **Frontend bake-off built, none adopted (2026-12-11):** founder asked to de-slop the frontend with 9 renditions
   (default + anti-slop/avoid-ai/broom/design-studio/frontend-design/hallmark/impeccable/taste; skills located at
   `~/Opencode/Designing/skill-bakeoff/vendor/`). `Showcase/variants/BRIEF.md` locks anatomy + verbatim honesty copy +

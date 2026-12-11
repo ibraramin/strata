@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VL Stack — the V-lang tour</title>
+  <meta name="description" content="V-lang: a strict C-like systems language with 32-bit integers only, no implicit conversions, and extern syscall and MMIO builtins.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topnav">
+    <div class="wrap topnav-in">
+      <a class="wordmark" href="index.html">VL&nbsp;Stack<span aria-hidden="true">.</span></a>
+      <nav aria-label="Site">
+        <a href="index.html">Exhibit</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html" aria-current="page">Language</a>
+        <a href="programs.html">Programs</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap" id="main">
+    <section data-design-id="lang-hero">
+      <p class="kicker"><b>Tour</b> · V-lang</p>
+      <h1>Strict, small, <em>typed to the bit.</em></h1>
+      <p class="lede">V-lang is a strict C-like systems language: <strong>32-bit integers only</strong>,
+      <strong>no implicit conversions</strong>, pointers, structs and arrays, and <code>extern</code>
+      syscall/MMIO builtins reaching the hardware directly. The kernel and every app on the
+      <a href="programs.html">programs page</a> are written in it.</p>
+      <p style="margin-top:1.5rem"><a class="btn primary" href="index.html#compile">Try it in the compile panel →</a></p>
+    </section>
+
+    <section data-design-id="lang-rules">
+      <div class="sec-head"><p class="kicker"><b>Rules</b> · What the type system refuses</p>
+        <p>Strictness is the feature: the compiler rejects the conversions a C compiler would wave through.</p></div>
+      <div class="tablewrap"><table>
+        <caption>V-lang rules</caption>
+        <tr><th scope="col">Area</th><th scope="col">Rule</th></tr>
+        <tr><td>Integers</td><td>32-bit integers only — <code>i32</code> / <code>u32</code> (and byte-sized <code>u8</code> values at the edges)</td></tr>
+        <tr><td>Conversions</td><td>No implicit conversions; narrowing and sign changes are written out, e.g. <code>as u8</code></td></tr>
+        <tr><td>Data</td><td>Pointers, structs and arrays are first-class; indexing a string walks its bytes</td></tr>
+        <tr><td>Builtins</td><td><code>extern</code> syscall and MMIO builtins, e.g. <code>mmio_write8(UART_TX, c)</code></td></tr>
+        <tr><td>Shaders</td><td>The spark subset is straight-line arithmetic — no loops; plasma is compiled to it at build time</td></tr>
+      </table></div>
+      <p class="prose" style="color:var(--muted);max-width:72ch;margin:0">
+        The honesty boundary matters here: the panel on <a href="index.html#compile">index.html#compile</a>
+        runs the host-side Rust V-lang compiler compiled to WebAssembly in the tab, producing a halt-mode
+        session on the emulated vCPU. It is <strong>not compiling inside V-OS</strong> — no kernel, shell,
+        syscall or disk — and <strong>nothing is saved</strong>.</p>
+    </section>
+
+    <section data-design-id="lang-excerpt">
+      <div class="sec-head"><p class="kicker"><b>Excerpt</b> · From the live preset</p>
+        <p>This is the opening of the preset on the exhibit page, word for word up to <code>main</code>.</p></div>
+      <pre class="code" aria-label="V-lang excerpt from the preset snippet">const UART_TX: u32 = 0x701000;
+
+fn putc(c: u8) {
+    mmio_write8(UART_TX, c);
+}
+
+fn puts(s: *u8) {
+    var i: u32 = 0;
+    while s[i] != 0 {
+        putc(s[i]);
+        i += 1;
+    }
+}
+
+fn putu(n: i32) {
+    if n &gt;= 10 {
+        putu(n / 10);
+    }
+    putc((n % 10 + 48) as u8);
+}
+
+#[entry]
+fn main() -&gt; i32 {</pre>
+      <div class="two-col prose">
+        <div>
+          <h3>Reading it</h3>
+          <ul>
+            <li><strong><code>UART_TX</code></strong> is a typed <code>u32</code> constant naming the UART transmit register — MMIO is just a write to an address.</li>
+            <li><strong><code>putc</code></strong> shows an <code>extern</code> builtin doing real device work: one byte out, nothing hidden.</li>
+            <li><strong><code>puts</code></strong> takes a <code>*u8</code> pointer and walks bytes until the NUL — arrays and pointers, no string type doing magic.</li>
+            <li><strong><code>putu</code></strong> recurses, then writes each digit with an explicit <code>as u8</code> conversion. Strict means written out.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Then it prints</h3>
+          <p><code>main</code> runs ten Fibonacci steps in <code>i32</code>, prints <code>fib(10)=</code>
+          followed by the number and a newline, and returns 0. Compile it yourself:</p>
+          <ul>
+            <li>Open the <a href="index.html#compile">compile panel</a> — the full preset is loaded there.</li>
+            <li>Press <strong>Compile &amp; run</strong>; program output, diagnostics and the generated
+            assembly appear in fixed panes beside the button.</li>
+            <li>Break a type on purpose (drop the <code>as u8</code>) and watch the diagnostics refuse it.</li>
+          </ul>
+          <p><a class="btn" href="index.html#compile">Open index.html#compile →</a></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="foot-nav">
+        <a href="index.html">Exhibit</a><a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a><a href="programs.html">Programs</a>
+      </div>
+      <p>One static page set and one <code>.wasm</code> file. No network requests after load, no
+      third-party scripts, no WASI. Built from the repository by
+      <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.</p>
+    </div>
+  </footer>
+</body>
+</html>

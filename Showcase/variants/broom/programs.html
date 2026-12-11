@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Programs · VL Stack</title>
+  <meta name="description" content="The seven things running in the machine: the shell, paint, snake, plasma, vtext, gputest and edit, each launchable in the exhibit.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap head-row">
+      <a class="wordmark" href="index.html">VL Stack</a>
+      <nav class="site-nav" aria-label="Site pages">
+        <ul>
+          <li><a href="index.html">Exhibit</a></li>
+          <li><a href="architecture.html">Architecture</a></li>
+          <li><a href="language.html">Language</a></li>
+          <li><a href="programs.html" aria-current="page">Programs</a></li>
+          <li><a href="proof.html">Proof</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap">
+      <div class="page-head">
+        <h1>Programs inside the machine</h1>
+        <p class="lede">Seven programs live in the disk image: the shell you boot to and six apps.
+          Every app below launches on the exhibit with one click, zero further clicks. Click the
+          screen first, then type; <code>q</code> quits most apps back to the shell.</p>
+      </div>
+
+      <section class="section" aria-label="the shell">
+        <article class="card lead-program">
+          <img src="assets/shell.png" width="640" height="480" alt="The V-OS boot screen on the 640 by 480 framebuffer">
+          <div>
+            <h2>shell</h2>
+            <p>The prompt itself. Line editing with backspace, then one command per line:
+              <code>help</code> lists the commands, <code>ls</code> shows the eight-file disk,
+              <code>cat /README</code> prints a file, <code>run &lt;app&gt;</code> starts an app
+              (a bare app name aliases <code>run</code>), and <code>exit</code> halts the machine.</p>
+            <p class="launch"><a href="index.html">Boot the machine to the shell</a></p>
+          </div>
+        </article>
+      </section>
+
+      <section class="section" aria-label="the six apps">
+        <div class="program-grid">
+          <article class="card program">
+            <img src="assets/paint.png" width="640" height="480" alt="paint running on the 640 by 480 framebuffer">
+            <h3>paint</h3>
+            <p>Four deterministic GPU scenes on keys <code>1</code>–<code>4</code>: fills, a line fan,
+              a triangle sunburst, and a sprite gallery. <code>q</code> quits.</p>
+            <p class="launch"><a href="index.html?app=paint">Run paint in the exhibit</a></p>
+          </article>
+
+          <article class="card program">
+            <img src="assets/snake.png" width="640" height="480" alt="snake running on the 640 by 480 framebuffer">
+            <h3>snake</h3>
+            <p>Timer-paced on the emulated timer. Steer with <code>w</code><code>a</code><code>s</code><code>d</code>,
+              score on the framebuffer, wall or self collision ends the game, <code>q</code> quits.
+              The exhibit slows it to human speed; guest timing is unchanged on the native runner.</p>
+            <p class="launch"><a href="index.html?app=snake">Run snake in the exhibit</a></p>
+          </article>
+
+          <article class="card program">
+            <img src="assets/plasma.png" width="640" height="480" alt="plasma shading frames on the 640 by 480 framebuffer">
+            <h3>plasma</h3>
+            <p>The fragment shader was compiled to spark at build time and uploaded via the GPU driver.
+              It loops shading frames on the emulated GPU until <code>q</code>.</p>
+            <p class="launch"><a href="index.html?app=plasma">Run plasma in the exhibit</a></p>
+          </article>
+
+          <article class="card program">
+            <img src="assets/vtext.png" width="640" height="480" alt="vtext running on the 640 by 480 framebuffer">
+            <h3>vtext</h3>
+            <p>A paginated text reader: 26 rows per page, space for the next page, <code>q</code> quits.
+              It opens on <code>/README</code> from the disk.</p>
+            <p class="launch"><a href="index.html?app=vtext">Run vtext in the exhibit</a></p>
+          </article>
+
+          <article class="card program">
+            <img src="assets/gputest.png" width="640" height="480" alt="gputest output frame on the 640 by 480 framebuffer">
+            <h3>gputest</h3>
+            <p>A one-shot proof of FILL, LINE, TRI and SHADE plus PRESENT, all driven through the GPU
+              driver. It exits 0 on its own.</p>
+            <p class="launch"><a href="index.html?app=gputest">Run gputest in the exhibit</a></p>
+          </article>
+
+          <article class="card program">
+            <img src="assets/edit.png" width="640" height="480" alt="edit running on the 640 by 480 framebuffer">
+            <h3>edit</h3>
+            <p>An in-RAM text editor: <code>F2</code> starts a new scratch text, <code>F4</code> dumps the
+              buffer to the terminal, <code>Esc</code> asks before quitting. <strong>RAM-only: nothing is
+              saved to disk, because VBFS is read-only.</strong> Dumps go to the terminal, never to disk.</p>
+            <p class="launch"><a href="index.html?app=edit">Run edit in the exhibit</a></p>
+          </article>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-foot wrap">
+    <div class="foot-row">
+      <ul aria-label="Site pages">
+        <li><a href="index.html">Exhibit</a></li>
+        <li><a href="architecture.html">Architecture</a></li>
+        <li><a href="language.html">Language</a></li>
+        <li><a href="programs.html">Programs</a></li>
+        <li><a href="proof.html">Proof</a></li>
+      </ul>
+      <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI.</p>
+    </div>
+  </footer>
+</body>
+</html>

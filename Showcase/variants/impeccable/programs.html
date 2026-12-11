@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Programs — VL Stack</title>
+  <meta name="description" content="Every program that runs inside V-OS — shell, paint, snake, plasma, vtext, gputest and edit — each launchable live in the browser.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="wrap">
+      <a class="wordmark" href="index.html" aria-label="VL Stack exhibit home"><span class="mark" aria-hidden="true"></span><span>VL STACK</span></a>
+      <nav aria-label="Site">
+        <ul class="nav-links">
+          <li><a href="index.html">Exhibit</a></li>
+          <li><a href="architecture.html">Architecture</a></li>
+          <li><a href="language.html">Language</a></li>
+          <li><a href="programs.html" aria-current="page">Programs</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="page-head">
+      <h1>Seven programs, zero screenshots standing in for them.</h1>
+      <p class="lede">Everything below is a V-lang program running inside V-OS on the emulated machine. Pick one and it boots the exhibit and starts with no further clicks — the same autostart the shell's <code>run</code> command performs. Keys shown are the machine's keyboard, queued on the emulated keyboard once the screen has focus.</p>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <div class="program-list">
+      <section class="program" aria-labelledby="shell-title">
+        <div>
+          <h2 id="shell-title">shell</h2>
+          <span class="kind">The prompt itself</span>
+        </div>
+        <ul class="facts">
+          <li><code>help</code> lists the commands; <code>ls</code> shows the eight-file disk; <code>cat /README</code> prints a file; <code>run &lt;app&gt;</code> launches an app — a bare app name aliases <code>run</code> — and <code>exit</code> halts the machine with status 0.</li>
+          <li>Line editing with backspace, at the <code>v-os&gt;</code> prompt. The terminal pane is the machine's UART transcript of exactly this.</li>
+        </ul>
+        <div class="launch"><a class="button-quiet" href="index.html">Boot to the shell</a></div>
+      </section>
+
+      <section class="program" aria-labelledby="paint-title">
+        <div>
+          <h2 id="paint-title">paint</h2>
+          <span class="kind">GPU scenes</span>
+        </div>
+        <ul class="facts">
+          <li>Four deterministic GPU scenes on keys <kbd>1</kbd>–<kbd>4</kbd>: fills, a line fan, a triangle sunburst, and a sprite gallery.</li>
+          <li><kbd>q</kbd> quits — every scene is built from framebuffer commands, so what you see is the command ring drained.</li>
+        </ul>
+        <div class="launch"><a class="button-link" href="index.html?app=paint">Run paint live</a></div>
+      </section>
+
+      <section class="program" aria-labelledby="snake-title">
+        <div>
+          <h2 id="snake-title">snake</h2>
+          <span class="kind">Timer-paced game</span>
+        </div>
+        <ul class="facts">
+          <li>Steer with <kbd>w</kbd><kbd>a</kbd><kbd>s</kbd><kbd>d</kbd>; the score is drawn on the framebuffer; a wall or self collision ends the game.</li>
+          <li><kbd>q</kbd> quits. Pacing is timer-driven inside the machine; the browser exhibit slows it to human speed page-side only — guest timing is unchanged on the native runner.</li>
+        </ul>
+        <div class="launch"><a class="button-link" href="index.html?app=snake">Run snake live</a></div>
+      </section>
+
+      <section class="program featured" aria-labelledby="plasma-title">
+        <div>
+          <h2 id="plasma-title">plasma</h2>
+          <span class="kind">Spark fragment shader</span>
+        </div>
+        <ul class="facts">
+          <li>The fragment shader is compiled to spark at build time and uploaded through the GPU driver; the machine then loops shading frames until <kbd>q</kbd>.</li>
+          <li>Nothing is compiled at run time on this path — the shader the build produced is what shades all 640 × 480 pixels.</li>
+        </ul>
+        <div class="launch"><a class="button-link" href="index.html?app=plasma">Run plasma live</a></div>
+        <figure>
+          <img src="assets/hero-poster.png" alt="A plasma frame: slow green, violet and blue swirls filling the frame">
+          <figcaption>A plasma frame, captured from the current build. The live link above shades the same way, in this tab.</figcaption>
+        </figure>
+      </section>
+
+      <section class="program" aria-labelledby="vtext-title">
+        <div>
+          <h2 id="vtext-title">vtext</h2>
+          <span class="kind">Paginated reader</span>
+        </div>
+        <ul class="facts">
+          <li>Reads <code>/README</code> from the VBFS disk, 26 rows to a page. <kbd>Space</kbd> turns the page; <kbd>q</kbd> quits.</li>
+          <li>The text is the disk image's own file, fetched through the filesystem the kernel exposes.</li>
+        </ul>
+        <div class="launch"><a class="button-link" href="index.html?app=vtext">Run vtext live</a></div>
+      </section>
+
+      <section class="program" aria-labelledby="gputest-title">
+        <div>
+          <h2 id="gputest-title">gputest</h2>
+          <span class="kind">One-shot proof</span>
+        </div>
+        <ul class="facts">
+          <li>A single pass through the driver proving FILL, LINE, TRI and SHADE, ending in PRESENT.</li>
+          <li>It exits 0 on its own — no key required, no loop to quit.</li>
+        </ul>
+        <div class="launch"><a class="button-link" href="index.html?app=gputest">Run gputest live</a></div>
+      </section>
+
+      <section class="program" aria-labelledby="edit-title">
+        <div>
+          <h2 id="edit-title">edit</h2>
+          <span class="kind">In-RAM editor</span>
+        </div>
+        <ul class="facts">
+          <li><kbd>F2</kbd> starts a new scratch buffer; <kbd>F4</kbd> dumps the buffer to the terminal; <kbd>Esc</kbd> asks before quitting a modified buffer.</li>
+          <li><strong style="color:var(--ks-ink)">RAM-only: nothing is saved to disk</strong> — VBFS is read-only, so a dump to the terminal is the only way the text outlives the session.</li>
+        </ul>
+        <div class="launch"><a class="button-link" href="index.html?app=edit">Run edit live</a></div>
+      </section>
+    </div>
+
+    <div class="callout section-gap">
+      <p style="margin:0"><strong>Every launch above is the same machine.</strong> The links boot the exhibit with autostart — zero further clicks. Unknown app names are ignored, so a mistyped deep link lands you at a booted shell instead of a broken page. Prefer the keyboard? Boot the <a href="index.html">exhibit</a> and type <code>run plasma</code> yourself.</p>
+    </div>
+  </main>
+
+  <footer class="site-foot wrap">
+    <nav class="foot-nav" aria-label="Site">
+      <a href="index.html">Exhibit</a><a href="architecture.html">Architecture</a><a href="language.html">Language</a><a href="programs.html">Programs</a>
+    </nav>
+    <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI. Built by <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.</p>
+  </footer>
+</body>
+</html>

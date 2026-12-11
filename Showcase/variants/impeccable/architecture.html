@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture — VL Stack</title>
+  <meta name="description" content="How the VL Stack fits together: vCPU, vGPU, V-OS and the toolchain, from ISA to the WebAssembly module this page boots.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-nav">
+    <div class="wrap">
+      <a class="wordmark" href="index.html" aria-label="VL Stack exhibit home"><span class="mark" aria-hidden="true"></span><span>VL STACK</span></a>
+      <nav aria-label="Site">
+        <ul class="nav-links">
+          <li><a href="index.html">Exhibit</a></li>
+          <li><a href="architecture.html" aria-current="page">Architecture</a></li>
+          <li><a href="language.html">Language</a></li>
+          <li><a href="programs.html">Programs</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="page-head">
+      <h1>Four layers, one address space.</h1>
+      <p class="lede">Apps in V-lang run on V-OS. The toolchain turns V-lang into a disk image. The vCPU and vGPU execute it, and the whole machine ships to the browser as one WebAssembly module with a raw C ABI. Nothing on this page is a metaphor — each layer below is a piece of running software.</p>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <figure class="diagram">
+      <svg viewBox="0 0 720 470" role="img" aria-labelledby="stack-title stack-desc">
+        <title id="stack-title">The VL Stack, top to bottom</title>
+        <desc id="stack-desc">Applications written in V-lang run on V-OS; V-lang and vasm produce
+          the image; vCPU with devices and vGPU execute it; vshow exposes the whole machine as a
+          WebAssembly module to the exhibit page.</desc>
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#14707a"></path>
+          </marker>
+        </defs>
+        <rect x="150" y="10" width="420" height="58" rx="8" class="box app"></rect>
+        <text x="360" y="34" class="label" text-anchor="middle">apps — V-lang</text>
+        <text x="360" y="52" class="sub" text-anchor="middle">paint · snake · plasma · vtext · gputest · edit · shell</text>
+        <line x1="360" y1="68" x2="360" y2="94" class="edge" marker-end="url(#arrow)"></line>
+        <rect x="150" y="96" width="420" height="62" rx="8" class="box os"></rect>
+        <text x="360" y="121" class="label" text-anchor="middle">V-OS kernel — V-lang + trap shims</text>
+        <text x="360" y="140" class="sub" text-anchor="middle">scheduler · VBFS · syscalls · console · drivers</text>
+        <line x1="360" y1="158" x2="360" y2="184" class="edge" marker-end="url(#arrow)"></line>
+        <rect x="150" y="186" width="420" height="58" rx="8" class="box tool"></rect>
+        <text x="360" y="210" class="label" text-anchor="middle">toolchain — Rust host</text>
+        <text x="360" y="228" class="sub" text-anchor="middle">vlang → vasm → .vbin image</text>
+        <line x1="360" y1="244" x2="360" y2="270" class="edge" marker-end="url(#arrow)"></line>
+        <rect x="40" y="272" width="300" height="104" rx="8" class="box cpu"></rect>
+        <text x="190" y="298" class="label" text-anchor="middle">vCPU + bus</text>
+        <text x="190" y="318" class="sub" text-anchor="middle">32-bit RISC · machine mode</text>
+        <text x="190" y="336" class="sub" text-anchor="middle">timer · UART · keyboard · disk</text>
+        <text x="190" y="354" class="sub" text-anchor="middle">4 MiB RAM · trap engine</text>
+        <rect x="380" y="272" width="300" height="104" rx="8" class="box gpu"></rect>
+        <text x="530" y="298" class="label" text-anchor="middle">vGPU</text>
+        <text x="530" y="318" class="sub" text-anchor="middle">framebuffer + command ring</text>
+        <text x="530" y="336" class="sub" text-anchor="middle">spark fragment VM</text>
+        <text x="530" y="354" class="sub" text-anchor="middle">FILL · LINE · TRI · SPRITE · SHADE</text>
+        <line x1="190" y1="376" x2="300" y2="408" class="edge" marker-end="url(#arrow)"></line>
+        <line x1="530" y1="376" x2="420" y2="408" class="edge" marker-end="url(#arrow)"></line>
+        <rect x="150" y="410" width="420" height="50" rx="8" class="box wasm"></rect>
+        <text x="360" y="432" class="label" text-anchor="middle">vshow — wasm32, raw C ABI</text>
+        <text x="360" y="450" class="sub" text-anchor="middle">this page · no bindgen · no network</text>
+      </svg>
+      <figcaption>The stack, top to bottom. Apps and kernel are V-lang; the toolchain is Rust on the host; the machine executes in the tab.</figcaption>
+    </figure>
+
+    <div class="sheet-grid">
+      <section class="sheet" aria-labelledby="vcpu-title">
+        <div class="sheet-head"><span class="tag">CPU</span><h2 id="vcpu-title">vCPU</h2></div>
+        <div class="sheet-body">
+          <p>A custom 32-bit, fixed-width RISC machine. The exhibit's trace pane is its step log; the instruction meter counts fetched words against a session budget of 400,000,000.</p>
+          <dl class="spec">
+            <div><dt>ISA</dt><dd>32-bit fixed-width RISC, machine-mode only</dd></div>
+            <div><dt>Deliberately absent</dt><dd>No paging, no FPU</dd></div>
+            <div><dt>Memory</dt><dd>4 MiB RAM</dd></div>
+            <div><dt>Devices</dt><dd>Timer, UART, keyboard and disk, memory-mapped on the bus</dd></div>
+            <div><dt>Traps</dt><dd>Trap engine routes machine-mode traps into the kernel</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="sheet" aria-labelledby="vgpu-title">
+        <div class="sheet-head"><span class="tag">GPU</span><h2 id="vgpu-title">vGPU</h2></div>
+        <div class="sheet-body">
+          <p>A memory-mapped framebuffer device with a synchronous command ring. Submits drain in order, in the same step loop as the native runner — what the canvas shows is what the GPU submitted.</p>
+          <dl class="spec">
+            <div><dt>Framebuffer</dt><dd>640 × 480, RGBA8</dd></div>
+            <div><dt>Command ring</dt><dd>Synchronous, 32-byte commands</dd></div>
+            <div><dt>Verbs</dt><dd>FILL, LINE, TRI, SPRITE, SHADE, PRESENT</dd></div>
+            <div><dt>Shaders</dt><dd>Spark fragment shader VM — per-pixel programs compiled ahead of time (see plasma)</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="sheet" aria-labelledby="vos-title">
+        <div class="sheet-head"><span class="tag">OS</span><h2 id="vos-title">V-OS</h2></div>
+        <div class="sheet-body">
+          <p>One flat address space, no process isolation to pretend about. The shell you type into on the exhibit is this kernel's shell, and every app it launches runs under it.</p>
+          <dl class="spec">
+            <div><dt>Address space</dt><dd>Single address space</dd></div>
+            <div><dt>App slots</dt><dd>8 slots of 64 KiB</dd></div>
+            <div><dt>Scheduling</dt><dd>Preemptive round-robin, 10-tick slices</dd></div>
+            <div><dt>Filesystem</dt><dd>VBFS — read-only, flat; the disk image holds 270 sectors across 8 files</dd></div>
+            <div><dt>Syscalls</dt><dd>Console, GPU and filesystem surface, reached from V-lang <code>extern</code> builtins</dd></div>
+            <div><dt>Shell</dt><dd><code>help</code>, <code>ls</code>, <code>cat /README</code>, <code>run &lt;app&gt;</code> (a bare app name aliases <code>run</code>), <code>exit</code>; line editing with backspace</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="sheet" aria-labelledby="tool-title">
+        <div class="sheet-head"><span class="tag">Build</span><h2 id="tool-title">Toolchain &amp; wasm</h2></div>
+        <div class="sheet-body">
+          <p>V-lang source is compiled by the Rust host compiler, assembled by vasm into a <code>.vbin</code> image, and the loader checks the kernel and disk images exactly as the CLI does before anything runs.</p>
+          <dl class="spec">
+            <div><dt>Pipeline</dt><dd>V-lang → vasm → <code>.vbin</code> image</dd></div>
+            <div><dt>Module</dt><dd>wasm32, raw C ABI, imports nothing</dd></div>
+            <div><dt>Exports</dt><dd>Thirteen machine functions (create, step, framebuffer, transcript, trace, key, instruction count, session cap, reset, free) plus nine compile functions</dd></div>
+            <div><dt>Glue</dt><dd>No wasm-bindgen: the page copies byte ranges out of linear memory</dd></div>
+            <div><dt>Build &amp; serve</dt><dd><code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>, then any static server over <code>Showcase/dist/</code></dd></div>
+          </dl>
+        </div>
+      </section>
+    </div>
+
+    <section class="section-gap" aria-labelledby="proof-title">
+      <h2 class="section-title" id="proof-title">Proof, not promises</h2>
+      <p class="flow" aria-label="Build flow: V-lang, vasm, vbin image, loader checks, wasm module">
+        <span>V-lang</span><span class="arrow" aria-hidden="true">→</span><span>vasm</span><span class="arrow" aria-hidden="true">→</span><span>.vbin image</span><span class="arrow" aria-hidden="true">→</span><span>loader checks</span><span class="arrow" aria-hidden="true">→</span><span>wasm module</span>
+      </p>
+      <div class="cols" style="margin-top:0">
+        <div class="prose">
+          <p><strong>Determinism.</strong> The machine has no host clock, threads or randomness. The same keystrokes always produce the same transcript, framebuffer and instruction count — on the native runner and in the browser alike. The canonical script fetches 41,159,421 instructions; the session budget meter on the exhibit counts toward 400,000,000.</p>
+          <p><strong>Parity you can check.</strong> The page drives the same step loop as the native runner: the timer advances from retired instructions, GPU submits drain synchronously, and a WFI wake-up fast-forwards the timer. If it renders here, the machine rendered it.</p>
+          <p><strong>Clean clone.</strong> <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code> builds the kernel, the disk image and the wasm module, then serves one static page set plus one <code>.wasm</code> file. The workspace suite at the time of writing: 573 passed, 0 failed, 2 ignored.</p>
+        </div>
+        <div class="callout">
+          <p style="margin:0"><strong>One boundary to keep straight.</strong> Booting V-OS in the tab is the exhibit. The compile panel is a separate path: the host-side Rust compiler, compiled to WebAssembly, running a halt-mode session on the emulated vCPU. It is not compiling inside V-OS, and nothing is saved. <a href="index.html#compile">Try it on the exhibit page</a>, and meet the <a href="language.html">language</a> first if you like.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot wrap">
+    <nav class="foot-nav" aria-label="Site">
+      <a href="index.html">Exhibit</a><a href="architecture.html">Architecture</a><a href="language.html">Language</a><a href="programs.html">Programs</a>
+    </nav>
+    <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI. Built by <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.</p>
+  </footer>
+</body>
+</html>

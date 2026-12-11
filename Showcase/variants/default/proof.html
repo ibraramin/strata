@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proof — determinism &amp; build · VL Stack</title>
+  <meta name="description" content="Why this exhibit can be trusted: deterministic execution with no host clock, threads or randomness; parity between the native runner and the wasm build; and the exact commands that rebuild it from a clean clone.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <a class="wordmark" href="index.html">VL<span class="dot">—</span>STACK</a>
+      <nav class="main" aria-label="Site">
+        <a href="index.html">Machine</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html">Programs</a>
+        <a href="proof.html" aria-current="page">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <p class="eyebrow">Proof</p>
+      <h1 class="display">Same keystrokes in, <em>same machine out.</em></h1>
+      <p class="lede">A demo you cannot re-run is just a claim. This page collects the reasons the exhibit on the <a href="index.html">Machine page</a> is a measurement instead: determinism by construction, parity between the native and wasm builds, and the exact commands to rebuild everything from a clean clone.</p>
+    </div>
+
+    <div class="facts" aria-label="Key numbers" style="margin-top:0">
+      <div><span class="n">41,159,421</span><span class="l">instructions fetched by the canonical script — the same every run</span></div>
+      <div><span class="n">400,000,000</span><span class="l">instruction session budget enforced by the module</span></div>
+      <div><span class="n">573 / 0 / 2</span><span class="l">workspace tests passed / failed / ignored (at time of writing)</span></div>
+      <div><span class="n">270 / 8</span><span class="l">disk sectors / files in the embedded VBFS image</span></div>
+      <div><span class="n">13 + 9</span><span class="l">machine + compile functions in the raw C ABI; the module imports nothing</span></div>
+    </div>
+
+    <section aria-label="determinism">
+      <div class="sec-head"><span class="no">01</span><h2>Deterministic by construction</h2><span class="note">no host clock<br>no threads · no randomness</span></div>
+      <ul class="check-list">
+        <li><span class="k">TIMER</span><span><strong>Time comes from the machine, not the host.</strong> The timer advances from retired instructions, and a WFI wake-up fast-forwards it. Nothing inside the guest ever reads your wall clock — so snake's pace and plasma's frames do not depend on your hardware.</span></li>
+        <li><span class="k">INPUT</span><span><strong>Keystrokes are a queue, not a race.</strong> Keys you type are queued on the emulated keyboard and consumed in order. Replay the same keystrokes and you get the same transcript, the same framebuffer and the same fetched-instruction count — <strong>41,159,421</strong> for the canonical script.</span></li>
+        <li><span class="k">OUTPUT</span><span><strong>The terminal is the UART; the trace is the step log.</strong> Both panes on the Machine page are byte ranges copied out of the module: <code>fd 1</code> for the transcript, and a step · pc · word → next · tag trace matching <code>vrun --trace</code>.</span></li>
+        <li><span class="k">PACING</span><span><strong>Exhibit pacing is page-side only.</strong> The browser slows snake/plasma to human speed so you can watch them; guest timing is unchanged on the native runner. Slowing the viewing never changes the machine.</span></li>
+      </ul>
+    </section>
+
+    <section aria-label="parity and honesty">
+      <div class="sec-head"><span class="no">02</span><h2>Nothing is faked</h2><span class="note">the three honesty<br>invariants, on the record</span></div>
+      <div class="cols-2">
+        <div class="layer"><div class="layer-in">
+          <h3>Native ↔ wasm, one step loop</h3>
+          <p>The page drives the <strong>same step loop as the native runner</strong>: GPU submits drain synchronously, the timer advances from retired instructions. The kernel image and disk image embedded in the wasm module are the <strong>exact files</strong> <code>bash OS/build.sh</code> produces, and the loader validates them like the CLI does.</p>
+          <p>Every demo app is V-lang source in the repository, compiled by the in-repo compiler, running inside the emulated machine — including plasma's shader, compiled to spark at build time and uploaded through the GPU driver.</p>
+        </div></div>
+        <div class="layer"><div class="layer-in">
+          <h3>The invariants, stated plainly</h3>
+          <p><strong>Compile panel:</strong> the host-side Rust V-lang compiler compiled to WebAssembly runs in the tab and produces a halt-mode session on the emulated vCPU. It is <strong>not</strong> compiling inside V-OS — no kernel, shell, syscall or disk — and <strong>nothing is saved</strong>.</p>
+          <p><strong>Editor:</strong> <code>edit</code> is RAM-only. Dumps go to the terminal, never to disk, because VBFS is read-only.</p>
+          <p><strong>Claim:</strong> “I designed the ISA, the machine, the toolchain, the language, the GPU, the kernel, the drivers, and the apps inside it — and you can boot it in your browser.” Nothing pre-rendered; no host code stands in for the machine.</p>
+        </div></div>
+      </div>
+    </section>
+
+    <section aria-label="rebuild it yourself">
+      <div class="sec-head"><span class="no">03</span><h2>Rebuild it from a clean clone</h2><span class="note">two commands,<br>one static server</span></div>
+      <pre class="code-block">bash OS/build.sh &amp;&amp; bash Showcase/build.sh
+python3 -m http.server -d Showcase/dist 8000
+<span class="cm"># then open 127.0.0.1:8000/ and press Boot</span></pre>
+      <div class="table-wrap"><table>
+        <tr><th scope="row">What you get</th><td>One static page set + one <code>vshow.wasm</code> — thirteen machine functions and nine compile functions over a raw C ABI, importing nothing. No network requests after load, no CDN, no third-party scripts, no WASI.</td></tr>
+        <tr><th scope="row">What to verify</th><td>Boot, run <code>help</code>, then <code>run plasma</code> and <code>exit</code>. Reset and repeat: the transcript and the fetched-instruction meter land in the same place. Then type <code>run gputest</code> and watch it exit 0 on its own.</td></tr>
+        <tr><th scope="row">Where to look next</th><td><a href="architecture.html">Architecture</a> for the layers, <a href="language.html">Language</a> for V-lang, <a href="programs.html">Programs</a> for the six apps — each launchable from its card.</td></tr>
+      </table></div>
+      <div class="callout teal">
+        <h3>Try the falsifiable version</h3>
+        <p>Boot the machine, note the instruction meter, press Reset, boot again, and replay the identical keystrokes (<code>help</code>, <code>ls</code>, <code>cat /README</code>, <code>exit</code>). If the counts ever disagree, the exhibit is wrong — by its own stated standard. They will not.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site">
+    <div class="wrap foot-grid">
+      <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI.</p>
+      <nav aria-label="Footer">
+        <a href="index.html">Machine</a><a href="architecture.html">Architecture</a><a href="language.html">Language</a><a href="programs.html">Programs</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

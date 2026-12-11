@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Programs: VL Stack</title>
+  <meta name="description" content="The programs that run inside the VL Stack machine: shell, paint, snake, plasma, vtext, gputest and edit, each launchable live.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="wordmark" href="index.html">VL Stack</a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="index.html">Live machine</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html" aria-current="page">Programs</a>
+        <a href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <h1>Programs</h1>
+      <p class="lead">Seven programs run inside the machine. Each card below launches its program on the live machine with one click, and the machine boots itself to do it.</p>
+    </div>
+
+    <section class="section" aria-label="In-machine programs">
+      <h2 class="visually-hidden">Programs in the machine</h2>
+      <div class="program-grid">
+
+        <article class="program-card">
+          <h3>Shell</h3>
+          <p>The prompt itself. It reads lines from the keyboard and answers on the UART terminal.</p>
+          <ul>
+            <li><code>help</code> lists the commands. <code>ls</code> shows the eight files on disk.</li>
+            <li><code>cat /README</code> prints a file. <code>run &lt;app&gt;</code> starts a program, and a bare app name works too.</li>
+            <li><code>exit</code> halts the machine with status 0. Backspace edits the current line.</li>
+          </ul>
+          <p class="key-list">Start here, then type help</p>
+          <a class="btn btn-primary" href="index.html">Boot to the shell</a>
+        </article>
+
+        <article class="program-card">
+          <h3>Paint</h3>
+          <p>Four deterministic GPU scenes, chosen by number key. The same key always draws the same scene.</p>
+          <ul>
+            <li>Keys <code>1</code> to <code>4</code>: colour fills, a line fan, a triangle sunburst, and a sprite gallery.</li>
+            <li>Press <code>q</code> to quit and return to the shell.</li>
+          </ul>
+          <p class="key-list">Keys 1, 2, 3, 4 switch scene, q quits</p>
+          <a class="btn btn-primary" href="index.html?app=paint">Launch paint live</a>
+        </article>
+
+        <article class="program-card">
+          <h3>Snake</h3>
+          <p>A timer-paced game. The timer device sets the pace and the keyboard queue steers.</p>
+          <ul>
+            <li><code>w</code>, <code>a</code>, <code>s</code>, <code>d</code> steer. The score is drawn on the framebuffer.</li>
+            <li>Hitting a wall or itself ends the game. <code>q</code> quits at any time.</li>
+          </ul>
+          <p class="key-list">w, a, s, d steer, q quits</p>
+          <a class="btn btn-primary" href="index.html?app=snake">Launch snake live</a>
+        </article>
+
+        <article class="program-card">
+          <h3>Plasma</h3>
+          <p>A fragment shader compiled to spark at build time, uploaded through the GPU driver, then looped over every frame.</p>
+          <ul>
+            <li>Each frame shades the full 640 by 480 framebuffer on the emulated GPU.</li>
+            <li>Nothing is compiled at run time. The shader the build produced is the shader that runs.</li>
+            <li>Press <code>q</code> to stop the loop.</li>
+          </ul>
+          <p class="key-list">q quits</p>
+          <a class="btn btn-primary" href="index.html?app=plasma">Launch plasma live</a>
+        </article>
+
+        <article class="program-card">
+          <h3>vtext</h3>
+          <p>A paginated text reader showing <code>/README</code> from the disk image.</p>
+          <ul>
+            <li>26 rows per page. Space turns the page.</li>
+            <li>Press <code>q</code> to quit.</li>
+          </ul>
+          <p class="key-list">Space turns the page, q quits</p>
+          <a class="btn btn-primary" href="index.html?app=vtext">Launch vtext live</a>
+        </article>
+
+        <article class="program-card">
+          <h3>gputest</h3>
+          <p>A one-shot proof of the GPU path, through the driver, in a single run.</p>
+          <ul>
+            <li>Exercises FILL, LINE, TRI and SHADE, then PRESENT.</li>
+            <li>Exits with status 0 on its own. No key press needed.</li>
+          </ul>
+          <p class="key-list">Runs once, then exits 0</p>
+          <a class="btn btn-primary" href="index.html?app=gputest">Launch gputest live</a>
+        </article>
+
+        <article class="program-card">
+          <h3>edit</h3>
+          <p>An in-RAM text editor. What you type lives in memory only.</p>
+          <ul>
+            <li><code>F2</code> starts a new scratch file. <code>F4</code> dumps the buffer to the terminal.</li>
+            <li><code>Esc</code> asks you to confirm before quitting.</li>
+            <li><strong>RAM-only: nothing is saved to disk.</strong> VBFS is read-only, so dumps go to the terminal and nowhere else.</li>
+          </ul>
+          <p class="key-list">F2 new scratch, F4 dump to terminal, Esc quit-confirm</p>
+          <a class="btn btn-primary" href="index.html?app=edit">Launch edit live</a>
+        </article>
+
+        <figure class="plain fig">
+          <img src="assets/hero-poster.png" alt="A captured frame of the VL Stack machine running, showing the framebuffer and terminal">
+          <figcaption class="figcap">A capture of the current build. The live launch buttons above run the same machine, on the emulated CPU and GPU.</figcaption>
+        </figure>
+
+      </div>
+      <p class="small-note">Snake and plasma are slowed to human speed by the page for this exhibit. Guest timing is unchanged on the native runner.</p>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <p class="foot-title">VL Stack</p>
+      <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI. Built by <code>bash OS/build.sh &amp;&amp; bash Showcase/build.sh</code>.</p>
+    </div>
+  </footer>
+</body>
+</html>
