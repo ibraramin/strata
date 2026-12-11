@@ -5,6 +5,17 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — Brag assets regenerated from current build (2026-12-11)
+
+- Founder pick (brag-asset regen) + plan GO: `docs/assets/hero.gif` (85f/8.5s, 479,693 B
+  `74b8b018…`), `tour.mp4` (750f/75.0s, 684,094 B `a691424e…`) and `hero-poster.png`
+  (326,334 B `92c289c3…`) recaptured via deterministic `Showcase/test/capture.mjs` from the
+  ddaca40 build (Dec-10 assets were stale by plasma phase after the loop restructure).
+- No code/script/contract change: `capture.golden` untouched (`--check` PASS 26/26), wasm pin
+  reproduced (953,083 B `dc04526f…`), guest pins unchanged (fetched 41,159,421, transcript
+  `92d2be68…`); README "75-second" verified against post-regen ffprobe (no edit owed).
+  Gate 9/9; vision PASS (plasma/paint/snake chapters). Tag `v0.1.0` unmoved.
+
 ### Changed — Showcase bug fixes: snake pacing, plasma loop, F2/F4 edit chords, GPU console_clear (2026-12-11)
 
 - Founder-reported browser issues diagnosed first (measurements + research record in handoff):

@@ -2,6 +2,16 @@
 
 ## Current
 
+- **Brag assets regenerated (2026-12-11):** founder pick (brag regen) + plan GO: baseline logged,
+  `Showcase/build.sh` reproduced wasm 953,083 B `dc04526f…` exactly, then deterministic
+  `capture.mjs` regen completed first-try (plasma distinct 3/3; no driver fix, stop-clause not
+  triggered): hero.gif 85f/8.5s **479,693 B `74b8b018…`**, tour.mp4 750f/75.0s **684,094 B
+  `a691424e…`**, hero-poster.png **326,334 B `92c289c3…`** (was 378,820/604,537/328,289 B from Dec 10).
+  Capture `--check` PASS 26/26 golden untouched; README "75-second" verified vs post-regen ffprobe
+  75.000000 → conditional edit correctly not taken; guest pins unchanged (fetched **41,159,421**,
+  transcript `92d2be68…`); workspace **573/0/2**; gate **9/9** single log; vision PASS x4 chapters
+  (poster/gif plasma, paint @30s, snake @58/62s after @68s Exit-card timestamp miss); panel
+  R1/R2/Q1 APPROVED + Q2 closure APPROVED + fresh APPROVED. Alignment counter **5**. Next is founder pick only.
 - **Showcase bug fixes landed (2026-12-11):** founder-reported paint/snake/plasma/gputest/edit/budget issues
   diagnosed+measured+researched first (snake turn 15–20k steps warped by WFI fast-forward; plasma exactly
   3 frames; Ctrl+N/S browser-reserved; budget burned at page speed), then fixed: page-side snake governor
