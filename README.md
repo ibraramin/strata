@@ -115,7 +115,7 @@ node Showcase/test/capture.mjs               # regenerates the GIF/MP4 above (ne
 The native command-line runner and the wasm module agree byte for byte on the canonical
 script — see the [parity table in `Showcase/README.md`](Showcase/README.md#machine-parity-with-the-native-runner)
 for the transcript/framebuffer hashes. The canonical boot-to-`exit` script fetches
-41,165,547 instructions (**fetched** words; the `steps` counter also includes WFI
+41,159,421 instructions (**fetched** words; the `steps` counter also includes WFI
 (wait-for-interrupt) wake retires, so it reads higher — the parity table explains the
 difference).
 

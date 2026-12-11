@@ -62,8 +62,8 @@ const DISK_IMG: &[u8] = include_bytes!("../../../build/disk.img");
 
 /// Maximum machine steps per session. Matches the 400 M cap the session gates use for `vrun`
 /// (`ABI.md` §5 `--max-instr`); a boot-to-shell session spends ~40 M of it and the canonical smoke
-/// script, at the current pin, spends fetched 41,165,547 (asserted in both runners' smokes) /
-/// steps 41,165,580.
+/// script, at the current pin, spends fetched 41,159,421 (asserted in both runners' smokes) /
+/// steps 41,159,454.
 pub const MAX_STEPS: u64 = 400_000_000;
 
 /// Maximum caller-supplied kernel-image length accepted on the `vshow_create` copy path:

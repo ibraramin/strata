@@ -98,6 +98,11 @@ button[disabled] { opacity: .45; cursor: not-allowed; }
 
 .hint { margin: .85rem 0 0; color: var(--dim); font-size: .85rem; }
 
+.app-hint-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .7rem; }
+#app-hint { margin: 0; margin-right: auto; font-family: var(--mono); font-size: .82rem; color: var(--accent-2); }
+.edit-key { padding: .35rem .7rem; font-size: .75rem; }
+.pacing-note { margin: .45rem 0 0; color: var(--dim); font-size: .72rem; line-height: 1.4; }
+
 .meters { display: flex; flex-wrap: wrap; gap: 1.5rem; margin: 1.1rem 0 0; padding-top: .9rem; border-top: 1px solid var(--line); }
 .meters div { min-width: 9rem; }
 .meters dt { font-family: var(--mono); font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }

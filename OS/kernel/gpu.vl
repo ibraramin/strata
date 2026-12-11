@@ -145,6 +145,27 @@ fn gpu_scroll_up(src_y: u32, h: u32, band_y: u32, band_h: u32) -> bool {
     return gpu_submit(GPU_SCROLL_RECORDS as *u8, 2, 1) == 0;
 }
 
+// Whole-frame fill fast path for console_clear: one FILL record + PRESENT
+// reusing the pre-allocated scroll records buffer. Returns false when the
+// ring is not ready yet (before gpu_init); the caller then falls back to
+// the CPU fb_fill loop, byte-identical (the gpu_scroll_up precedent).
+fn fb_fill_gpu(color: u32) -> bool {
+    if !gpu_ready() {
+        return false;
+    }
+    let words: *u32 = GPU_SCROLL_RECORDS as *u32;
+    var word: u32 = 0;
+    while word < 16 {
+        words[word] = 0;
+        word += 1;
+    }
+    words[0] = GPU_OP_FILL;
+    words[1] = gpu_xy(0, 0);
+    words[2] = gpu_wh(FB_WIDTH, FB_HEIGHT);
+    words[3] = color;
+    return gpu_submit(GPU_SCROLL_RECORDS as *u8, 1, 1) == 0;
+}
+
 // syscall 19 — upload a spark program (slot 0–3, 1..4096 bytes) into the device window.
 fn gpu_upload_shader(slot: u32, program: *u8, len: u32) -> i32 {
     if slot >= GPU_SPARK_SLOTS || program == null || len == 0 || len > GPU_SPARK_MAX {

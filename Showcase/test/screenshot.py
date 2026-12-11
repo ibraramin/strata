@@ -293,7 +293,7 @@ def main() -> int:
                 # consume ~399.9M of vshow's cumulative 400M MAX_STEPS budget
                 # (measured instr=399,858,656 after gputest), so edit cannot
                 # start in that session by design. A fresh standalone probe
-                # proved this segment works via the real Playwright Ctrl+S path.
+                # proved this segment works via the real Playwright F4 path.
                 edit_screen_out = pathlib.Path("/var/tmp/opencode/shots/p2-edit-screen.png")
                 edit_dump_out = pathlib.Path("/var/tmp/opencode/shots/p2-edit-dump.png")
                 edit_screen_out.parent.mkdir(parents=True, exist_ok=True)
@@ -325,10 +325,10 @@ def main() -> int:
                 page.keyboard.type("DONE")
                 page.wait_for_timeout(2000)
 
-                # Ctrl+S dump via the real page keyboard path (Playwright),
+                # F4 dump via the real page keyboard path (Playwright),
                 # as probe-proved; wait for the dump rather than faking it.
-                page.keyboard.press("Control+s")
-                wait_for_terminal(page, "EDIT DUMP", "edit Ctrl+S dump did not appear")
+                page.keyboard.press("F4")
+                wait_for_terminal(page, "EDIT DUMP", "edit F4 dump did not appear")
                 page.wait_for_timeout(800)
                 capture(page, "edit-dump", edit_dump_out, 2, failures)
                 # Return key from the dump screen back to the editor.
@@ -670,7 +670,7 @@ def main() -> int:
                 # (c1) Dump transient, in its own fresh session (Phase-B
                 # polling defeats the idle throttle and burns budget; (c2)
                 # below gets a separate fresh session for the same reason).
-                # Baseline: two consecutive Ctrl+S dumps with a manual
+                # Baseline: two consecutive F4 dumps with a manual
                 # dismissal between them show identical bodies (dismissal
                 # Enter is not inserted).
                 page.click("#reset")
@@ -686,12 +686,12 @@ def main() -> int:
                 page.click("button[data-run='edit']")
                 page.wait_for_timeout(3000)
                 page.keyboard.type("XY")
-                page.keyboard.press("Control+s")
-                wait_for_terminal(page, "EDIT DUMP", "(c) edit Ctrl+S dump did not appear")
+                page.keyboard.press("F4")
+                wait_for_terminal(page, "EDIT DUMP", "(c) edit F4 dump did not appear")
                 page.wait_for_timeout(800)
                 page.keyboard.press("Enter")
                 page.wait_for_timeout(1000)
-                page.keyboard.press("Control+s")
+                page.keyboard.press("F4")
                 wait_count("EDIT DUMP", 2, "(c) second baseline dump did not appear")
                 # Wait for the full END line (dump finished printing and edit
                 # is blocked on its any-key) before doing anything else.

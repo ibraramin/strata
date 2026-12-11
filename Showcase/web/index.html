@@ -29,6 +29,12 @@
           <canvas id="screen" width="640" height="480" tabindex="0"
                   aria-label="V-OS framebuffer, 640 by 480 pixels"></canvas>
         </div>
+        <div class="app-hint-row">
+          <p id="app-hint" aria-live="polite">Type help, or click Run</p>
+          <button id="edit-new" class="edit-key" type="button">New scratch (F2)</button>
+          <button id="edit-dump" class="edit-key" type="button">Dump (F4)</button>
+        </div>
+        <p class="pacing-note">Exhibit pacing slows snake/plasma to human speed in the browser; guest timing is unchanged on the native runner.</p>
         <div class="controls" role="group" aria-label="machine controls">
           <button id="boot" class="primary" type="button">Boot</button>
           <button id="reset" type="button">Reset</button>

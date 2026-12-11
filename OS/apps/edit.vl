@@ -3,9 +3,9 @@
 // Always-insert RAM editor: loads a sanitized copy of /README (or an empty scratch when the
 // open fails), edits it in a heap buffer, and never writes to disk (VBFS is read-only). Every
 // screen paint goes to fd 2 (framebuffer only) so the fd 1 transcript stays clean; the only
-// fd 1 output is the Ctrl+S dump and the exit line. Keys: printable insert, Enter newline,
-// Backspace delete-left (joins at column 0), ESC [ A/B/C/D arrows, Ctrl+S dump to terminal,
-// Ctrl+N new scratch (with discard confirm when modified), Esc quit (with discard confirm
+// fd 1 output is the F4 dump and the exit line. Keys: printable insert, Enter newline,
+// Backspace delete-left (joins at column 0), ESC [ A/B/C/D arrows, F4 dump to terminal,
+// F2 new scratch (with discard confirm when modified), Esc quit (with discard confirm
 // when modified). The cursor cell is drawn as '_' over the display character (the buffer
 // byte underneath is unchanged); the viewport scrolls only enough to keep the cursor visible.
 import "libv.vl";
@@ -160,7 +160,7 @@ fn paint(prompt: *u8) {
         eputs("Type=insert  Enter=new line  Bksp=delete  Arrows=move");
     }
     eputc(10);
-    eputs("Ctrl+S=Dump to terminal  Esc=Quit  Ctrl+N=new scratch");
+    eputs("F4=Dump to terminal  Esc=Quit  F2=new scratch");
 }
 
 fn exit_editor() {
@@ -365,7 +365,7 @@ fn main() -> void {
     // already-queued key (sys_poll_key) applying each without repainting, and
     // repaint ONCE when the queue drains. Batchable keys: printable insert,
     // Enter, Backspace, and resolved ESC[A-D arrows. Action keys break the
-    // batch immediately: Ctrl+S dump, Ctrl+N new-scratch confirm, and the
+    // batch immediately: F4 dump, F2 new-scratch confirm, and the
     // quit-confirm flows; those handlers paint on return to editing, so the
     // return-to-editing repaint is covered. A bare-Esc/other-byte ESC outcome
     // ends the batch: repaint first, then the existing quit-confirm semantics

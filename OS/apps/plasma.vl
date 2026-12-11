@@ -6,17 +6,16 @@
 // `vrun lang build OS/apps/plasma.vl` has no generated file to import.
 //
 // Per the contract: upload the program with syscall 19, then submit a full-screen 640x480 SHADE
-// with `u0 = tick << 8` (the tick scaled into 16.16) and PRESENT once per frame. The app renders
-// three frames, sleeping between them so MTIME advances and the uniform actually changes, then
-// waits for `q` and exits 0. Spark work never advances MTIME (MEMORY-MAP §3), which is exactly
-// why the frames are paced by `sleep`.
+// with `u0 = tick << 8` (the tick scaled into 16.16) and PRESENT once per frame. The app loops
+// until `q`: it submits a frame, prints the frame line, polls the keyboard non-blocking, and
+// sleeps between frames so MTIME advances and the uniform actually changes. Spark work never
+// advances MTIME (MEMORY-MAP §3), which is exactly why the frames are paced by `sleep`.
 //
 // The console is homed first (syscall 17) for the same reason as gputest: the framebuffer has no
 // text buffer, so a newline past row 29 would scroll the whole artwork up 16 pixels (OS §7).
 import "libv.vl";
 import "../../build/gen/plasma_bytes.vl";
 
-const FRAMES: u32 = 3; // PRESENT per frame; three phases of the same shader.
 const FRAME_TICKS: u32 = 8; // 8 MTIME ticks between frames (fast-forwarded by WFI) = ~0.5 rad.
 const SPARK_SLOT: u32 = 0;
 
@@ -49,9 +48,12 @@ fn main() -> void {
         return;
     }
 
-    sys_console_clear();
     var frame: u32 = 0;
-    while frame < FRAMES {
+    while true {
+        // Home the console each frame: the SHADE repaints the whole field, and
+        // clearing first keeps the frame line on row 0 instead of letting the
+        // cursor walk down (and eventually scroll) over a long loop.
+        sys_console_clear();
         gpu_rec(records, 0, 5, SPARK_SLOT, gpu_xy(0, 0), gpu_wh(640, 480));
         gpu_uniforms(records, 0, (sys_time() as u32) << 8, 0, 0, 0);
         let submitted: i32 = sys_gpu_submit(records, 1, 1); // bit0 appends PRESENT.
@@ -62,24 +64,20 @@ fn main() -> void {
             sys_exit(1);
             return;
         }
-        // Printed after the SHADE, so the line stays on top of the field (each new frame repaints
-        // the screen and clears it again). Three lines stay well above the scroll row.
+        // Printed after the SHADE, so the line stays on top of the field.
         puts("plasma: frame ");
         put_u32(frame + 1);
         puts(" shaded\n");
         frame += 1;
-        if frame < FRAMES {
-            sys_sleep(FRAME_TICKS);
-        }
-    }
-
-    while true {
-        let key: i32 = sys_read_key();
-        if key == 113 { // 'q'
+        if sys_poll_key() == 113 { // 'q' (non-blocking; -8 EAGAIN when empty)
             break;
         }
+        sys_sleep(FRAME_TICKS);
     }
-    puts("plasma: 3 frames, shader ok\n");
+
+    puts("plasma: ");
+    put_u32(frame);
+    puts(" frames, shader ok\n");
     sys_free(records);
     sys_exit(0);
 }

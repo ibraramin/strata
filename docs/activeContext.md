@@ -2,6 +2,19 @@
 
 ## Current
 
+- **Showcase bug fixes landed (2026-12-11):** founder-reported paint/snake/plasma/gputest/edit/budget issues
+  diagnosed+measured+researched first (snake turn 15–20k steps warped by WFI fast-forward; plasma exactly
+  3 frames; Ctrl+N/S browser-reserved; budget burned at page speed), then fixed: page-side snake governor
+  ~120k steps/s **gated on first `score: 0`** (banner-gate froze init — probe-caught, fixed), plasma
+  loops until `q`, kernel `console_clear` GPU FILL fast path (`fb_fill_gpu`, CPU fallback pre-init —
+  per-frame CPU clear was ~9M steps), edit F2/F4 + clickable New/Dump buttons + canvas click-focus,
+  hint line + pacing caption, progress-based idle activity. Paint/gputest are by-design (4-scene gallery
+  keys 1–4; one-shot) — hint text only. Founder Option-A drift (sole-cause substitution-proven):
+  plasma 11890→11825 B, edit 23186→23178 B, fetched **41,159,421**, transcript `92d2be68…` /
+  FNV `0x423f3b226c18f379`, FB `0xba873e6cb925b2e5`, disk 270/8, capture golden re-pinned 5 lines x2,
+  wasm **953,083 B `dc04526f…`**; workspace **573/0/2**; browser probe PASS (snake wall-death 2.9s paced,
+  plasma 85 frames/6s, edit F2/F4/button dump); gate **9/9** single log; vision PASS x3.
+  Alignment counter **4**. Next is founder pick only.
 - **P3 panel nitpicks landed (2026-12-11):** founder pick (tidy-up) + plan GO + Q1 ratification:
   all 5 recorded nitpicks closed — `MAX_STEPS` doc "~120M" → pinned fetched 41,165,547 (asserted both
   smokes) / steps 41,165,580; host classification test wasm32-guarded (`cfg!` mem_len premise);

@@ -5,6 +5,26 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — Showcase bug fixes: snake pacing, plasma loop, F2/F4 edit chords, GPU console_clear (2026-12-11)
+
+- Founder-reported browser issues diagnosed first (measurements + research record in handoff):
+  paint is a 4-scene gallery by design (keys 1–4), gputest one-shot by design; snake warped
+  (15–20k steps/turn, WFI fast-forward), plasma rendered exactly 3 frames in one paint,
+  Ctrl+N/S are browser-reserved, budget burned at page speed.
+- `Showcase/web/app.js`: snake exhibit governor (~120k steps/s, gated on first `score: 0` so
+  spawn/board-init run unpaced), plasma slice cap so paints land between frames, F2/F4 edit
+  chords replacing Ctrl+N/S, canvas click-to-focus, clickable New/Dump buttons, per-app hint
+  line + pacing caption, progress-based idle activity (polls no longer refresh it).
+- `OS/apps/plasma.vl`: loops frames until `q` (poll each frame; exit line prints real count).
+- `OS/kernel/console.vl` + `gpu.vl`: `console_clear` gains a GPU FILL fast path
+  (`fb_fill_gpu`, CPU `fb_fill` fallback pre-`gpu_init`; boot/canonical unchanged).
+- `OS/apps/edit.vl`: footer/help now F2/F4. `screenshot.py` edit segments drive F4.
+- Drift re-pinned at founder Option A (sole-cause proven by size-digit substitution):
+  plasma 11,890→11,825 B, edit 23,186→23,178 B; fetched 41,159,421, transcript
+  `92d2be68…` / FNV `0x423f3b226c18f379`, framebuffer FNV `0xba873e6cb925b2e5`, disk
+  270/8, capture golden re-pinned (5 lines), wasm 953,083 B `dc04526f…`. Workspace
+  573/0/2; gate 9/9; browser probe + vision PASS. Tag `v0.1.0` unmoved; contracts untouched.
+
 ### Changed — P3 panel nitpicks: stale doc, wasm32 test guard, site-word assert, triple-click regression (2026-12-11)
 
 - `Showcase/vshow/src/lib.rs`: `MAX_STEPS` doc no longer claims "~120M" for the canonical

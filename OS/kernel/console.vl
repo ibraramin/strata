@@ -211,10 +211,14 @@ fn console_putc_fb(c: u8) {
     console_putc_inner(c, false);
 }
 
-// syscall 17: blank the text area and home the cursor.
+// syscall 17: blank the text area and home the cursor. Once the GPU ring
+// is published the blank is one FILL submit (fb_fill_gpu); before gpu_init
+// (boot) the CPU fb_fill loop runs unchanged.
 fn console_clear() {
     CURSOR_ON = 0;
-    fb_fill(COLOR_BG);
+    if !fb_fill_gpu(COLOR_BG) {
+        fb_fill(COLOR_BG);
+    }
     CURSOR_ROW = 0;
     CURSOR_COL = 0;
     CURSOR_ON = 1;

@@ -15,6 +15,9 @@
 const WIDTH = 640;
 const HEIGHT = 480;
 const CHUNK_STEPS = 500_000;   // ~15–25 ms of emulation per call
+const PLASMA_SLICE_STEPS = 350_000; // plasma: cap each vshow_step slice so a paint lands between frames
+const SNAKE_STEPS_PER_SEC = 120_000; // exhibit pacing: ~15–20k steps/turn => ~6–8 turns/sec
+const SNAKE_BURST_CAP = 40_000;      // snake allowance burst cap (steps)
 const STEP_MS = 28;            // emulation budget per animation frame
 const RENDER_MS = 60;          // repaint at most ~16 Hz
 const IDLE_MS = 1000;          // stop stepping after this long without console output
@@ -44,6 +47,9 @@ const el = {
   compileTranscript: $('compile-transcript'),
   compileDiag: $('compile-diag'),
   compileAsm: $('compile-asm'),
+  appHint: $('app-hint'),
+  editNew: $('edit-new'),
+  editDump: $('edit-dump'),
 };
 
 const ctx = el.screen.getContext('2d', { alpha: false });
@@ -146,13 +152,22 @@ function readTranscript(force) {
   const len = exportsRef.vshow_transcript_len();
   if (!force && len === transcriptLen) return;
   const ptr = exportsRef.vshow_transcript_ptr();
+  const progressed = len !== transcriptLen;
   transcriptLen = len;
   transcriptText = len && ptr
     ? decoder.decode(new Uint8Array(memory.buffer, ptr, len))
     : '';
   if (transcriptText.includes('v-os>')) sawPrompt = true;
-  lastActivity = performance.now();
-  idle = false;
+  if (foregroundApp === 'snake'
+      && (transcriptText.match(/score: 0/g) || []).length > snakeBannerBaseline) {
+    snakeBannerSeen = true;
+  }
+  // Activity is progress-based only: a forced re-read with no new bytes
+  // must not refresh lastActivity (that would defeat the idle throttle).
+  if (progressed) {
+    lastActivity = performance.now();
+    idle = false;
+  }
   const pane = el.terminal;
   const atBottom = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 24;
   pane.textContent = transcriptText || (started ? '' : '(press Boot)');
@@ -191,13 +206,44 @@ function updateStatus() {
   setState(label, tone);
 }
 
+// One hint line under the canvas, verb-first, keys verified against OS/apps/*.vl.
+const APP_HINTS = {
+  paint: '1-4 picture · Q back',
+  snake: 'WASD move · Q back',
+  plasma: 'Q back',
+  edit: 'F2 new · F4 dump · Esc quit',
+  gputest: 'One-shot GPU test — back at prompt',
+  vtext: 'Space next page · Q back',
+};
+
+function updateAppHint() {
+  if (!el.appHint) return;
+  el.appHint.textContent = (foregroundApp && APP_HINTS[foregroundApp])
+    || 'Type help, or click Run';
+}
+
+let snakeBannerBaseline = 0;
+let snakeBannerSeen = false;
+
 function setForegroundApp(app) {
   foregroundApp = app;
+  if (app === 'snake') {
+    // Pace only once this launch prints its first score (after the board
+    // submit): the spawn copy, banner and board-record building before
+    // it make no visible progress for long stretches and must run at
+    // full speed (the idle throttle would freeze them at governor rate,
+    // and the banner alone precedes the expensive board draw).
+    // Baseline-count handles repeat launches, since the transcript is
+    // cumulative.
+    snakeBannerBaseline = (transcriptText.match(/score: 0/g) || []).length;
+    snakeBannerSeen = false;
+  }
   foregroundSawNonPrompt = false;
   if (app === null) {
     shellLineBuffer = '';
     editQuitConfirmPending = false;
   }
+  updateAppHint();
 }
 
 function updateForegroundFromTranscript() {
@@ -344,11 +390,39 @@ function ensureSession() {
   dirty = true;
 }
 
+let snakeCredit = SNAKE_BURST_CAP;
+let snakeCreditAt = performance.now();
+
 function stepFrame() {
   if (!running || sessionStatus !== 0) return;
   const began = performance.now();
+  if (foregroundApp === 'snake' && snakeBannerSeen) {
+    // Exhibit pacing (page-side only, never guest-visible): accrue step
+    // credit from elapsed wall time so turns advance at human speed.
+    const now = performance.now();
+    const elapsed = now - snakeCreditAt;
+    if (elapsed > 0) {
+      snakeCredit = Math.min(
+        SNAKE_BURST_CAP, snakeCredit + elapsed * SNAKE_STEPS_PER_SEC / 1000);
+      snakeCreditAt = now;
+    }
+    while (running && sessionStatus === 0 && snakeCredit >= 1
+        && performance.now() - began < STEP_MS) {
+      const chunk = Math.min(CHUNK_STEPS, Math.floor(snakeCredit));
+      if (chunk < 1) break;
+      snakeCredit -= chunk;
+      sessionStatus = exportsRef.vshow_step(chunk);
+      if (sessionStatus !== 0) {
+        running = false;
+        dirty = true;
+      }
+    }
+    dirty = true;
+    return;
+  }
+  const slice = foregroundApp === 'plasma' ? PLASMA_SLICE_STEPS : CHUNK_STEPS;
   while (running && sessionStatus === 0 && performance.now() - began < STEP_MS) {
-    sessionStatus = exportsRef.vshow_step(CHUNK_STEPS);
+    sessionStatus = exportsRef.vshow_step(slice);
     if (sessionStatus !== 0) {
       running = false;
       // Paint the terminal state immediately, even mid-frame.
@@ -379,13 +453,11 @@ function loop(now) {
 }
 
 function keyBytes(event) {
-  if (event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) {
-    const lowered = event.key.toLowerCase();
-    if (lowered === 's') return [19]; // Ctrl+S: editor dump
-    if (lowered === 'n') return [14]; // Ctrl+N: editor new scratch
-  }
+  // Ctrl+S / Ctrl+N are browser-reserved (save / new window): never map them.
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
   switch (event.key) {
+    case 'F2': return [14]; // editor new scratch (edit.vl byte 14)
+    case 'F4': return [19]; // editor dump (edit.vl byte 19)
     case 'Enter': return [10];
     case 'Backspace': return [8];
     case 'Tab': return [9];
@@ -507,10 +579,11 @@ async function waitForShellPrompt(timeoutMs, generation) {
     if (generation !== runGeneration || sessionStatus !== 0) return false;
     // Keep stepping while polling: a foreground app blocked on a key is
     // idle-paused, and without resuming it would never consume the quit
-    // key below — the prompt could never arrive.
+    // key below — the prompt could never arrive. lastActivity is NOT
+    // refreshed here: render() bumps it only on transcript/framebuffer
+    // progress, so idle-throttle ageing stays honest while polling.
     running = sessionStatus === 0;
     idle = false;
-    lastActivity = performance.now();
     dirty = true;
     render(false);
     if (atShellPrompt()) return true;
@@ -532,7 +605,6 @@ async function waitForEditDumpDismissed(timeoutMs, generation) {
     if (generation !== runGeneration || sessionStatus !== 0) return false;
     running = sessionStatus === 0;
     idle = false;
-    lastActivity = performance.now();
     dirty = true;
     render(false);
     if (editDumpInProgress()) { await sleep(120); continue; } // still printing: yield so rAF can step the machine to dump completion (continuing without awaiting would busy-spin and freeze stepping)
@@ -591,7 +663,7 @@ for (const button of document.querySelectorAll('button[data-run]')) {
         if (foregroundApp === 'edit') {
           render(false);
           if (editDumpActive()) {
-            // Ctrl+S dump is showing (transcript tail is edit.vl's END DUMP
+            // F4 dump is showing (transcript tail is edit.vl's END DUMP
             // line): Esc would be consumed as the dump's any-key and the
             // following 'y' inserted into the RAM buffer. Send nothing and
             // poll for the dismissal redraw within the Phase-B timeout; on
@@ -638,7 +710,6 @@ for (const button of document.querySelectorAll('button[data-run]')) {
             if (generation !== runGeneration || sessionStatus !== 0) break;
             running = sessionStatus === 0;
             idle = false;
-            lastActivity = performance.now();
             dirty = true;
             render(false);
             const remainder = shellPromptRemainder();
@@ -797,6 +868,38 @@ async function runCompileSnippet() {
 }
 
 el.compileRun.addEventListener('click', () => { void runCompileSnippet(); });
+
+el.screen.addEventListener('click', () => {
+  el.screen.focus({ preventScroll: true });
+});
+
+// Same send/wake path as physical keys, minus trackPhysicalKey: button-
+// injected bytes go straight to vshow_key (see trackPhysicalKey comment).
+function sendKeyBytes(bytes) {
+  if (!exportsRef || !started) return;
+  for (const byte of bytes) exportsRef.vshow_key(byte);
+  if (sessionStatus === 0) {
+    running = true;
+    idle = false;
+    lastActivity = performance.now();
+    dirty = true;
+  }
+}
+
+if (el.editNew) {
+  el.editNew.addEventListener('click', () => {
+    sendKeyBytes([14]); // F2: editor new scratch
+    el.screen.focus({ preventScroll: true });
+  });
+}
+if (el.editDump) {
+  el.editDump.addEventListener('click', () => {
+    sendKeyBytes([19]); // F4: editor dump
+    el.screen.focus({ preventScroll: true });
+  });
+}
+
+updateAppHint();
 
 window.addEventListener('keydown', (event) => {
   // Typing in the compile panel (above all the source textarea) edits text —
