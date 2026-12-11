@@ -5,6 +5,19 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — Frontend bake-off: 9 renditions in `Showcase/variants/` (2026-12-11)
+
+- Founder-requested de-slop bake-off: nine renditions of the showcase page — `default` (no-skill
+  redesign) plus anti-slop, avoid-ai, broom, design-studio, frontend-design, hallmark, impeccable
+  and taste builds following their vendor manuals (`~/Opencode/Designing/skill-bakeoff/vendor/`),
+  each preserving the shipped page's JS id contract and verbatim honesty copy under
+  `Showcase/variants/BRIEF.md`. New live evaluation harness `Showcase/test/variants-shots.py`
+  (boot + plasma + compile click + overflow per variant; caught and fixed a design-studio
+  pane-growth defect).
+- **No winner adopted**: shipped `Showcase/web/` is untouched pending founder pick; variants are
+  not copied into `dist/`. Guest pins unchanged (fetched 41,159,421, transcript `92d2be68…`,
+  wasm `dc04526f…`); gate 9/9; vision PASS 9/9. Tag `v0.1.0` unmoved; contracts untouched.
+
 ### Changed — Brag assets regenerated from current build (2026-12-11)
 
 - Founder pick (brag-asset regen) + plan GO: `docs/assets/hero.gif` (85f/8.5s, 479,693 B

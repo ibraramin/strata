@@ -2,6 +2,18 @@
 
 ## Current
 
+- **Frontend bake-off built, none adopted (2026-12-11):** founder asked to de-slop the frontend with 9 renditions
+  (default + anti-slop/avoid-ai/broom/design-studio/frontend-design/hallmark/impeccable/taste; skills located at
+  `~/Opencode/Designing/skill-bakeoff/vendor/`). `Showcase/variants/BRIEF.md` locks anatomy + verbatim honesty copy +
+  full JS id contract; 9 parallel designer lanes built their folders manual-first (conflicts brief-wins, logged).
+  Reconcile sweep: ids/preset byte-identical/honesty present/zero external in all 9. Extended harness
+  (`Showcase/test/variants-shots.py`: boot+plasma+live compile click+mobile post-boot overflow) caught a real
+  design-studio pane-growth defect ("#compile-run never stable") — lane-fixed with definite pane heights, re-verified;
+  harness3 **PASS 9/9**. Vision rounds 1–3 **PASS 9/9** (framing FAILs closed by recapture; avoid-ai≈default flagged
+  near-duplicate as bake-off data; minors: hallmark 390 trace half-cut, taste below-fold controls, fd internal SVG
+  scroller — fix-on-adoption). Shipped `Showcase/web/` **untouched, no winner adopted**; gate 9/9 pins unchanged
+  (fetched 41,159,421, `dc04526f…`). Panel R1/R2/Q1 APPROVED + Q2 closure APPROVED + fresh APPROVED. Counter **6**.
+  Next: founder picks a winner (browse `/var/tmp/opencode/variant-sites/<name>/` or contact sheet), adoption is separate.
 - **Brag assets regenerated (2026-12-11):** founder pick (brag regen) + plan GO: baseline logged,
   `Showcase/build.sh` reproduced wasm 953,083 B `dc04526f…` exactly, then deterministic
   `capture.mjs` regen completed first-try (plasma distinct 3/3; no driver fix, stop-clause not
