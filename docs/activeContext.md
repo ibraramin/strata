@@ -2,6 +2,23 @@
 
 ## Current
 
+- **P3 panel residuals landed (2026-12-11):** founder re-pick P + GO + autonomous
+  proceed pre-approved (asleep): `copy_in` per-site caps (kernel =
+  `vmachine::KERNEL_MAX_PAYLOAD` 512 KiB referenced, disk 1 MiB deliberate
+  vshow-only limit documented, source 64 KiB existing; `CopyInError`
+  TooLarge/OutOfBounds with distinct "exceeds maximum" diags, -1/7 unchanged,
+  zero-len preserved), exact sorted 25-export asserts in both Node smokes,
+  disk-OOB (+16 MiB ptr) + in-bounds kernel/disk-cap + oversized-source Node
+  negatives, `app.js` `compileInFlight` guard + instantiate-promise dedupe.
+  Mutants killed (cap-bypass → 3 FAILs; export-omission → FAIL); double-click
+  probe PASS (1 instantiation on triple-click; limitation recorded — does not
+  isolate the flag from promise dedupe). Wasm-only re-pin
+  **952,131 B `a4899b2a…`**; guest pins unchanged (41,165,547 / `6a3463d8…` /
+  FB `0xf1dcfcf9…` / disk 270/8 / capture golden PASS); workspace **573/0/2**;
+  gate **9/9** final tree; vision PASS ×2; panel R1/R2/Q1/Q2 + closure re-runs
+  (explicit compile.rs arms, host classification test) + fresh APPROVED.
+  Alignment counter **2**. Next is founder pick only (K deprioritised; P3
+  nitpicks optional).
 - **Alignment audit landed (2026-12-11):** founder pick audit-first-defer (council 1–1:
   A=P/R1, B=K/R2; synthesis audit-first-then-P-default) + GO, autonomous proceed
   pre-approved: audit ran first (10th session since 2026-12-10; counter reset 10 → 0,
@@ -475,9 +492,9 @@
    founder-pick #5 capture gate golden, P4-residuals switch-away, P4 #6+#8 cap-export,
    P3 alloc-export hardening and bare-pid wait ADR-0004 all landed. Founder-approved
    showcase goals P2–P5 are complete; remaining territory is founder-pick only
-   (default P3 panel residuals per the 2026-12-11 audit; kernel gutter deprioritised
+   (P3 panel residuals landed 2026-12-11; kernel gutter deprioritised
    to presentation artifact after the native-FB measurement; P4 #4/#7
-   accepted-as-documented; regalloc-starvation + orphan-reparenting retired).
+   accepted-as-documented; recorded P3 nitpicks optional; regalloc-starvation + orphan-reparenting retired).
 3. Parked S8 follow-ups are all landed post-v0.1.0: stale-OS check, synthetic `vshow`
    status-path tests, and the native-vs-wasm parity golden + shared `vmachine` loop
    (see Current). Remaining founder pick-one territory is only the deferred-hardening

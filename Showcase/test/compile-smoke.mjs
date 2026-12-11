@@ -24,6 +24,17 @@ const EXPORTS = [
   'vcompile_transcript_ptr', 'vcompile_transcript_len',
   'vcompile_instr_count',
 ];
+// Exact export set (sorted): 22 functions + `memory` + 2 linker globals
+// (`__data_end`/`__heap_base` are Global objects, `memory` a Memory, the rest functions).
+const EXPECTED_EXPORTS = [
+  '__data_end', '__heap_base', 'memory',
+  'vcompile_asm_len', 'vcompile_asm_ptr', 'vcompile_diag_len', 'vcompile_diag_ptr',
+  'vcompile_instr_count', 'vcompile_run', 'vcompile_status',
+  'vcompile_transcript_len', 'vcompile_transcript_ptr',
+  'vshow_create', 'vshow_fb_len', 'vshow_fb_ptr', 'vshow_free', 'vshow_instr_count',
+  'vshow_key', 'vshow_max_steps', 'vshow_reset', 'vshow_step', 'vshow_trace_len',
+  'vshow_trace_ptr', 'vshow_transcript_len', 'vshow_transcript_ptr',
+];
 
 // Same preset source as the native test in Showcase/vshow/src/compile.rs.
 const PRESET = String.raw`
@@ -87,6 +98,16 @@ const ex = instance.exports;
 
 const missing = EXPORTS.filter((name) => typeof ex[name] !== 'function');
 check('export surface', missing.length === 0, missing.length ? `missing ${missing.join(', ')}` : `${EXPORTS.length} vcompile_* exports`);
+const actualExports = Object.keys(ex).sort();
+const missingExact = EXPECTED_EXPORTS.filter((name) => !actualExports.includes(name));
+const extraExact = actualExports.filter((name) => !EXPECTED_EXPORTS.includes(name));
+check(
+  'exact export set',
+  JSON.stringify(actualExports) === JSON.stringify(EXPECTED_EXPORTS),
+  missingExact.length || extraExact.length
+    ? `missing ${missingExact.join(', ') || '(none)'}; extra ${extraExact.join(', ') || '(none)'}`
+    : `${actualExports.length} exports`,
+);
 check('memory exported', ex.memory instanceof WebAssembly.Memory);
 if (missing.length || !(ex.memory instanceof WebAssembly.Memory)) {
   process.exit(1);
@@ -172,6 +193,16 @@ check('OOB ptr+len overflow: diag mentions bounds', overflow.diag.includes('out 
 const nullPtr = badRun(0, 16);
 check('OOB null ptr with len>0: status 7', nullPtr.status === 7 && ex.vcompile_status() === 7, `status ${nullPtr.status} diag=${JSON.stringify(nullPtr.diag)}`);
 check('OOB null ptr with len>0: diag mentions bounds', nullPtr.diag.includes('out of bounds'), JSON.stringify(nullPtr.diag));
+
+// Oversized source negative: 65537 zero bytes (> 64 KiB cap) must return status 7
+// with a 'too large' diag, not run the pipeline.
+{
+  const [bigPtr, bigLen] = writeBytes(new Uint8Array(65537));
+  const bigStatus = ex.vcompile_run(bigPtr, bigLen);
+  const bigDiag = readText(ex.vcompile_diag_ptr, ex.vcompile_diag_len);
+  check('oversized source: status 7 (COMPILE_INVALID_INPUT)', bigStatus === 7 && ex.vcompile_status() === 7, `status ${bigStatus}`);
+  check('oversized source: diag mentions too large', bigDiag.includes('too large'), JSON.stringify(bigDiag));
+}
 
 // Instance unpoisoned: a valid run still succeeds after the negatives.
 const afterBad = compileAndRun('after OOB', PRESET);

@@ -300,14 +300,21 @@ pub extern "C" fn vcompile_run(src_ptr: u32, src_len: u32) -> i32 {
         return outcome.status;
     }
     // SAFETY: raw C ABI; the range is bounds-checked before any dereference.
-    let bytes = match unsafe { super::copy_in(src_ptr, src_len) } {
-        Some(bytes) => bytes,
-        None => {
+    let bytes = match unsafe { super::copy_in_capped(src_ptr, src_len, MAX_SOURCE_BYTES) } {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            // TooLarge is unreachable while the :289 pre-check above exists; kept explicit.
+            let diag = match err {
+                super::CopyInError::TooLarge => {
+                    format!("source too large: {src_len} bytes (max {MAX_SOURCE_BYTES})\n")
+                }
+                super::CopyInError::OutOfBounds => {
+                    format!("source pointer/length out of bounds: ptr {src_ptr} len {src_len}\n")
+                }
+            };
             let outcome = Outcome {
                 status: COMPILE_INVALID_INPUT,
-                diag: format!(
-                    "source pointer/length out of bounds: ptr {src_ptr} len {src_len}\n"
-                ),
+                diag,
                 asm: String::new(),
                 transcript: Vec::new(),
                 instr_count: 0,

@@ -88,7 +88,19 @@ Exports (9): `vcompile_run`, `vcompile_status`, `vcompile_diag_ptr`/`_len`, `vco
 Caller-supplied pointer/length pairs (`vshow_create` kernel/disk, `vcompile_run` source) are
 bounds-validated against current linear memory before any copy: null-with-length, `ptr+len`
 overflow, or an out-of-bounds end is rejected without dereferencing (`-1` for `vshow_create`,
-status `7` for `vcompile_run`); zero length keeps its embedded/empty meaning. The page runs
+status `7` for `vcompile_run`); zero length keeps its embedded/empty meaning. Each site also
+has a length cap, enforced even when the range is in bounds: the kernel cap is the 512 KiB
+guest contract cap (`vmachine::KERNEL_MAX_PAYLOAD`), the disk cap is a deliberate 1 MiB
+vshow-only input limit for the `vshow_create` copy path (the shipped disk is 138,240 B, the
+guest contract allows larger disks, and the native runner is unaffected; the embedded
+zero-length path is not capped), and the source cap is the pre-existing 64 KiB. A cap failure
+on `vshow_create` still returns `-1` but words its diagnostic distinctly ("kernel image:
+length {len} exceeds maximum {cap}" / "disk image: length {len} exceeds maximum {cap}"),
+while bounds failures keep the "pointer/length out of bounds" wording; an oversized source
+keeps its "source too large" diagnostic with status `7`. Both Node smokes (`test/smoke.mjs`,
+`test/compile-smoke.mjs`) pin the exact 25-name export set (22 functions + `memory` + the
+`__data_end`/`__heap_base` linker globals) in addition to their subset checks, so an
+added/removed/renamed export fails the gate. The page runs
 compiles on a second, lazily instantiated compile-only instance of the same module (never
 `vshow_create`), discarded and respawned after any thrown error, so compile-side state or
 memory growth cannot poison the machine instance.
@@ -155,7 +167,7 @@ sizes only, goldens re-pinned (the +336 FS step leaves transcript/framebuffer un
 | framebuffer FNV-1a | `0xf1dcfcf9a8c42be5` | `0xf1dcfcf9a8c42be5` |
 | instructions fetched | `41,165,547` | `41,165,547` |
 | disk | 270 sectors / 138,240 B, 8 files | 270 sectors / 138,240 B, 8 files (embedded) |
-| wasm | 951,497 B, sha256 `e733ff58f637bcd92a492061e191d1fd9ee047de6f2a0b3a937fadce7bb8d1a8` | same module |
+| wasm | 952,131 B, sha256 `a4899b2a6a16d341aca5796b89950549bdbcc8f4c6a1ac877494a3f310746e19` | same module |
 | halt | exit 0 | status 1 (halt 0) |
 
 `vshow_instr_count` is the fetched count. `vrun`'s `steps` counter also includes WFI-wake retires,

@@ -6,7 +6,7 @@
 //   * the transcript contains the shell prompt (`v-os>`) and the README text,
 //   * the framebuffer has the console's white-on-#101018 text (non-background pixels),
 //   * the instruction count is non-zero and the machine halted cleanly (status 0),
-//   * the export surface is the documented thirteen machine functions (plus nine compile functions, subset-checked here),
+//   * the export surface is the 25 exports exact-set pinned here (13 machine + 9 compile functions + `memory` + 2 linker globals),
 //   * a second, independent instance produces byte-identical transcript + framebuffer and the same
 //     instruction count (the ABI §6 determinism requirement, observed from the wasm boundary).
 //
@@ -29,6 +29,19 @@ const EXPORTS = [
   'vshow_instr_count', 'vshow_max_steps', 'vshow_trace_ptr', 'vshow_trace_len',
   'vshow_reset', 'vshow_free',
 ];
+// Exact export set (sorted): 22 functions + `memory` + 2 linker globals
+// (`__data_end`/`__heap_base` are Global objects, `memory` a Memory, the rest functions).
+const EXPECTED_EXPORTS = [
+  '__data_end', '__heap_base', 'memory',
+  'vcompile_asm_len', 'vcompile_asm_ptr', 'vcompile_diag_len', 'vcompile_diag_ptr',
+  'vcompile_instr_count', 'vcompile_run', 'vcompile_status',
+  'vcompile_transcript_len', 'vcompile_transcript_ptr',
+  'vshow_create', 'vshow_fb_len', 'vshow_fb_ptr', 'vshow_free', 'vshow_instr_count',
+  'vshow_key', 'vshow_max_steps', 'vshow_reset', 'vshow_step', 'vshow_trace_len',
+  'vshow_trace_ptr', 'vshow_transcript_len', 'vshow_transcript_ptr',
+];
+const KERNEL_MAX_BYTES = 512 * 1024;
+const DISK_MAX_BYTES = 1024 * 1024;
 
 let failures = 0;
 function check(name, ok, detail) {
@@ -69,6 +82,16 @@ async function bootAndRun(label) {
 
   const missing = EXPORTS.filter((name) => typeof ex[name] !== 'function');
   check(`${label}: export surface`, missing.length === 0, missing.length ? `missing ${missing.join(', ')}` : `${EXPORTS.length} exports`);
+  const actualExports = Object.keys(ex).sort();
+  const missingExact = EXPECTED_EXPORTS.filter((name) => !actualExports.includes(name));
+  const extraExact = actualExports.filter((name) => !EXPECTED_EXPORTS.includes(name));
+  check(
+    `${label}: exact export set`,
+    JSON.stringify(actualExports) === JSON.stringify(EXPECTED_EXPORTS),
+    missingExact.length || extraExact.length
+      ? `missing ${missingExact.join(', ') || '(none)'}; extra ${extraExact.join(', ') || '(none)'}`
+      : `${actualExports.length} exports`,
+  );
   const maxSteps = typeof ex.vshow_max_steps === 'function' ? ex.vshow_max_steps() : null;
   check(`${label}: session cap export`, maxSteps === EXPECTED_MAX_STEPS, `${maxSteps} steps`);
 
@@ -158,6 +181,58 @@ if (first && second) {
   check('bad image: diag mentions bounds', diag.includes('out of bounds'), JSON.stringify(diag));
   const recovered = ex.vshow_create(0, 0, 0, 0);
   check('bad image: embedded create recovers (status 0)', recovered === 0, `status ${recovered}`);
+  ex.vshow_free();
+}
+
+// Disk-OOB negative on a FRESH instance: an out-of-bounds disk ptr/len>0 must
+// return -1 (not trap), and the instance must still boot from embedded images.
+// The offset is far past the end (not +64 KiB): booting from the embedded kernel first grows
+// linear memory by several MiB (measured 1,310,720 -> 7,340,032 B), which would swallow a near-end ptr.
+{
+  const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
+  const ex = instance.exports;
+  const oobPtr = ex.memory.buffer.byteLength + 16 * 1024 * 1024;
+  const badCreated = ex.vshow_create(0, oobPtr, 0, 16);
+  check('bad disk: OOB disk ptr returns -1', badCreated === -1, `status ${badCreated}`);
+  const diagLen = ex.vshow_transcript_len();
+  const diag = Buffer.from(new Uint8Array(ex.memory.buffer, ex.vshow_transcript_ptr(), diagLen)).toString('latin1');
+  check('bad disk: diag mentions disk bounds', diag.includes('disk image') && diag.includes('out of bounds'), JSON.stringify(diag));
+  const recovered = ex.vshow_create(0, 0, 0, 0);
+  check('bad disk: embedded create recovers (status 0)', recovered === 0, `status ${recovered}`);
+  ex.vshow_free();
+}
+
+// Kernel-cap negative on a FRESH instance: grow memory so the range is in bounds,
+// but len = KERNEL_MAX_BYTES+1 must still be rejected with an 'exceeds' diag.
+{
+  const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
+  const ex = instance.exports;
+  const start = ex.memory.buffer.byteLength;
+  ex.memory.grow(16);
+  const badCreated = ex.vshow_create(start, 0, KERNEL_MAX_BYTES + 1, 0);
+  check('kernel cap: oversized kernel len returns -1', badCreated === -1, `status ${badCreated}`);
+  const diagLen = ex.vshow_transcript_len();
+  const diag = Buffer.from(new Uint8Array(ex.memory.buffer, ex.vshow_transcript_ptr(), diagLen)).toString('latin1');
+  check('kernel cap: diag mentions kernel exceeds', diag.includes('kernel image') && diag.includes('exceeds'), JSON.stringify(diag));
+  const recovered = ex.vshow_create(0, 0, 0, 0);
+  check('kernel cap: embedded create recovers (status 0)', recovered === 0, `status ${recovered}`);
+  ex.vshow_free();
+}
+
+// Disk-cap negative on a FRESH instance: grow ~17 pages so the range is in bounds,
+// but len = DISK_MAX_BYTES+1 must still be rejected with an 'exceeds' diag.
+{
+  const { instance } = await WebAssembly.instantiate(readFileSync(wasmPath), {});
+  const ex = instance.exports;
+  const start = ex.memory.buffer.byteLength;
+  ex.memory.grow(17);
+  const badCreated = ex.vshow_create(0, start, 0, DISK_MAX_BYTES + 1);
+  check('disk cap: oversized disk len returns -1', badCreated === -1, `status ${badCreated}`);
+  const diagLen = ex.vshow_transcript_len();
+  const diag = Buffer.from(new Uint8Array(ex.memory.buffer, ex.vshow_transcript_ptr(), diagLen)).toString('latin1');
+  check('disk cap: diag mentions disk exceeds', diag.includes('disk image') && diag.includes('exceeds'), JSON.stringify(diag));
+  const recovered = ex.vshow_create(0, 0, 0, 0);
+  check('disk cap: embedded create recovers (status 0)', recovered === 0, `status ${recovered}`);
   ex.vshow_free();
 }
 

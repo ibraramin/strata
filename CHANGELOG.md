@@ -5,6 +5,33 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — P3 panel residuals: copy_in caps, exact exports, disk-OOB cases, compile re-entrancy guard (2026-12-11)
+
+- `Showcase/vshow/src/lib.rs`: the wasm copy surface now enforces per-site length
+  caps before copying — kernel 512 KiB (`vmachine::KERNEL_MAX_PAYLOAD`, referenced
+  not duplicated), disk 1 MiB as a deliberate vshow-only input limit (the guest
+  contract and native runner allow larger disks; the embedded zero-length path is
+  uncapped), compile source at the existing 64 KiB cap passed through
+  `copy_in_capped`. Cap violations are classified distinctly from bounds failures
+  ("length {len} exceeds maximum {cap}" diagnostics; `-1`/`7` statuses and
+  zero-length behavior unchanged), with host classification/boundary tests.
+- `Showcase/test/smoke.mjs` + `compile-smoke.mjs`: both Node smokes now pin the
+  exact sorted 25-export set (22 pinned functions + `memory` + `__data_end` +
+  `__heap_base`) instead of subset checks; smoke gains a disk-OOB negative, in-bounds
+  kernel-cap and disk-cap negatives (embedded recovery asserted), and compile-smoke
+  gains the oversized-source (65,537 B → status 7) case. Cap-bypass and
+  export-omission mutants both killed.
+- `Showcase/web/app.js`: the compile panel is guarded against re-entrant runs
+  (`compileInFlight` cleared via `finally` on every path) and concurrent
+  compile-instance instantiation is deduped behind one promise (discard clears
+  both); verified by a triple-click probe (one instantiation, machine terminal
+  untouched) — probe limitation recorded in the handoff.
+- Wasm-only re-pin: **952,131 B `a4899b2a…`** (internal code shape changed twice
+  during the panel closure pass). Guest pins unchanged: fetched 41,165,547,
+  transcript `6a3463d8…`, framebuffer FNV `0xf1dcfcf9a8c42be5`, disk 270/8,
+  capture golden PASS. Workspace 573/0/2; gate 9/9; vision PASS; parallel panel
+  APPROVED. Tag `v0.1.0` unmoved; contracts untouched (ABI/OS v1.2).
+
 ### Changed — Alignment audit 2026-12-11: audit-first session, K/P measurements (docs/state only)
 
 - Founder pick audit-first-and-defer over a 1–1 council split (A=P/R1, B=K/R2),

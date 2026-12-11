@@ -65,6 +65,17 @@ const DISK_IMG: &[u8] = include_bytes!("../../../build/disk.img");
 /// script ~120 M.
 pub const MAX_STEPS: u64 = 400_000_000;
 
+/// Maximum caller-supplied kernel-image length accepted on the `vshow_create` copy path:
+/// the guest contract cap (`vmachine::KERNEL_MAX_PAYLOAD` in `Vm/src/lib.rs`, the ABI loader
+/// cap, 512 KiB). Referenced rather than duplicated so the two cannot drift.
+pub(crate) const MAX_KERNEL_IMAGE_BYTES: usize = vmachine::KERNEL_MAX_PAYLOAD as usize;
+
+/// Maximum caller-supplied disk-image length accepted on the `vshow_create` copy path
+/// (1 MiB): a deliberate vshow-only input limit. The shipped disk is 138,240 B (270 sectors)
+/// and the guest contract / native runner allow larger disks; this cap applies only to the
+/// wasm `vshow_create` copy path (the embedded zero-length path is unaffected).
+pub(crate) const MAX_DISK_IMAGE_BYTES: usize = 1024 * 1024;
+
 /// Slice-returned status: the requested budget was consumed, the machine is still runnable.
 pub const STATUS_RUNNING: i32 = 0;
 /// Terminal status: the machine HALTed with `a0 == 0`.
@@ -248,16 +259,21 @@ fn create_from(kernel: &[u8], disk: &[u8]) -> i32 {
     }
 }
 
-/// Validates a caller-supplied `(ptr, len)` pair against the linear-memory length.
+/// Validates a caller-supplied `(ptr, len)` pair against the linear-memory length and a
+/// per-site maximum copied length.
 ///
 /// Zero length always succeeds as an empty range at `ptr` (preserving the existing
 /// zero-length behaviour, where callers substitute the embedded images / empty source).
-/// A non-zero length rejects a null pointer, `ptr + len` overflow, and any range whose
-/// end exceeds `mem_len`.
-fn checked_range(ptr: u32, len: u32, mem_len: usize) -> Option<(usize, usize)> {
+/// A non-zero length rejects a null pointer, `ptr + len` overflow, any range whose
+/// end exceeds `mem_len`, and any length over `max_len` (enforced even when the range
+/// itself would be in bounds).
+fn checked_range(ptr: u32, len: u32, mem_len: usize, max_len: usize) -> Option<(usize, usize)> {
     let start = ptr as usize;
     if len == 0 {
         return Some((start, 0));
+    }
+    if len as usize > max_len {
+        return None;
     }
     if ptr == 0 {
         return None;
@@ -289,8 +305,18 @@ fn linear_mem_len() -> usize {
     0
 }
 
+/// Why a caller-supplied copy was rejected: the range is out of bounds, or its length
+/// exceeds the site's cap (see [`checked_range`]).
+#[derive(Debug, PartialEq, Eq)]
+enum CopyInError {
+    OutOfBounds,
+    TooLarge,
+}
+
 /// Copies `len` bytes from a caller-supplied wasm linear-memory pointer, if the
-/// `(ptr, len)` pair is in bounds (see [`checked_range`]).
+/// `(ptr, len)` pair is in bounds and `len <= max_len` (see [`checked_range`]):
+/// cap violations are reported distinctly ([`CopyInError::TooLarge`]) from bounds
+/// failures ([`CopyInError::OutOfBounds`]) so callers can word their diagnostics.
 ///
 /// # Safety
 ///
@@ -298,14 +324,20 @@ fn linear_mem_len() -> usize {
 /// linear memory for the duration of the call (the page passes `0, 0` to use the embedded
 /// images); the checked range is then dereferenced. On host targets the length check
 /// fails closed, so no non-zero range is ever dereferenced.
-unsafe fn copy_in(ptr: u32, len: u32) -> Option<Vec<u8>> {
-    let (start, len) = checked_range(ptr, len, linear_mem_len())?;
+unsafe fn copy_in_capped(ptr: u32, len: u32, max_len: usize) -> Result<Vec<u8>, CopyInError> {
+    // Early cap check classifies TooLarge vs bounds; checked_range re-checks the cap as the
+    // standalone-validator defense (both layers pinned by tests).
+    if len as usize > max_len {
+        return Err(CopyInError::TooLarge);
+    }
+    let (start, len) =
+        checked_range(ptr, len, linear_mem_len(), max_len).ok_or(CopyInError::OutOfBounds)?;
     if len == 0 {
-        return Some(Vec::new());
+        return Ok(Vec::new());
     }
     // SAFETY: `checked_range` proved `[start, start+len)` lies inside linear memory.
     let slice = unsafe { core::slice::from_raw_parts(start as *const u8, len) };
-    Some(slice.to_vec())
+    Ok(slice.to_vec())
 }
 
 /// Creates the machine from a caller-supplied kernel/disk **or** the embedded images.
@@ -327,9 +359,16 @@ pub extern "C" fn vshow_create(
     let kernel = if len_kernel == 0 {
         KERNEL_VBIN.to_vec()
     } else {
-        match unsafe { copy_in(kernel_ptr, len_kernel) } {
-            Some(bytes) => bytes,
-            None => {
+        match unsafe { copy_in_capped(kernel_ptr, len_kernel, MAX_KERNEL_IMAGE_BYTES) } {
+            Ok(bytes) => bytes,
+            Err(CopyInError::TooLarge) => {
+                SESSION.with(|cell| *cell.borrow_mut() = None);
+                let diag =
+                    format!("kernel image: length {len_kernel} exceeds maximum {MAX_KERNEL_IMAGE_BYTES}");
+                set_diag(&diag);
+                return STATUS_ERROR;
+            }
+            Err(CopyInError::OutOfBounds) => {
                 SESSION.with(|cell| *cell.borrow_mut() = None);
                 set_diag("kernel image: pointer/length out of bounds");
                 return STATUS_ERROR;
@@ -340,9 +379,16 @@ pub extern "C" fn vshow_create(
     let disk = if len_disk == 0 {
         DISK_IMG.to_vec()
     } else {
-        match unsafe { copy_in(disk_ptr, len_disk) } {
-            Some(bytes) => bytes,
-            None => {
+        match unsafe { copy_in_capped(disk_ptr, len_disk, MAX_DISK_IMAGE_BYTES) } {
+            Ok(bytes) => bytes,
+            Err(CopyInError::TooLarge) => {
+                SESSION.with(|cell| *cell.borrow_mut() = None);
+                let diag =
+                    format!("disk image: length {len_disk} exceeds maximum {MAX_DISK_IMAGE_BYTES}");
+                set_diag(&diag);
+                return STATUS_ERROR;
+            }
+            Err(CopyInError::OutOfBounds) => {
                 SESSION.with(|cell| *cell.borrow_mut() = None);
                 set_diag("disk image: pointer/length out of bounds");
                 return STATUS_ERROR;
@@ -516,20 +562,56 @@ mod tests {
 
     #[test]
     fn checked_range_validates_bounds() {
+        // Generous cap for the pure bounds cases below.
+        const CAP: usize = 4096;
         // Valid interior range and a range ending exactly at mem_len.
-        assert_eq!(checked_range(16, 32, 1024), Some((16, 32)));
-        assert_eq!(checked_range(992, 32, 1024), Some((992, 32)));
+        assert_eq!(checked_range(16, 32, 1024, CAP), Some((16, 32)));
+        assert_eq!(checked_range(992, 32, 1024, CAP), Some((992, 32)));
         // Null pointer with non-zero length.
-        assert_eq!(checked_range(0, 1, 1024), None);
+        assert_eq!(checked_range(0, 1, 1024, CAP), None);
         // ptr+len overflow (near u32::MAX).
-        assert_eq!(checked_range(u32::MAX - 8, 16, usize::MAX), None);
-        assert_eq!(checked_range(u32::MAX, 1, usize::MAX), None);
+        assert_eq!(checked_range(u32::MAX - 8, 16, usize::MAX, CAP), None);
+        assert_eq!(checked_range(u32::MAX, 1, usize::MAX, CAP), None);
         // Out-of-bounds end.
-        assert_eq!(checked_range(1000, 32, 1024), None);
-        assert_eq!(checked_range(1024, 1, 1024), None);
+        assert_eq!(checked_range(1000, 32, 1024, CAP), None);
+        assert_eq!(checked_range(1024, 1, 1024, CAP), None);
+        // Cap boundary: len == max is allowed, len == max+1 is rejected even when the
+        // range is well inside a huge memory; zero length stays allowed.
+        assert_eq!(checked_range(16, 32, 1024, 32), Some((16, 32)));
+        assert_eq!(checked_range(16, 33, 1024, 32), None);
+        assert_eq!(checked_range(16, 33, usize::MAX, 32), None);
+        assert_eq!(
+            checked_range(16, (MAX_KERNEL_IMAGE_BYTES + 1) as u32, usize::MAX, MAX_KERNEL_IMAGE_BYTES),
+            None
+        );
         // Zero length preserves the existing behaviour at any ptr.
-        assert_eq!(checked_range(0, 0, 0), Some((0, 0)));
-        assert_eq!(checked_range(123, 0, 0), Some((123, 0)));
+        assert_eq!(checked_range(0, 0, 0, CAP), Some((0, 0)));
+        assert_eq!(checked_range(123, 0, 0, CAP), Some((123, 0)));
+        assert_eq!(checked_range(123, 0, 0, 0), Some((123, 0)));
+    }
+
+    #[test]
+    fn copy_in_capped_classifies_cap_before_bounds() {
+        // Over-cap classifies as TooLarge before any bounds check (host mem_len is 0).
+        assert_eq!(
+            // SAFETY: over-cap is rejected before any dereference.
+            unsafe {
+                copy_in_capped(0, (MAX_DISK_IMAGE_BYTES + 1) as u32, MAX_DISK_IMAGE_BYTES)
+            },
+            Err(CopyInError::TooLarge)
+        );
+        // In-cap nonzero on host (mem_len 0) is OutOfBounds.
+        assert_eq!(
+            // SAFETY: bounds check fails closed on host before any dereference.
+            unsafe { copy_in_capped(16, 8, MAX_DISK_IMAGE_BYTES) },
+            Err(CopyInError::OutOfBounds)
+        );
+        // Zero-len copies empty at any ptr.
+        assert_eq!(
+            // SAFETY: zero-len range never dereferences.
+            unsafe { copy_in_capped(123, 0, MAX_DISK_IMAGE_BYTES) },
+            Ok(Vec::new())
+        );
     }
 
     #[test]
