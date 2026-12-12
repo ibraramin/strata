@@ -1,4 +1,4 @@
-/* VL Stack — "default" round-2 rendition.
+/* Strata — "default" round-2 rendition.
    A paper lab-bench: warm sheets, ink rules, serif display type,
    with the machine itself kept in dark instrument panels.
    Static only. System font stacks — no external requests. */
@@ -234,16 +234,17 @@ main { padding: 0 0 3.5rem; }
 }
 .figure-card figcaption { font-family: var(--mono); font-size: .74rem; color: var(--dim); margin-top: .7rem; line-height: 1.45; }
 .figure-card svg { display: block; width: 100%; height: auto; }
-.diagram .box { stroke-width: 1.6; }
-.diagram .app  { fill: #fdf1d7; stroke: #b45309; }
-.diagram .os   { fill: #e3edfa; stroke: #2563eb; }
-.diagram .tool { fill: #ece7fa; stroke: #6d28d9; }
-.diagram .cpu  { fill: #fdf3e0; stroke: #b45309; }
-.diagram .gpu  { fill: #fbe4f4; stroke: #be185d; }
-.diagram .wasm { fill: #dcf3ee; stroke: #0f766e; }
-.diagram .edge { stroke: #9a3412; stroke-width: 1.8; }
-.diagram .label { fill: #1a2233; font-family: var(--mono); font-size: 14px; font-weight: 700; }
-.diagram .sub   { fill: #47536a; font-family: var(--mono); font-size: 11px; }
+.diagram .box { stroke: var(--ink); stroke-width: 2; }
+.diagram .shadow { fill: #dcd2b4; stroke: var(--ink); stroke-width: 1.5; }
+.diagram .app  { fill: #fdf1d7; }
+.diagram .os   { fill: var(--card); }
+.diagram .tool { fill: #ece5d3; }
+.diagram .cpu  { fill: var(--card); }
+.diagram .gpu  { fill: #fdf1d7; }
+.diagram .wasm { fill: #e2f2ef; }
+.diagram .edge { stroke: var(--amber); stroke-width: 2.2; }
+.diagram .label { fill: var(--ink); font-family: var(--mono); font-size: 15px; font-weight: 700; letter-spacing: .02em; }
+.diagram .sub   { fill: var(--muted); font-family: var(--mono); font-size: 12px; }
 
 .layer { background: var(--card); border: 1.5px solid var(--ink); box-shadow: 5px 5px 0 #dcd2b4; }
 .layer-in { padding: 1.25rem 1.35rem; }

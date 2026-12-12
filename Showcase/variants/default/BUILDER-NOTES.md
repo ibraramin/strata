@@ -43,3 +43,9 @@
 - One captured plasma frame landed between presents (blank canvas instant);
   repeated sampling confirmed live frames — an app.js pacing trait, not a page defect.
 - Meter count wraps at narrow widths; shots live only in /var/tmp/opencode/shots/default-*.png.
+
+## Learn page + Figure 1 redraw (round-3 addendum)
+- Figure 1: same viewBox/labels/layer order; restyled lab-bench (ink 2px rules, offset tan shadow rects, amber top rules/connectors, slightly larger mono). No facts added/removed.
+- `learn.html` added (CPU/GPU/Language/OS/Toolchain, S1–S8 milestones); Learn nav after Programs on all 6 pages, `aria-current` only on learn.
+- Workspace figure uses 574/0/2 per orchestrator canonical (PACKET text says 573 — flagged, not silently changed elsewhere).
+- Checked: nav/link grep sanity, SVG label inventory vs original, no external refs in learn.html.

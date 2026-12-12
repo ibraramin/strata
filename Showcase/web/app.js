@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * VL Stack exhibit — the whole page is a thin reader of the `vshow` wasm module.
+ * Strata exhibit — the whole page is a thin reader of the `vshow` wasm module.
  *
  * The module owns the machine: RAM, devices, GPU, the kernel image and the disk image. This file
  * only (1) calls `vshow_create` once, (2) pumps `vshow_step` in short slices inside

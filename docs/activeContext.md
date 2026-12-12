@@ -2,6 +2,16 @@
 
 ## Current
 
+- **Strata rename + Figure 1 + Learn (2026-12-12):** founder pick **Strata** (Atlas reserved, Vulcan rejected) —
+  display-only sweep (wordmarks/titles/meta, root + Showcase READMEs, NORTH-STAR title line only; internal
+  `vcpu`/`vlang`/`v-os` unchanged). Designer lane redrew Figure 1 in `variants/default/` (lab-bench, 16/16 labels
+  byte-identical to HEAD) and built `learn.html` (CPU→GPU→Language→OS→Toolchain from S1–S8 history, try-it
+  `?app=`/`#compile`, canonical numbers only); adopted cmp-identical to `web/` (6 pages now). `variants2-shots
+  --variant default` PASS pre/post rename (overflow 0); gate 9/9 final tree pins unchanged (41,159,421/
+  `92d2be68…`/953,067 `c6c43a8f…`/574/0/2); `screenshot.py` unchanged PASS; vision PASS top+fullpage
+  (architecture `e42074ca…`, learn `98544635…`). Panel R1 APPROVED + R2/Q1/Q2 closure APPROVED + fresh APPROVED
+  (README six-page fixes + discharge logs). Counter **10** — alignment audit DUE next session start. LICENSE
+  still founder pick. EOL: commit + push `main` only, then `gh repo rename strata`.
 - **Published + residuals fixed (2026-12-12):** public repo **github.com/ibraramin/vl-stack** created,
   `main`+`v0.1.0` pushed (fix commit pushed main-only at EOL; **no LICENSE file** — Cargo.toml declares
   MIT OR Apache-2.0, texts owed founder pick). NORTH-STAR Current stage edited at founder direction

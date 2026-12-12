@@ -1,4 +1,4 @@
-# NORTH STAR — VL Stack
+# NORTH STAR — Strata
 
 > **Founder-owned.** This file is drafted by the planning session and edited only by the founder.
 > Agents read it; they never rewrite it. Status: **approved v1 (founder, 2026-12-08)**.

@@ -1,4 +1,4 @@
-# VL Stack (working title)
+# Strata
 
 A complete computer built from scratch — its own processor, graphics chip, compiler,
 operating system and apps — that boots in your browser.
@@ -22,8 +22,8 @@ python3 -m http.server -d Showcase/dist 8000
 # open http://127.0.0.1:8000/
 ```
 
-One wasm module, five static HTML pages (the live exhibit plus Architecture, Language, Programs
-and Proof pages), one CSS file, one JS file — no wasm-bindgen, no bundler, no CDN, no
+One wasm module, six static HTML pages (the live exhibit plus Architecture, Language, Programs,
+Proof and Learn pages), one CSS file, one JS file — no wasm-bindgen, no bundler, no CDN, no
 network requests after load. Boot, then type `help`, `ls`, `cat /README`, `run plasma`, `exit` on
 the emulated keyboard; the framebuffer, terminal and trace panes are the machine's own screen
 memory, terminal bytes and step log. The Programs page cards deep-link into the exhibit

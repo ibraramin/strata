@@ -3,19 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Architecture — VL Stack</title>
-  <meta name="description" content="How the VL Stack fits together: a custom 32-bit RISC vCPU, a GPU with a spark shader VM, V-OS, and a Rust toolchain that carries the whole machine into a browser tab.">
+  <title>Architecture — Strata</title>
+  <meta name="description" content="How Strata fits together: a custom 32-bit RISC vCPU, a GPU with a spark shader VM, V-OS, and a Rust toolchain that carries the whole machine into a browser tab.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="topbar">
     <div class="wrap topbar-in">
-      <a class="wordmark" href="index.html">VL<span class="dot">—</span>STACK</a>
+      <a class="wordmark" href="index.html">STRATA</a>
       <nav class="main" aria-label="Site">
         <a href="index.html">Machine</a>
         <a href="architecture.html" aria-current="page">Architecture</a>
         <a href="language.html">Language</a>
         <a href="programs.html">Programs</a>
+        <a href="learn.html">Learn</a>
         <a href="proof.html">Proof</a>
       </nav>
     </div>
@@ -31,7 +32,7 @@
     <section aria-label="stack diagram">
       <figure class="figure-card">
         <svg class="diagram" viewBox="0 0 720 470" role="img" aria-labelledby="stack-title stack-desc">
-          <title id="stack-title">The VL Stack, top to bottom</title>
+          <title id="stack-title">The Strata stack, top to bottom</title>
           <desc id="stack-desc">Applications written in V-lang run on V-OS; V-lang and vasm produce
             the image; vCPU with devices and vGPU execute it; vshow exposes the whole machine as a
             WebAssembly module to this page.</desc>
@@ -40,33 +41,45 @@
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#9a3412"></path>
             </marker>
           </defs>
-          <rect x="150" y="10" width="420" height="58" rx="8" class="box app"></rect>
-          <text x="360" y="34" class="label" text-anchor="middle">apps — V-lang</text>
-          <text x="360" y="52" class="sub" text-anchor="middle">paint · snake · plasma · vtext · gputest · edit · shell</text>
-          <line x1="360" y1="68" x2="360" y2="94" class="edge" marker-end="url(#arrow)"></line>
-          <rect x="150" y="96" width="420" height="62" rx="8" class="box os"></rect>
-          <text x="360" y="121" class="label" text-anchor="middle">V-OS kernel — V-lang + trap shims</text>
-          <text x="360" y="140" class="sub" text-anchor="middle">scheduler · VBFS · syscalls · console · drivers</text>
-          <line x1="360" y1="158" x2="360" y2="184" class="edge" marker-end="url(#arrow)"></line>
-          <rect x="150" y="186" width="420" height="58" rx="8" class="box tool"></rect>
-          <text x="360" y="210" class="label" text-anchor="middle">toolchain — Rust host</text>
-          <text x="360" y="228" class="sub" text-anchor="middle">vlang → vasm → .vbin image</text>
-          <line x1="360" y1="244" x2="360" y2="270" class="edge" marker-end="url(#arrow)"></line>
-          <rect x="40" y="272" width="300" height="104" rx="8" class="box cpu"></rect>
-          <text x="190" y="298" class="label" text-anchor="middle">vCPU + bus</text>
-          <text x="190" y="318" class="sub" text-anchor="middle">32-bit RISC · machine mode</text>
-          <text x="190" y="336" class="sub" text-anchor="middle">timer · UART · keyboard · disk</text>
-          <text x="190" y="354" class="sub" text-anchor="middle">4 MiB RAM · trap engine</text>
-          <rect x="380" y="272" width="300" height="104" rx="8" class="box gpu"></rect>
-          <text x="530" y="298" class="label" text-anchor="middle">vGPU</text>
-          <text x="530" y="318" class="sub" text-anchor="middle">framebuffer + command ring</text>
-          <text x="530" y="336" class="sub" text-anchor="middle">spark fragment VM</text>
-          <text x="530" y="354" class="sub" text-anchor="middle">FILL · LINE · TRI · SPRITE · SHADE</text>
-          <line x1="190" y1="376" x2="300" y2="408" class="edge" marker-end="url(#arrow)"></line>
-          <line x1="530" y1="376" x2="420" y2="408" class="edge" marker-end="url(#arrow)"></line>
-          <rect x="150" y="410" width="420" height="50" rx="8" class="box wasm"></rect>
-          <text x="360" y="432" class="label" text-anchor="middle">vshow — wasm32, raw C ABI</text>
-          <text x="360" y="450" class="sub" text-anchor="middle">this page · no bindgen · no network</text>
+          <rect x="156" y="16" width="420" height="58" class="shadow"></rect>
+          <rect x="150" y="10" width="420" height="58" class="box app"></rect>
+          <rect x="150" y="10" width="420" height="6" fill="#9a3412"></rect>
+          <text x="360" y="37" class="label" text-anchor="middle">apps — V-lang</text>
+          <text x="360" y="56" class="sub" text-anchor="middle">paint · snake · plasma · vtext · gputest · edit · shell</text>
+          <line x1="360" y1="74" x2="360" y2="94" class="edge" marker-end="url(#arrow)"></line>
+          <rect x="156" y="102" width="420" height="62" class="shadow"></rect>
+          <rect x="150" y="96" width="420" height="62" class="box os"></rect>
+          <rect x="150" y="96" width="420" height="6" fill="#9a3412"></rect>
+          <text x="360" y="124" class="label" text-anchor="middle">V-OS kernel — V-lang + trap shims</text>
+          <text x="360" y="144" class="sub" text-anchor="middle">scheduler · VBFS · syscalls · console · drivers</text>
+          <line x1="360" y1="164" x2="360" y2="184" class="edge" marker-end="url(#arrow)"></line>
+          <rect x="156" y="192" width="420" height="58" class="shadow"></rect>
+          <rect x="150" y="186" width="420" height="58" class="box tool"></rect>
+          <rect x="150" y="186" width="420" height="6" fill="#9a3412"></rect>
+          <text x="360" y="213" class="label" text-anchor="middle">toolchain — Rust host</text>
+          <text x="360" y="232" class="sub" text-anchor="middle">vlang → vasm → .vbin image</text>
+          <line x1="360" y1="250" x2="360" y2="270" class="edge" marker-end="url(#arrow)"></line>
+          <rect x="46" y="278" width="300" height="104" class="shadow"></rect>
+          <rect x="40" y="272" width="300" height="104" class="box cpu"></rect>
+          <rect x="40" y="272" width="300" height="6" fill="#9a3412"></rect>
+          <text x="190" y="301" class="label" text-anchor="middle">vCPU + bus</text>
+          <text x="190" y="321" class="sub" text-anchor="middle">32-bit RISC · machine mode</text>
+          <text x="190" y="340" class="sub" text-anchor="middle">timer · UART · keyboard · disk</text>
+          <text x="190" y="359" class="sub" text-anchor="middle">4 MiB RAM · trap engine</text>
+          <rect x="386" y="278" width="300" height="104" class="shadow"></rect>
+          <rect x="380" y="272" width="300" height="104" class="box gpu"></rect>
+          <rect x="380" y="272" width="300" height="6" fill="#9a3412"></rect>
+          <text x="530" y="301" class="label" text-anchor="middle">vGPU</text>
+          <text x="530" y="321" class="sub" text-anchor="middle">framebuffer + command ring</text>
+          <text x="530" y="340" class="sub" text-anchor="middle">spark fragment VM</text>
+          <text x="530" y="359" class="sub" text-anchor="middle">FILL · LINE · TRI · SPRITE · SHADE</text>
+          <line x1="190" y1="382" x2="300" y2="406" class="edge" marker-end="url(#arrow)"></line>
+          <line x1="530" y1="382" x2="420" y2="406" class="edge" marker-end="url(#arrow)"></line>
+          <rect x="156" y="416" width="420" height="50" class="shadow"></rect>
+          <rect x="150" y="410" width="420" height="50" class="box wasm"></rect>
+          <rect x="150" y="410" width="420" height="6" fill="#9a3412"></rect>
+          <text x="360" y="435" class="label" text-anchor="middle">vshow — wasm32, raw C ABI</text>
+          <text x="360" y="454" class="sub" text-anchor="middle">this page · no bindgen · no network</text>
         </svg>
         <figcaption>Figure 1 — the stack, redrawn for this site with its facts unchanged. Read it bottom-up: hardware first, then the software that only that hardware can run.</figcaption>
       </figure>
@@ -141,7 +154,7 @@
     <div class="wrap foot-grid">
       <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI.</p>
       <nav aria-label="Footer">
-        <a href="index.html">Machine</a><a href="language.html">Language</a><a href="programs.html">Programs</a><a href="proof.html">Proof</a>
+        <a href="index.html">Machine</a><a href="language.html">Language</a><a href="programs.html">Programs</a><a href="learn.html">Learn</a><a href="proof.html">Proof</a>
       </nav>
     </div>
   </footer>

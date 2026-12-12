@@ -1,16 +1,16 @@
-# Showcase/ — the browser exhibit (S8)
+# Showcase/ — the Strata browser exhibit (S8)
 
 The whole machine — `vcpu`, `vdev`, `vgpu`, the V-OS kernel and the VBFS disk — compiled to
 `wasm32-unknown-unknown` and driven by a plain HTML page. No framework, no bundler, no
 wasm-bindgen, no CDN, no WASI, no network requests after the page loads. One `.wasm` file plus
 the static page assets is the entire deployment. The exhibit is a small multi-page site (adopted
 from the 2026-12-12 bake-off round 2, `default` rendition): `index.html` (live machine + compile
-panel), `architecture.html`, `language.html`, `programs.html`, `proof.html`.
+panel), `architecture.html`, `language.html`, `programs.html`, `proof.html`, `learn.html`.
 
 ```
 Showcase/
 ├── vshow/            cdylib crate: the raw C-ABI wasm module
-├── web/              static pages (index/architecture/language/programs/proof .html, style.css, app.js)
+├── web/              static pages (index/architecture/language/programs/proof/learn .html, style.css, app.js)
 ├── variants/         bake-off round-2 renditions (not shipped; see variants/README.md)
 ├── variants-round1/  archived round-1 single-page reskins (not shipped)
 ├── test/
@@ -183,14 +183,16 @@ Both machines expose the same fetched count.
 
 ## The page
 
-The shipped site is five static pages sharing one stylesheet and nav (`web/index.html`,
-`architecture.html`, `language.html`, `programs.html`, `proof.html`), adopted from the round-2
+The shipped site is six static pages sharing one stylesheet and nav (`web/index.html`,
+`architecture.html`, `language.html`, `programs.html`, `proof.html`, `learn.html`), adopted from the round-2
 bake-off winner (`variants/default/`). Only `index.html` loads `app.js`: it carries the live
 640 × 480 `<canvas>`, terminal, trace pane and compile panel exactly as before. The other pages
 are content-only (no `app.js`, no machine): Architecture walks the CPU/GPU/OS/toolchain layers
 with the stack diagram and spec tables; Language tours V-lang and links to the live compile
 panel (`index.html#compile`); Programs presents shell + the six apps, each card deep-linking to
-`index.html?app=<name>`; Proof collects the determinism/parity/build evidence.
+`index.html?app=<name>`; Proof collects the determinism/parity/build evidence; Learn walks
+build-your-own chapters (CPU → GPU → Language → OS → Toolchain) from this repo's history, each
+with try-it links into the live exhibit.
 
 Deep-link autostart: `index.html?app=plasma` (also paint/snake/vtext/gputest/edit) boots the
 machine and launches that app with no clicks — `app.js` validates the value against

@@ -5,6 +5,22 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — Renamed to Strata; Figure 1 redrawn; Learn page (2026-12-12)
+
+- Display-name rename **VL Stack → Strata** (founder pick; Atlas reserved, Vulcan rejected): page
+  wordmarks/titles/meta, root + Showcase READMEs, NORTH-STAR title line only (founder-directed).
+  Internal names (`vcpu`, `vlang`, guest `v-os` banner, crates/dirs) unchanged — zero pin churn.
+  GitHub repo renamed after push (`vl-stack` → `strata`, redirects preserved); tag `v0.1.0` unmoved.
+- Figure 1 (`architecture.html`) redrawn in the shipped lab-bench system (ink rules, offset shadows,
+  mono labels, amber connectors) with all 16 diagram labels byte-identical to before; built in
+  `variants/default/` first, then adopted cmp-identical to `web/`.
+- New `learn.html` — "Build your own": CPU → GPU → Language → OS → Toolchain chapters from this repo's
+  S1–S8 history, try-it links into the live exhibit (`?app=…`, `#compile`), Learn in nav on all six
+  pages; PACKET honesty invariants and canonical numbers only, nothing invented.
+- Gate 9/9 on the final tree; pins unchanged (fetched 41,159,421, transcript `92d2be68…`, wasm
+  953,067 B `c6c43a8f…`, workspace 574/0/2); contracts ABI/OS v1.2 untouched. LICENSE still a
+  pending founder pick (Cargo declares MIT OR Apache-2.0, no texts in tree).
+
 ### Changed — Published to GitHub; NORTH-STAR stage; residual fixes (2026-12-12)
 
 - Repository published: https://github.com/ibraramin/vl-stack (public `main` + `v0.1.0` tag;

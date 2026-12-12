@@ -1,155 +1,142 @@
-# Handoff — Post-v0.1.0 — Published + residuals fixed (naming thread open)
+# Handoff — Post-v0.1.0 — Strata rename + Figure 1 + Learn page
 
-> Regenerated at the END of the publish/fix session from `state/handoff/TEMPLATE.md`.
-> It supersedes the adoption handoff as the current entry point; earlier records are
+> Regenerated at the END of the Strata session from `state/handoff/TEMPLATE.md`.
+> It supersedes the publish handoff as the current entry point; earlier records are
 > preserved in `state/session-state.json` decisions and git history (`a648f81` =
 > `v0.1.0`, ADR-0004 `c1b8809`, audit `a11e2fe`, P3 residuals `520a10e`, P3 nitpicks
-> `e7f1a0b`, showcase bug fixes `ddaca40`, brag regen `e671f4d`, bake-off round 1
-> `7725cde`, bake-off round 2 `5304a92`, adoption `c2b7b90`, then this session's
-> commit). The `v0.1.0` tag is unchanged and pushed; no new tag was created.
+> `e7f1a0b`, showcase bug fixes `ddaca40`, brag regen `e671f4d`, bake-off rounds
+> `7725cde`/`5304a92`, adoption `c2b7b90`, publish+residuals `7c57421`, then this
+> session's commit). The `v0.1.0` tag is unchanged; no new tag was created.
 
 ## Objective (what this session was asked to deliver)
 
-Founder directives: **1. Publish. 2. Edit it** (NORTH-STAR stage). **3. Fix**
-(capture-gate residuals, deferred hardening, K probe). Plus: confirm the width
-fix live on a port (served at http://127.0.0.1:8001/, 200s persisted in
-`serve-check-dated.log`; port 8000 was still held by the earlier variant-sites
-server). A Greco-Roman renaming thread was opened mid-session (shortlist
-presented; **no pick yet** — see Next actions).
+Founder decisions (presented plan, GO received): **1. Rename VL Stack → Strata**
+(display only — page wordmarks/titles, root + Showcase READMEs, NORTH-STAR title
+line; internal names unchanged pin churn). **2. Figure 1 redo** on
+`architecture.html` in the default lab-bench system, same facts/labels — built in
+`variants/default/` via designer lane, then adopt-copy to `web/` (cmp-identical).
+**3. New `learn.html`** ("Build your own": CPU → GPU → Language → OS → Toolchain
+from this repo's actual history, try-it `?app=…`/`#compile`, nav on all pages;
+PACKET facts/honesty, no invented numbers). Holds: do not move tag v0.1.0,
+force-push, or touch frozen contracts (ABI/OS v1.2).
 
 ## Phase / status
 
-- Phase: Post-v0.1.0 — published + residuals fixed — **GREEN** (gate 9/9; panel
-  approved below; fix commit pushed at EOL, main only).
+- Phase: Post-v0.1.0 — Strata + Figure 1 + Learn — **GREEN** (gate 9/9 final
+  tree; panel APPROVED below; commit pushed `main`-only at EOL, then GitHub repo
+  renamed `strata` — see Verification note).
 - Commit: this session's commit (see Uncommitted) — pushed to
-  https://github.com/ibraramin/vl-stack `main` at EOL (no new tag).
-- Publication: repo **ibraramin/vl-stack** PUBLIC, created this session;
-  `main` + `v0.1.0` (`a648f817…`) pushed with normal pushes; `origin/main`
-  verified by `publish-lsremote.log` (HEAD `c2b7b901…` pre-fix-commit).
-  **No LICENSE file exists** — `Cargo.toml:14` declares `MIT OR Apache-2.0`
-  but no license texts are in the tree (disclosed here; founder pick owed:
-  add canonical texts or drop the declaration — not fabricated by agents).
-- Contracts touched: **none** (ABI/OS v1.2, MEMORY-MAP v1). NORTH-STAR edited
-  **only** in Current stage at founder's explicit direction (exception recorded
-  in session-state decisions; Goal/Non-goals/Metrics/Sign-off untouched).
-- Pins: guest **unchanged** (fetched 41,159,421, transcript `92d2be68…`);
-  wasm re-pinned **953,067 B** `c6c43a8f…` (Disk fix; Showcase/README:176);
-  workspace **574/0/2** (Disk custom-base test added). Alignment counter **9**
-  — audit due at ≥10 on a subsequent session start.
+  https://github.com/ibraramin/strata `main` at EOL (no new tag). Rename via
+  `gh repo rename strata` AFTER the push per approved order; old `vl-stack` URL
+  redirects (founder-approved). Local `origin` re-pointed at EOL.
+- Publication holds: repo rename only; **no LICENSE file** — `Cargo.toml:14`
+  declares `MIT OR Apache-2.0`, no license texts in tree (founder pick owed,
+  not fabricated).
+- Contracts touched: **none** (ABI/OS v1.2, MEMORY-MAP v1; specs diff exit 0).
+  NORTH-STAR edited **only** its title line (`# NORTH STAR — Strata`) at founder
+  direction; Goal/Non-goals/Metrics/Sign-off untouched.
+- Pins: **unchanged** (fetched 41,159,421, transcript `92d2be68…`, wasm
+  953,067 B `c6c43a8f…`, workspace 574/0/2, capture golden PASS). Alignment
+  counter **10** at EOL — audit due ≥10 at NEXT session start, before picked work.
 
 ## Decisions made (append-only; also mirrored into state/session-state.json)
 
-- **Publish**: repo created public, pushed main+tag; no force-push anywhere in
-  reflog-visible history; fix commit at EOL pushed `main` only, no new tag (Q1
-  condition). Working-title slug `vl-stack` provisional pending naming pick.
-- **NORTH-STAR**: stage section now reads post-v0.1.0 (dated, founder-directed);
-  founder-owned guardrail header retained, edit recorded as founder-instructed.
-- **Capture residuals fixed**: duplicate dump-name throw; golden trim both ends;
-  named diff labels (`<name> (line N)`); per-pid frames dirs for check/update
-  modes (regeneration mode unchanged; concurrent `--check` PASS ×2,
-  `capture-conc1/2.log`; golden file untouched).
-- **SLOT_COUNT unified**: deleted in `syscall.vl`, all five uses now `MAX_PROCS`
-  (sched.vl survivor); `kernel.vbin` sha256 identical before/after
-  (`d78a7c45…`, after-value persisted `kernel-sha-after.log`). Host-side
-  `Vm/src/lib.rs SLOT_COUNT` is a separate loader domain, deliberately untouched.
-- **Disk write8/write16**: now base-relative via `read/write_register(addr)`
-  exactly like write32 (previously double-subtracted base → register sb/sh were
-  no-ops at any base; no in-tree guest used them — kernel driver is 32-bit).
-  Custom-base test added; wasm re-pin is the only pin movement.
-- **`__memcpy` over-read closed test-side**: RAM_END fault-placement cases in
-  `runtime_mem_word.vl` (aligned len8/len5/len0 flush at 0x400000); mutant
-  extra-word-read traps `cause 5, mtval 0x00400000` (memcpy-mutant.log),
-  restored PASS; `mem.s` logic unchanged (it was exact; the blind spot was
-  harness observability).
-- **K probe closed (no fix needed)**: backing col0 lit 92px vs screenshot col0
-  162px scaled (highest per-column ratio at col0 — opposite of a clip signature);
-  guest-side already measured unclipped; no page change made.
+- **Naming**: Strata picked by founder (Atlas reserved for PerfPal; Vulcan
+  rejected). Display-only sweep: wordmark `VL—STACK`→`STRATA` + `<title>`s/meta/
+  SVG title on all 6 pages (variants/default + web), root README `# Strata`
+  (working-title dropped), Showcase README title/counts/lists, NORTH-STAR title
+  line, CSS/JS exhibit comments. Internal names `vcpu`/`vlang`/guest `v-os`
+  banner/crates/dirs untouched — no pin churn.
+- **Figure 1**: designer-lane redraw in `variants/default/architecture.html` +
+  `style.css` `.diagram` rules (ink rules, offset shadow rects, mono labels,
+  amber connectors); 16/16 SVG `<text>` labels byte-identical to HEAD
+  (parent script, `strata-figure1-labels.log`); layer order/facts/caption kept.
+- **Learn**: new `learn.html` (both trees) — chapters 01 CPU (S1/S2) → 02 GPU
+  (S5) → 03 Language (S3/S4) → 04 OS (S6/S7) → 05 Toolchain (S2/S8) + closing
+  numbers section; try-it links whitelist `?app=` (snake/paint/plasma/gputest/
+  vtext/edit) + `#compile` + plain index; honesty invariants verbatim in meaning;
+  canonical numbers only (574/0/2 over PACKET's stale 573, flagged in
+  BUILDER-NOTES addendum). Nav Learn header+footer all 6 pages, aria-current
+  only on learn.
+- **Adoption**: `variants/default/` → `web/` cmp-identical (6 html + style.css;
+  BUILDER-NOTES variants-only). `variants2-shots --variant default` PASS pre-
+  and post-rename (6 pages auto-globbed); shipped `screenshot.py` unchanged
+  (diff exit 0) and PASS.
 
 ## Panel outcomes (parallel panel, ≥2 + ≥2 lanes)
 
-- **Round 1:** R1 **APPROVED** (capture/SLOT/Disk/K all verified; notes:
-  concurrent `--update-golden` still races on the shared golden file with
-  identical content — accepted; per-pid dirs never cleaned — /var/tmp litter).
-  R2 **APPROVED** (publish holds, whitelist/no-injection, no secrets; caller
-  git/sha items closed by orchestrator logs). Q1 **CHANGES_REQUESTED** on one
-  blocking item (`__memcpy` documented-not-fixed) + conditional publish-pushback.
-  Q2 **CHANGES_REQUESTED** evidence-only (ls-remote + kernel-sha persists;
-  serve-check round-bind).
-- **Closure:** RAM_END edge cases + mutant proof; `publish-lsremote.log`,
-  `kernel-sha-after.log`, `serve-check-dated.log` persisted. Q1 closure
-  **APPROVED** (finding 1 closed; conditions = this EOL + main-only push +
-  no-LICENSE disclosure retained). Q2 closure **APPROVED** (F1 provenance note:
-  kernel before-value rests on fixer in-session measurement, after-value
-  artifact-backed and equal). Fresh whole-tree **APPROVED** conditional on
-  this EOL landing (notes: Cargo license declaration vs missing texts =
-  founder pick; SLOT_COUNT is kernel-scoped, Vm loader const separate).
+- **Round 1:** R1 **APPROVED** (Figure labels/links/nav verified; notes: byte-
+  label diff + byte-cmp not lane-verifiable — discharged by parent logs). R2
+  **BLOCKED evidence-only** (no shell in lane; all readable checks clean, tag/
+  pins verified). Q1 **CHANGES_REQUESTED docs-only** (README five→six counts,
+  Showcase title/list). Q2 **BLOCKED evidence-only** (lane could not run cmp/
+  sha/git; every artifact it read showed PASS).
+- **Closure:** README fixes + parent discharges (`strata-q2-discharge.log`:
+  cmp ×7, PNG shas, screenshot.py diff exit 0; `strata-r2-discharge.log`:
+  specs exit 0, title-only NORTH-STAR, tag `a648f817…`; figure-labels log).
+  Q1 **APPROVED**, Q2 **APPROVED**, R2 **APPROVED**, fresh whole-tree
+  **APPROVED** (nitpicks: BUILDER-NOTES historical "5 pages" superseded by
+  addendum; index/proof qualified 573 counts stale vs 574 — follow-up).
   ≥1 APPROVE per family, zero unresolved blocking findings.
 
 ## Open risks / known debt
 
-- **Naming thread open**: founder asked for Greco-Roman alternatives to
-  "vl-stack" (shortlist: Vulcan, Prometheus, Atlas, Hephaestus, Daedalus, Faber,
-  Opus, Minerva, Vesta, Machina, Tekton, Strata — top-ranked Vulcan/Prometheus/
-  Atlas presented). No pick yet; repo/display rename only after founder chooses.
 - **LICENSE**: Cargo.toml declares `MIT OR Apache-2.0`, no license texts in
-  tree (GitHub will show no license). Founder pick: add canonical texts
-  (needs copyright holder) or remove declaration.
-- Concurrent `--update-golden` runs race on the shared golden output (content
-  deterministic today); per-pid capture dirs accumulate under /var/tmp.
-- K probe single configuration (1440×1000, dsf=1).
-- Doc lag otherwise closed this session (NORTH-STAR stage current).
+  tree (GitHub shows no license; rename to Strata does not affect). Founder
+  pick: add canonical texts (needs copyright holder) or drop declaration.
+- **Alignment audit due**: counter 10 — run at next session start before
+  picked work; propose retire/re-prioritise, reset counter.
+- Stale qualified 573-test counts on index/proof pages vs canonical 574/0/2
+  (Learn correct) — unify only on founder pick.
+- Repo rename relies on GitHub redirect for old `vl-stack` links; local origin
+  re-pointed at EOL.
 
 ## Blockers
 
-- None for code. Founder decisions owed: project name, LICENSE texts.
+- None for code. Founder decisions owed: LICENSE texts; alignment audit at
+  next session start (not founder-optional — counter rule fires).
 
 ## Next actions (ordered; first is the next session kickoff)
 
-1. **Alignment audit due**: counter is 9; at next session start the audit rule
-   fires at ≥10 — if founder wants it a session early, say so. Compare active
-   plans vs NORTH-STAR (now current), propose retire/re-prioritise, reset counter.
-2. **Founder naming pick** (Greco-Roman shortlist above) → rename sweep:
-   `gh repo rename` (redirects preserved) + display-name sweep (page wordmark,
-   README titles, docs); internal crate names unchanged unless directed.
-3. LICENSE pick (add MIT/Apache texts matching Cargo declaration, or drop it).
-4. Founder-pick territory: capture residuals beyond fixed items, deferred
-   hardening remainders.
+1. **Alignment audit FIRST** (counter 10 ≥ 10): restate goal+phase vs
+   NORTH-STAR, compare active plans, propose retire/re-prioritise, reset
+   counter + set `last_alignment_audit`, before executing picked work.
+2. Verify Strata live: https://github.com/ibraramin/strata (old URL redirects);
+   confirm pushed `main` + tag `v0.1.0` (`a648f81`) intact via ls-remote.
+3. LICENSE pick (canonical MIT/Apache texts with holder name, or drop
+   Cargo declaration).
+4. Optional (founder pick): unify 573→574 qualified counts on index/proof.
 
 ## Uncommitted files
 
 None at close except this session's commit contents; verified with
-`git status --porcelain` after committing (then pushed; `origin/main` re-verified
-by ls-remote at EOL). `Showcase/dist/` gitignored (0 tracked).
+`git status --porcelain` after committing (then pushed main-only; repo renamed
+after push per approved order). `Showcase/dist/` gitignored (0 tracked).
 
 ## Verification table (claim → command → observed)
 
 | Claim | Command | Observed |
 |---|---|---|
-| Published public + tag | `gh repo view` + `git ls-remote` (`publish-check.json`, `publish-lsremote.log`) | PUBLIC `ibraramin/vl-stack`, HEAD `c2b7b901…`, tag `a648f817…`; fix commit pushed main-only at EOL (re-verified ls-remote) |
-| NORTH-STAR stage edit scoped | read file + git diff | Current stage only (`:24-28`); Goal/Non-goals/Metrics/Sign-off intact (`:6-59`) |
-| Capture fixes + concurrency | `--check` + concurrent pair (`capture-conc1/2.log`, fix-gate gate 7) | PASS 26/26 both; golden diff empty |
-| SLOT unify byte-identical | sha256 kernel before/after (`kernel-sha-after.log`) | `d78a7c45…` after = fixer-measured before; kernel-scoped (Vm SLOT_COUNT separate) |
-| Disk write8/16 + test | `cargo test -p vdev` in gate (`fix-gate.log`) | vdev 42 passed incl. new custom-base test; workspace 574/0/2 |
-| __memcpy harness closure | exec test + mutant (`memcpy-edge-test2.log`, `memcpy-mutant.log`) | PASS restored; mutant traps cause 5 mtval `0x00400000`, reverted clean |
-| K probe no-clip | `k-probe.py`/`k-probe2.log` | backing col0 lit 92 vs screenshot col0 162 scaled (ratio highest at col0) — no clipping signature |
-| Gate 9/9 + pins | task-gate (`fix-gate.log`) | `GATE PASSED (9 command(s))`; fetched 41,159,421/transcript `92d2be68…` unchanged; wasm 953,067 B `c6c43a8f…` (README pin updated) |
-| Serving :8001 | curl (`serve-check-dated.log`) | all pages/wasm/app.js 200, LISTEN 0.0.0.0:8001 |
-| JSON valid + counter | `publish-update.py` + json load | valid; counter 9; decisions 302 / open_risks 162 / next_actions 71 / artifacts 438 |
+| Figure 1 same facts | label diff vs HEAD (`strata-figure1-labels.log`) | 16/16 `<text>` labels IDENTICAL=True, same order/viewBox |
+| Learn links/nav correct | variants2-shots + R1 lane read | PASS: 6 pages incl learn, `?app=` whitelist only, `#compile` at index:146, aria-current learn-only |
+| variants2 PASS pre/post rename | `python3 Showcase/test/variants2-shots.py --variant default` (`strata-variants2.log`, `strata-variants2-postrename.log`) | exit 0 both: boot/plasma/compile/autostart ok, overflow all 0 |
+| Adoption cmp-identical | `cmp` ×7 (`strata-q2-discharge.log:1-8`) | OK index/architecture/language/programs/proof/learn/style.css |
+| Display sweep complete | grep `VL Stack\|vl-stack` in swept surfaces | none remaining; NORTH-STAR diff = title line only |
+| Contracts/tag holds | `git diff --exit-code -- docs/specs` + `git rev-list -n1 v0.1.0` (`strata-r2-discharge.log`) | exit 0; tag `a648f817fc5cc4cb460515d424ac27b06c08e1be` |
+| Gate 9/9 + pins final tree | task-gate 9 cmds (`strata-gate-final.log:1046`) | `GATE PASSED (9 command(s))` exit 0; fetched 41,159,421, transcript `92d2be68…`, wasm 953,067 B `c6c43a8f…`, workspace 574 sum; capture PASS 26/26; screenshot.py PASS (unchanged, diff exit 0) |
+| Figure 1 visual | full-page PNG `/var/tmp/opencode/shots/strata-architecture-fullpage.png` sha256 `e42074caecf11731a03a4c34475ac6c3879a82c28cb6f8a88e1a9caeb8fd1531` | @vision PASS verbatim: "bottom “vshow — wasm32, raw C ABI” box … complete ink border, offset shadow, legible mono label … No clipped, overlapping, stretched, or broken elements" |
+| Learn visual | `/var/tmp/opencode/shots/strata-learn-fullpage.png` sha256 `985446350c842ece0866ff5c13530f50d3fec9a4ad515ca7df4b938e504cc7b5` + top/mobile variants2 shots | @vision PASS verbatim: "All five chapters render in order: 01 CPU, 02 GPU, 03 Language, 04 OS, 05 Toolchain … No horizontal overflow, clipping, overlap, or broken layout" |
+| Panel | ≥2+≥2 lanes + closure + fresh | R1 APPROVED; R2/Q1/Q2 closure APPROVED; fresh APPROVED no blocking |
+| JSON + counter | `strata-update.py` | valid; counter 10; decisions 309 / risks 166 / next 75 / artifacts 443 |
 
 ## Signposts for the next session
 
 - Read: `AGENTS.md` → `state/session-state.json` → this file → `docs/activeContext.md`.
-- **Alignment audit + naming pick first** (counter 9; Greco-Roman shortlist above).
-  Live site: http://127.0.0.1:8001/ (session server; re-serve via
-  `bash Showcase/build.sh && python3 -m http.server -d Showcase/dist 8000`).
-  Repo: https://github.com/ibraramin/vl-stack
+- **Alignment audit first** (counter 10). Repo: https://github.com/ibraramin/strata
+  (old `vl-stack` URL redirects). Serve: `bash Showcase/build.sh && python3 -m http.server -d Showcase/dist 8000`.
 - Do not: force-push ever, move tag `v0.1.0`, change frozen contracts (ABI/OS
-  **v1.2**; next change = ADR + bump), edit NORTH-STAR beyond founder direction,
-  widen `?app=` beyond `CANONICAL_APPS`, hand-edit `capture.golden`.
+  **v1.2**), edit NORTH-STAR beyond founder direction, invent LICENSE holder.
 - Canonical values: fetched **41,159,421**, transcript `92d2be68…`, wasm
-  **953,067 B** `c6c43a8f…`, workspace **574/0/2**, golden PASS; brag assets
-  `74b8b018…/a691424e…/92c289c3…`.
-- Evidence: `/var/tmp/opencode/publish-check.json`, `publish-lsremote.log`,
-  `kernel-sha-after.log`, `serve-check-dated.log`, `k-probe*.log`,
-  `memcpy-mutant.log`, `memcpy-edge-test2.log`, `fix-gate.log`,
-  `publish-update.py`.
+  **953,067 B** `c6c43a8f…`, workspace **574/0/2**, golden PASS.
+- Evidence: `/var/tmp/opencode/strata-{gate,gate-final,variants2,variants2-postrename,q2-discharge,r2-discharge,figure1-labels}.log`,
+  `strata-fullpage.py`, `strata-update.py`, shots `strata-{architecture,learn}-fullpage.png`.
