@@ -5,6 +5,18 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — Round-2 `default` adopted as the shipped frontend; width fix (2026-12-12)
+
+- Founder picked the bake-off `default` rendition ("paper lab-bench": warm paper, ink rules,
+  hard offset shadows, dark machine panels only) as the shipped site: `Showcase/web/` now serves
+  its five pages (index/architecture/language/programs/proof) — `build.sh` packages the multipage
+  `dist/` by construction. Shipped `screenshot.py` regression passes unchanged (ids preserved).
+- Width fix: the 1180px `.wrap` cap stranded content at 61% of a 1920px viewport (46% at 2560
+  CSS-px) — a design cap, not display scaling. `.wrap` is now `min(2048px, 100% - 4rem)` and the
+  canvas fills its frame (measured 96.7% @1920, 80% @2560, no overflow). Root + Showcase READMEs
+  finalized for the multipage site; brag GIF/MP4 recaptured byte-identical. Gate 9/9; pins
+  unchanged (fetched 41,159,421, transcript `92d2be68…`, wasm `dc04526f…`). Tag unmoved.
+
 ### Added — Frontend bake-off round 2: ground-up multi-page renditions (2026-12-12)
 
 - Founder-corrected rebuild: nine ground-up multi-page frontends in `Showcase/variants/<name>/`

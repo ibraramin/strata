@@ -2,6 +2,15 @@
 
 ## Current
 
+- **Round-2 `default` ADOPTED as shipped frontend (2026-12-12):** founder picked default ("leagues better")
+  + width fix + final README/package + brag redo. Width cause was a design cap, not display scaling:
+  `.wrap min(1180px,…)` = 61% of 1920px viewport → fixed to `min(2048px,100%-4rem)` + `#screen width:100%`
+  (measured shipped dist: 96.7%@1920, 80%@2560, canvas fills frame). Default's upgrade isolated:
+  packet freedom vs round-1 lock, one lab-bench material system, dark-only machine surfaces, ch-capped
+  prose on fluid grids, real IA (Proof page, fact strip). Adoption: 5 pages+css cmp-identical to
+  `variants/default/`; `screenshot.py` PASS with zero edits; gate 9/9 pins unchanged
+  (41,159,421/`92d2be68…`/`dc04526f…`); brag recapture byte-identical; READMEs finalized multipage;
+  panel R1/R2/Q1/Q2-closure/fresh APPROVED. Counter **8**. Burst closed — next session fresh, founder pick only.
 - **Frontend bake-off ROUND 2 built, none adopted (2026-12-12):** founder corrected round 1 (ground-up
   multi-page, not a reskin) + decisions (multi-page files, live-launch cards, facts locked/copy free,
   archive round 1). Round 1 → `variants-round1/` (R100 renames); shared enabling change shipped

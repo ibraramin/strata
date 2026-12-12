@@ -35,7 +35,7 @@ body {
 a { color: var(--amber); text-underline-offset: 3px; }
 a:hover { color: var(--amber-bright); }
 :focus-visible { outline: 3px solid var(--amber-bright); outline-offset: 2px; border-radius: 2px; }
-.wrap { width: min(1180px, 100% - 2.5rem); margin-inline: auto; }
+.wrap { width: min(2048px, 100% - 4rem); margin-inline: auto; }
 code, kbd, .mono { font-family: var(--mono); }
 p code, li code, td code {
   font-size: .88em; background: #fff8e9; border: 1px solid var(--line);
@@ -144,7 +144,7 @@ button[disabled] { opacity: .45; cursor: not-allowed; }
 }
 .screen-frame { border: 1px solid var(--bench-line); background: #000; padding: 8px; border-radius: 3px; }
 #screen {
-  display: block; width: 640px; max-width: 100%; height: auto; aspect-ratio: 4 / 3;
+  display: block; width: 100%; height: auto; aspect-ratio: 4 / 3;
   background: #101018; image-rendering: pixelated;
 }
 #screen:focus-visible { outline: 3px solid var(--glow); outline-offset: 3px; }

@@ -8,8 +8,9 @@ in `../variants-round1/`.
 Every variant has `index.html` (live exhibit + compile panel, full JS id contract),
 `architecture.html`, `language.html`, `programs.html` (live-launch cards via
 `index.html?app=<name>` autostart), shared CSS, assets it uses, and
-`BUILDER-NOTES.md`. Most add an invented `proof.html`. **No winner is adopted yet** —
-the shipped page remains `../web/`; `Showcase/build.sh` does not copy variants.
+`BUILDER-NOTES.md`. Most add an invented `proof.html`. **Winner adopted 2026-12-12:**
+`default/` now ships as `../web/` (cmp-identical pages/CSS, incl. its width fix);
+the other eight remain bake-off artifacts. `Showcase/build.sh` copies only `../web/`.
 
 ## Viewing / evaluating
 
@@ -30,5 +31,7 @@ python3 Showcase/test/variants2-shots.py   # shots -> /var/tmp/opencode/shots/va
 ```
 
 Contact sheet: `/var/tmp/opencode/shots/variants2-contact-all.png`.
-When the founder picks a winner, that folder replaces `../web/` (plus its
-fix-on-adoption minors from its BUILDER-NOTES) in a separate gated session.
+Adoption (2026-12-12): founder picked `default/`; its width-gutter fix (`.wrap`
+1180px cap → `min(2048px, 100% - 4rem)`, canvas fills frame) was applied in
+`default/style.css` before copying to `../web/`; shipped screenshot regression
+passed unchanged.

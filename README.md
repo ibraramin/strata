@@ -22,10 +22,12 @@ python3 -m http.server -d Showcase/dist 8000
 # open http://127.0.0.1:8000/
 ```
 
-One wasm module, one HTML page, one CSS file, one JS file — no wasm-bindgen, no bundler, no CDN, no
+One wasm module, five static HTML pages (the live exhibit plus Architecture, Language, Programs
+and Proof pages), one CSS file, one JS file — no wasm-bindgen, no bundler, no CDN, no
 network requests after load. Boot, then type `help`, `ls`, `cat /README`, `run plasma`, `exit` on
 the emulated keyboard; the framebuffer, terminal and trace panes are the machine's own screen
-memory, terminal bytes and step log.
+memory, terminal bytes and step log. The Programs page cards deep-link into the exhibit
+(`index.html?app=plasma` boots and launches that app with no further clicks).
 
 ## The layer cake
 
@@ -82,7 +84,7 @@ built in this repo.
 | `plasma` | a spark fragment shader compiled at build time, uploaded through `gpu_upload_shader`, 640×480 `SHADE` with `u0 = tick << 8` |
 | `vtext` | the in-machine `/README`, paginated on the framebuffer console |
 | `gputest` | the S7a driver proof: ring submit + hand-encoded spark upload |
-| `edit` | RAM-only modeless editor: loads a copy of `/README`, insert/move/delete in RAM, Ctrl+S dumps to the terminal (never to disk), Esc quits |
+| `edit` | RAM-only modeless editor: loads a copy of `/README`, insert/move/delete in RAM, `F4` dumps to the terminal (never to disk), `F2` new scratch, Esc quits |
 
 All six run from the shell (`run paint`, or the `paint` alias). Headless capture without a
 browser (release build; plasma's full-screen SHADE is host-heavy in a debug build) is
@@ -100,7 +102,7 @@ documented in [`docs/DEMO.md`](docs/DEMO.md).
 | `OS/` | V-OS kernel, drivers, shell, apps — written in V-lang |
 | `Vm/` | `vmachine` — shared image loader/validator, GPU-memory view, and single-step core used by both runners |
 | `Tools/vrun/` | `vrun` — command-line tool (CLI): assemble, build, run, trace, pack disk |
-| `Showcase/` | `vshow` wasm module (`Showcase/vshow/`) + static browser exhibit (`Showcase/web/`) |
+| `Showcase/` | `vshow` wasm module (`Showcase/vshow/`) + static multi-page browser exhibit (`Showcase/web/`; bake-off variants in `Showcase/variants/` + archived round 1 in `Showcase/variants-round1/`) |
 | `docs/` | north star, roadmap, frozen contracts, session briefs, ADRs, demo runbook (`docs/DEMO.md`) |
 | `state/` | session state + handoff (file-based memory between sessions) |
 
@@ -129,7 +131,7 @@ and unmoved, and every never-cut metric is met. Details in [CHANGELOG.md](CHANGE
   runs a halt-mode image on the emulated processor — no kernel, shell, syscalls (the
   operating-system services apps request) or disk filesystem, and nothing is saved.
 - **`edit` is RAM-only.** It edits a copy in memory and dumps it to the terminal with
-  Ctrl+S; it never writes to disk, so edits are lost when the app exits.
+  F4; it never writes to disk, so edits are lost when the app exits.
 - **No memory protection.** There is no paging or hardware isolation between processes —
   one shared address space, machine-mode only, memory kept safe by convention.
 - **No networking.** Nothing in the machine talks to a network; the page itself needs no

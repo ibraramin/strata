@@ -31,8 +31,15 @@
 - [x] Desktop 1280 + 390px screenshots of all 5 pages, viewed; no h-overflow (DOM check).
 - [x] Contrast pairs ≥5.2:1; `:focus-visible` outlines; reduced-motion block kills motion.
 
+## Adoption width fix (founder: huge side margins on wide screens)
+- Cause: `.wrap` capped at 1180px and `#screen` fixed at 640px stranded the canvas.
+- Fix: `.wrap { width: min(2048px, 100% - 4rem) }`; `#screen { width: 100% }`
+  (pixelated kept). Measured wrap: 1856px/96.7% @1920, 2048px/80.0% @2560,
+  364px @390. Canvas fills frame 100% @1920 (1018px) and @390 (322px);
+  no h-overflow on any page @1920/2560/390; prose ch-caps unchanged.
+  Re-verified live: boot→prompt, compile fib(10)=55, plasma autostart.
+
 ## Known defects / notes
 - One captured plasma frame landed between presents (blank canvas instant);
   repeated sampling confirmed live frames — an app.js pacing trait, not a page defect.
-- Meter count wraps to two lines at narrow widths (column stacking on mobile).
-- Shots are evidence only in /var/tmp/opencode/shots/default-*.png (not shipped).
+- Meter count wraps at narrow widths; shots live only in /var/tmp/opencode/shots/default-*.png.

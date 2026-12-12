@@ -3,17 +3,23 @@
 The whole machine — `vcpu`, `vdev`, `vgpu`, the V-OS kernel and the VBFS disk — compiled to
 `wasm32-unknown-unknown` and driven by a plain HTML page. No framework, no bundler, no
 wasm-bindgen, no CDN, no WASI, no network requests after the page loads. One `.wasm` file plus
-three static assets is the entire deployment.
+the static page assets is the entire deployment. The exhibit is a small multi-page site (adopted
+from the 2026-12-12 bake-off round 2, `default` rendition): `index.html` (live machine + compile
+panel), `architecture.html`, `language.html`, `programs.html`, `proof.html`.
 
 ```
 Showcase/
 ├── vshow/            cdylib crate: the raw C-ABI wasm module
-├── web/              static page (index.html, style.css, app.js)
+├── web/              static pages (index/architecture/language/programs/proof .html, style.css, app.js)
+├── variants/         bake-off round-2 renditions (not shipped; see variants/README.md)
+├── variants-round1/  archived round-1 single-page reskins (not shipped)
 ├── test/
 │   ├── smoke.mjs     Node smoke gate (boot, transcript, frame, determinism)
 │   ├── compile-smoke.mjs  Node gate for the host-side compile panel (P3)
 │   ├── capture.mjs   Deterministic guest-frame capture for the docs/assets brag GIF/MP4 (P5)
 │   ├── capture.golden  Committed dumped-frame hash golden for capture.mjs --check (gate)
+│   ├── variants2-shots.py  Round-2 bake-off harness (per-variant live checks + page shots)
+│   ├── variants-round1-shots.py  Archived round-1 harness
 │   └── screenshot.py Playwright capture + page assertions for the screenshot gate
 └── dist/             build output (gitignored): vshow.wasm + the web assets
 ```
@@ -177,8 +183,21 @@ Both machines expose the same fetched count.
 
 ## The page
 
-`web/index.html` is a 640 × 480 `<canvas>` plus a terminal and a trace pane, with inline SVG
-architecture docs and no external resources. `web/app.js`:
+The shipped site is five static pages sharing one stylesheet and nav (`web/index.html`,
+`architecture.html`, `language.html`, `programs.html`, `proof.html`), adopted from the round-2
+bake-off winner (`variants/default/`). Only `index.html` loads `app.js`: it carries the live
+640 × 480 `<canvas>`, terminal, trace pane and compile panel exactly as before. The other pages
+are content-only (no `app.js`, no machine): Architecture walks the CPU/GPU/OS/toolchain layers
+with the stack diagram and spec tables; Language tours V-lang and links to the live compile
+panel (`index.html#compile`); Programs presents shell + the six apps, each card deep-linking to
+`index.html?app=<name>`; Proof collects the determinism/parity/build evidence.
+
+Deep-link autostart: `index.html?app=plasma` (also paint/snake/vtext/gputest/edit) boots the
+machine and launches that app with no clicks — `app.js` validates the value against
+`CANONICAL_APPS`, sets the existing pending-run state, and replays through the normal run-button
+handler. Unknown/missing values are ignored; a plain `index.html` load behaves exactly as before.
+
+`web/app.js` (index only):
 
 - instantiates the machine module once and calls `vshow_create(0, 0, 0, 0)` (embedded images)
   (plus a second, lazily instantiated compile-only instance — see the compile panel above);
@@ -228,6 +247,7 @@ node Showcase/test/smoke.mjs          # the automated gate (requires Showcase/di
 python3 Showcase/test/screenshot.py   # browser boot + screenshots (/var/tmp/opencode/shots/)
 node Showcase/test/capture.mjs --check  # canonical capture gate: dumped-frame hashes vs test/capture.golden (prereq: dist built + Node >= 18 only; no ffmpeg, no docs/assets writes; regenerate golden with --update-golden)
 node Showcase/test/capture.mjs        # regenerates docs/assets brag GIF/MP4 from deterministic guest frames (prereq: dist built + ffmpeg + DejaVu font; frames to /var/tmp/opencode/p5-frames)
+python3 Showcase/test/variants2-shots.py  # bake-off round-2 harness (not shipped-page gate; variants only)
 ```
 
 `smoke.mjs` instantiates the module with no imports, boots the embedded V-OS, types the canonical

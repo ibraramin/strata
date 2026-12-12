@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Programs — inside the machine · VL Stack</title>
+  <meta name="description" content="The programs that live inside V-OS: paint, snake, plasma, vtext, gputest and edit — plus the shell itself. Each card launches its program on the real emulated machine in one click.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <a class="wordmark" href="index.html">VL<span class="dot">—</span>STACK</a>
+      <nav class="main" aria-label="Site">
+        <a href="index.html">Machine</a>
+        <a href="architecture.html">Architecture</a>
+        <a href="language.html">Language</a>
+        <a href="programs.html" aria-current="page">Programs</a>
+        <a href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="page-head">
+      <p class="eyebrow">Programs</p>
+      <h1 class="display">Six programs. <em>One click</em> each.</h1>
+      <p class="lede">Everything below is V-lang source in this repository, compiled by the in-repo compiler, running inside the emulated machine — not a video, not a re-implementation in JavaScript. Press a launch button and the machine boots and starts that program with no further clicks. Press <strong>Boot</strong> instead and drive the shell yourself.</p>
+    </div>
+
+    <section aria-label="the shell">
+      <div class="shell-card">
+        <h3>The prompt itself — V-OS shell</h3>
+        <p>Before any program runs, there is the shell: a line editor with backspace, talking over the UART. Type <code>help</code> and it lists its commands; <code>ls</code> shows the eight-file disk; a bare program name is shorthand for <code>run</code>.</p>
+        <div class="cmds" aria-label="shell commands">
+          <span>help</span><span>ls</span><span>cat /README</span><span>run &lt;app&gt;</span><span>&lt;app&gt; (alias)</span><span>exit</span>
+        </div>
+        <p>Backspace edits the line. <code>exit</code> halts the machine cleanly with status 0 — watch the trace as it shuts down.</p>
+        <p style="margin-top:1.1rem"><a class="btn" href="index.html">Boot to the shell →</a></p>
+      </div>
+    </section>
+
+    <section aria-label="the six programs">
+      <div class="sec-head"><span class="no">01</span><h2>The programs</h2><span class="note">each link boots and launches<br>with zero further clicks</span></div>
+      <div class="prog-grid">
+
+        <article class="prog">
+          <div class="prog-top"><span class="no">01</span><h3>paint</h3><span class="kind">GPU scenes<br>deterministic</span></div>
+          <p>Four fixed pictures drawn on the emulated GPU, switched by keys <kbd>1</kbd>–<kbd>4</kbd>: solid fills, a line fan, a triangle sunburst, and a sprite gallery. Same keystrokes, same picture, every time.</p>
+          <div class="keys"><span><b>Keys</b> <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> scenes</span><span><kbd>q</kbd> quits</span></div>
+          <a class="btn primary launch" href="index.html?app=paint">Launch paint →</a>
+        </article>
+
+        <article class="prog">
+          <div class="prog-top"><span class="no">02</span><h3>snake</h3><span class="kind">timer-paced<br>keyboard</span></div>
+          <p>The classic, paced by the machine's timer device instead of a host clock. Steer with <kbd>w</kbd><kbd>a</kbd><kbd>s</kbd><kbd>d</kbd>, eat, grow, and mind the walls: hitting a wall or your own tail ends the game. The score is drawn on the framebuffer.</p>
+          <div class="keys"><span><b>Keys</b> <kbd>w</kbd><kbd>a</kbd><kbd>s</kbd><kbd>d</kbd> steer</span><span><kbd>q</kbd> quits</span></div>
+          <p class="warn-line">Exhibit pacing slows snake to human speed in the browser; guest timing is unchanged on the native runner.</p>
+          <a class="btn primary launch" href="index.html?app=snake">Launch snake →</a>
+        </article>
+
+        <article class="prog">
+          <div class="prog-top"><span class="no">03</span><h3>plasma</h3><span class="kind">spark shader<br>GPU program</span></div>
+          <p>A fragment shader compiled to <strong>spark at build time</strong> and uploaded via the GPU driver — nothing is compiled at run time. The GPU shades frame after frame until you quit. This is the fastest way to see the spark VM working.</p>
+          <div class="keys"><span><b>Keys</b> <kbd>q</kbd> quits</span><span>loops shading frames</span></div>
+          <p class="warn-line">Exhibit pacing slows plasma to human speed in the browser; guest timing is unchanged on the native runner.</p>
+          <a class="btn primary launch" href="index.html?app=plasma">Launch plasma →</a>
+        </article>
+
+        <article class="prog">
+          <div class="prog-top"><span class="no">04</span><h3>vtext</h3><span class="kind">text reader<br>VBFS file</span></div>
+          <p>A paginated reader for the disk's <code>/README</code>: <strong>26 rows per page</strong>, space for the next page. It reads through V-OS's filesystem syscalls from the read-only VBFS image — the same file <code>cat /README</code> shows in the shell.</p>
+          <div class="keys"><span><b>Keys</b> <kbd>space</kbd> next page</span><span><kbd>q</kbd> quits</span></div>
+          <a class="btn primary launch" href="index.html?app=vtext">Launch vtext →</a>
+        </article>
+
+        <article class="prog">
+          <div class="prog-top"><span class="no">05</span><h3>gputest</h3><span class="kind">one-shot proof<br>self-exiting</span></div>
+          <p>A single, finite proof of the GPU path: <strong>FILL, LINE, TRI and SHADE, then PRESENT</strong>, all submitted through the driver. It draws its frame and exits 0 on its own — the shell prompt returns immediately.</p>
+          <div class="keys"><span><b>Keys</b> none needed</span><span>exits 0 by itself</span></div>
+          <a class="btn primary launch" href="index.html?app=gputest">Launch gputest →</a>
+        </article>
+
+        <article class="prog">
+          <div class="prog-top"><span class="no">06</span><h3>edit</h3><span class="kind">text editor<br>RAM only</span></div>
+          <p>An in-RAM text editor running on the framebuffer. <kbd>F2</kbd> starts a new scratch text, <kbd>F4</kbd> dumps the buffer to the terminal, and <kbd>Esc</kbd> asks before quitting a modified text.</p>
+          <div class="keys"><span><b>Keys</b> <kbd>F2</kbd> new</span><span><kbd>F4</kbd> dump</span><span><kbd>Esc</kbd> quit-confirm</span></div>
+          <p class="warn-line">RAM-only: nothing is saved to disk. VBFS is read-only — dumps go to the terminal, never to the disk image.</p>
+          <a class="btn primary launch" href="index.html?app=edit">Launch edit →</a>
+        </article>
+
+      </div>
+      <div class="callout" style="margin-top:1.6rem">
+        <h3>Switching between programs</h3>
+        <p>The Run buttons on the <a href="index.html#machine">Machine page</a> handle switching for you — including asking a running editor to close safely before the next program starts. Typing <code>run &lt;app&gt;</code> at the shell does the same job by hand.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site">
+    <div class="wrap foot-grid">
+      <p>One static page set and one <code>.wasm</code> file. No network requests after load, no third-party scripts, no WASI.</p>
+      <nav aria-label="Footer">
+        <a href="index.html">Machine</a><a href="architecture.html">Architecture</a><a href="language.html">Language</a><a href="proof.html">Proof</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
