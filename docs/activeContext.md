@@ -2,6 +2,16 @@
 
 ## Current
 
+- **Published + residuals fixed (2026-12-12):** public repo **github.com/ibraramin/vl-stack** created,
+  `main`+`v0.1.0` pushed (fix commit pushed main-only at EOL; **no LICENSE file** — Cargo.toml declares
+  MIT OR Apache-2.0, texts owed founder pick). NORTH-STAR Current stage edited at founder direction
+  (post-v0.1.0; rest untouched). Fixes: capture.mjs (dup-dump throw, trim, named diff labels, per-pid
+  check frames; concurrent PASS), SLOT_COUNT→MAX_PROCS kernel byte-identical, Disk write8/16 base fix
+  + test (wasm re-pin 953,067 `c6c43a8f…`, workspace 574/0/2), __memcpy over-read closed via RAM_END
+  fault-placement cases (mutant traps mtval 0x400000), K probe no-clip (no fix needed). Gate 9/9;
+  panel R1/R2 APPROVED + Q1/Q2 closure APPROVED + fresh APPROVED-cond-EOL. Counter **9** — alignment
+  audit due next session start (≥10 rule / founder call). Naming thread open (Greco-Roman shortlist
+  in handoff). Site served :8001 during session (200s persisted).
 - **Round-2 `default` ADOPTED as shipped frontend (2026-12-12):** founder picked default ("leagues better")
   + width fix + final README/package + brag redo. Width cause was a design cap, not display scaling:
   `.wrap min(1180px,…)` = 61% of 1920px viewport → fixed to `min(2048px,100%-4rem)` + `#screen width:100%`
@@ -572,8 +582,8 @@
 
 ## Blockers
 
-- None. Founder action: `docs/NORTH-STAR.md` "Current stage" still says S1 (founder-owned; agents
-  must not edit it).
+- None. (`docs/NORTH-STAR.md` Current stage was updated 2026-12-12 at founder direction;
+  the file otherwise remains founder-owned.)
 
 ## Guardrails
 

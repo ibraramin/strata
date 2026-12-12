@@ -19,7 +19,10 @@
 //   node Showcase/test/capture.mjs                  full rerun: regenerates all three assets in
 //                                                   docs/assets/ (needs ffmpeg + DejaVu font).
 // Frames/intermediates go to /var/tmp/opencode/p5-frames (override: P5_FRAMES_DIR=...),
-// wiped at start. Exit non-zero on any anchor bail (transcript tail printed to stderr).
+// wiped at start. In --check/--update-golden modes (no P5_FRAMES_DIR override) they instead
+// go to a per-process /var/tmp/opencode/capture-<pid>/p5-frames, so concurrent golden runs
+// cannot wipe each other's frames; the basename is still exactly p5-frames (wipe guard below).
+// Exit non-zero on any anchor bail (transcript tail printed to stderr).
 // Guest frames are deterministic for a given dist wasm and capture script; GIF/MP4 bytes depend on the
 // local ffmpeg/libx264/font build.
 //
@@ -45,23 +48,8 @@ const here = dirname(fileURLToPath(import.meta.url)); // Showcase/test
 const root = resolve(here, '..', '..');
 const wasmPath = join(here, '..', 'dist', 'vshow.wasm');
 const assetsDir = join(root, 'docs', 'assets');
-const framesDir = resolve(process.env.P5_FRAMES_DIR || '/var/tmp/opencode/p5-frames');
-// Wipe guard (before any rmSync of framesDir in main()): only ever wipe a directory
-// literally named p5-frames, so a stray P5_FRAMES_DIR (e.g. /var/tmp/opencode, /, the
-// repo root, $HOME) can never delete sibling evidence or anything else.
-if (basename(framesDir) !== 'p5-frames') {
-  console.error(
-    `refusing to wipe frames dir "${framesDir}": basename must be exactly "p5-frames" ` +
-    `(got "${basename(framesDir)}" from P5_FRAMES_DIR="${process.env.P5_FRAMES_DIR || ''}")`);
-  process.exit(1);
-}
-const pngDir = join(framesDir, 'png');
-const gifSeqDir = join(framesDir, 'gifseq');
-const mp4SeqDir = join(framesDir, 'mp4seq');
-const titleDir = join(framesDir, 'titles');
-const goldenPath = join(here, 'capture.golden');
-
 // ---------- argv: regen (default) | --check | --update-golden ----------
+// Parsed before framesDir so the golden modes can pick a per-process frames dir (below).
 const USAGE =
   'usage: node Showcase/test/capture.mjs [--check | --update-golden]\n' +
   '  (no args)         full regen of docs/assets brag GIF/MP4 (needs ffmpeg + DejaVu)\n' +
@@ -81,6 +69,27 @@ let mode = 'regen'; // 'regen' | 'check' | 'update-golden'
     process.exit(2);
   }
 }
+
+// Golden modes (no P5_FRAMES_DIR override) use a per-process frames dir so concurrent
+// --check/--update-golden runs cannot wipe each other's frames; regen keeps the shared dir.
+const framesDir = resolve(process.env.P5_FRAMES_DIR ||
+  (mode === 'check' || mode === 'update-golden'
+    ? join('/var/tmp/opencode', `capture-${process.pid}`, 'p5-frames')
+    : '/var/tmp/opencode/p5-frames'));
+// Wipe guard (before any rmSync of framesDir in main()): only ever wipe a directory
+// literally named p5-frames, so a stray P5_FRAMES_DIR (e.g. /var/tmp/opencode, /, the
+// repo root, $HOME) can never delete sibling evidence or anything else.
+if (basename(framesDir) !== 'p5-frames') {
+  console.error(
+    `refusing to wipe frames dir "${framesDir}": basename must be exactly "p5-frames" ` +
+    `(got "${basename(framesDir)}" from P5_FRAMES_DIR="${process.env.P5_FRAMES_DIR || ''}")`);
+  process.exit(1);
+}
+const pngDir = join(framesDir, 'png');
+const gifSeqDir = join(framesDir, 'gifseq');
+const mp4SeqDir = join(framesDir, 'mp4seq');
+const titleDir = join(framesDir, 'titles');
+const goldenPath = join(here, 'capture.golden');
 
 const W = 640, H = 480, FB_BYTES = W * H * 4;
 const GLOBAL_MAX_STEPS = 250_000_000; // driver self-cap (session MAX_STEPS is 400M)
@@ -234,6 +243,7 @@ function sendKeys(str, sliceBetween = 200_000) {
 }
 const dumped = new Map(); // name -> png path (and hash, for change checks)
 function dumpFrame(name) {
+  if (dumped.has(name)) throw new Error(`duplicate dump name "${name}" (already dumped as ${dumped.get(name).path})`);
   const fb = fbCopy();
   if (fb.length !== FB_BYTES) throw new Error(`framebuffer length ${fb.length} != ${FB_BYTES}`);
   const path = join(pngDir, `${name}.png`);
@@ -260,10 +270,15 @@ function goldenLines() { // ordered dumped name->hash sequence, in dump order (M
 function writeGolden() {
   writeFileSync(goldenPath, [...GOLDEN_HEADER, ...goldenLines()].join('\n') + '\n');
 }
-function readGoldenLines() { // data lines only: skip comments/blanks, trim trailing whitespace/CR
+function readGoldenLines() { // data lines only: skip comments/blanks, trim whitespace/CR both ends
   return readFileSync(goldenPath, 'utf8').split('\n')
-    .map((l) => l.replace(/\s+$/, ''))
+    .map((l) => l.trim())
     .filter((l) => l !== '' && !l.startsWith('#'));
+}
+function goldenLineName(line) { // "<name>.png fnv1a32=0x..." -> name, or null if unparsable
+  if (!line) return null;
+  const tok = line.trim().split(/\s+/)[0];
+  return tok ? tok.replace(/\.png$/, '') : null;
 }
 function checkGolden() {
   const expected = readGoldenLines();
@@ -271,10 +286,13 @@ function checkGolden() {
   const diff = [];
   const n = Math.max(expected.length, actual.length);
   for (let i = 0; i < n; i++) {
-    if (i >= actual.length) diff.push(`- missing (expected only): ${expected[i]}`);
-    else if (i >= expected.length) diff.push(`+ extra (actual only):   ${actual[i]}`);
+    // Golden lines carry the dump name ("<name>.png ..."); label by it, ordinal secondary.
+    const name = goldenLineName(expected[i]) || goldenLineName(actual[i]);
+    const label = name ? `${name} (line ${i + 1})` : `line ${i + 1}`;
+    if (i >= actual.length) diff.push(`- missing (expected only): ${label}: ${expected[i]}`);
+    else if (i >= expected.length) diff.push(`+ extra (actual only):   ${label}: ${actual[i]}`);
     else if (expected[i] !== actual[i]) {
-      diff.push(`line ${i + 1}:`);
+      diff.push(`${label}:`);
       diff.push(`- expected: ${expected[i]}`);
       diff.push(`+ actual:   ${actual[i]}`);
     }

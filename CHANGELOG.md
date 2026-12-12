@@ -5,6 +5,20 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — Published to GitHub; NORTH-STAR stage; residual fixes (2026-12-12)
+
+- Repository published: https://github.com/ibraramin/vl-stack (public `main` + `v0.1.0` tag;
+  normal pushes only). No `LICENSE` file yet (Cargo metadata declares MIT OR Apache-2.0 —
+  texts are a pending founder pick, disclosed here rather than silently defaulted).
+- `docs/NORTH-STAR.md` Current stage updated at founder direction (post-v0.1.0; all other
+  sections untouched).
+- Residual fixes: capture gate (duplicate-dump guard, trimmed golden parsing, named diff
+  labels, per-process frames dirs for check modes); kernel `SLOT_COUNT` unified into `MAX_PROCS`
+  (kernel image byte-identical); Disk `write8/write16` now address registers relative to the
+  instance base like `write32`, with a custom-base test (wasm re-pinned 953,067 B `c6c43a8f…`,
+  guest pins unchanged); `__memcpy` word-path over-read made fault-detectable by RAM-end
+  placement cases in the exec fixture (mutant-verified). Gate 9/9, workspace 574/0/2.
+
 ### Changed — Round-2 `default` adopted as the shipped frontend; width fix (2026-12-12)
 
 - Founder picked the bake-off `default` rendition ("paper lab-bench": warm paper, ink rules,

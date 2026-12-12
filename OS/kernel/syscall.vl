@@ -27,7 +27,6 @@ import "timer.vl";
 
 const SLOT_BASE: u32 = 0x00100000;
 const SLOT_SIZE: u32 = 0x00010000;
-const SLOT_COUNT: u32 = 8;
 const APP_MAX_PAYLOAD: u32 = 49128; // 48 KiB - 24 B header (ABI §1 rule 3).
 const VBIN_MAGIC: u32 = 0x4E494256;
 const VBIN_VERSION: u32 = 1;
@@ -92,7 +91,7 @@ fn spawn_path_from(path: *u8, parent: u32) -> i32 {
     let size: u32 = load_u32(image + 16);
     let stack_top: u32 = load_u32(image + 20);
 
-    if load < SLOT_BASE || load >= SLOT_BASE + SLOT_COUNT * SLOT_SIZE {
+    if load < SLOT_BASE || load >= SLOT_BASE + MAX_PROCS * SLOT_SIZE {
         return ERR_EINVAL;
     }
     if (load - SLOT_BASE) % SLOT_SIZE != 0 {
@@ -291,7 +290,7 @@ fn sys_spawn(frame: *u32) -> *u32 {
 fn sys_wait(frame: *u32) -> *u32 {
     let pid: u32 = frame[4];
     let parent: u32 = sched_current();
-    if pid == 0 || pid > SLOT_COUNT {
+    if pid == 0 || pid > MAX_PROCS {
         return sys_return(frame, ERR_ECHILD);
     }
     let child: *Pcb = pcb_at(pid);
@@ -331,7 +330,7 @@ fn sys_wait_gen(frame: *u32) -> *u32 {
     let pid: u32 = frame[4];
     let gen: u32 = frame[5];
     let parent: u32 = sched_current();
-    if pid == 0 || pid > SLOT_COUNT {
+    if pid == 0 || pid > MAX_PROCS {
         return sys_return(frame, ERR_ECHILD);
     }
     let child: *Pcb = pcb_at(pid);
@@ -370,7 +369,7 @@ fn sys_wait_gen(frame: *u32) -> *u32 {
 // generation is stable while that holder stays alive and unreaped.
 fn sys_pid_gen(frame: *u32) -> *u32 {
     let pid: u32 = frame[4];
-    if pid == 0 || pid > SLOT_COUNT {
+    if pid == 0 || pid > MAX_PROCS {
         return sys_return(frame, ERR_ECHILD);
     }
     let child: *Pcb = pcb_at(pid);
@@ -401,7 +400,7 @@ fn sys_ps(frame: *u32) -> *u32 {
     }
     var written: u32 = 0;
     var i: u32 = 0;
-    while i < SLOT_COUNT && written < max {
+    while i < MAX_PROCS && written < max {
         let pcb: *Pcb = pcb_at(i + 1);
         if pcb[0].state != STATE_FREE {
             let record: *u8 = (buffer as u32 + written * PS_RECORD) as *u8;

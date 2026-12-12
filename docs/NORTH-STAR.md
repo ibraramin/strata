@@ -21,9 +21,11 @@ gives reviewers a single narrative instead of scattered repositories.
 
 ## Current stage
 
-**Phase S0 complete:** contracts frozen, roadmap + session briefs written, north star approved.
-Next phase: **S1 — vCPU core**. Target: showcase-ready in **4 weeks at 3 sessions/week**
-(11 build sessions + 1 buffer/hardening session), with the ROADMAP cut list as the schedule valve.
+**Post-v0.1.0 (updated 2026-12-12 at founder direction):** S0–S9 complete and tagged `v0.1.0`
+(`a648f81`); post-release hardening, showcase bug fixes, brag assets, and the multi-page frontend
+(bake-off round 2, `default` adopted) have landed since. All five success metrics below are met;
+remaining work is founder-pick only. Original target (met): showcase-ready in 4 weeks at
+3 sessions/week (11 build sessions + 1 buffer/hardening session), ROADMAP cut list as schedule valve.
 
 ## Non-goals (locked; do not add without founder approval)
 

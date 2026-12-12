@@ -5,14 +5,15 @@
 // the bytes between the guard and dst_off, and the trailing bytes after the copied region
 // prove the copy touches exactly `len` bytes even when dst_off == 0 (where a guard inside
 // the old 32-byte buffer alone would have been vacuous).
-// Residual (src over-read): a read-only over-read past src+len mutates nothing the dst
-// sentinels can observe, and a src-side sentinel cannot detect it either. The exec.rs
-// harness maps only RAM+Timer+UART, so there is no cheap fault-based placement for src
-// (its RAM is one large region; a read past the src aggregate lands in ordinary RAM, not
-// a guard page) without rebuilding that harness. An over-read that also *wrote* extra
-// bytes past dst+len would still be caught by the trailing sentinel.
+// Src over-read (closed by fault placement): the tail cases in main() place src
+// flush against the top of RAM (0x0040_0000, the first unmapped byte — a read at
+// or past it access-faults and fails the run). A correct __memcpy reads exactly
+// `len` bytes, so these pass; any implementation that reads even one byte/word
+// past src+len traps on the edge cases. (An over-read that also *wrote* extra
+// bytes past dst+len remains caught by the trailing sentinel above.)
 const UART_TX: u32 = 0x701000;
 const ZERO_SRC: u32 = 0x002F0000;
+const RAM_END: u32 = 0x00400000;
 
 extern fn __memcpy(dst: *u8, src: *u8, len: u32) -> *u8;
 
@@ -215,6 +216,80 @@ fn main() -> i32 {
             return code;
         }
         i += 1;
+    }
+
+    // Fault-based src over-read cases: src flush against RAM_END (first unmapped
+    // byte). Correct copies read exactly len bytes and pass; any read past
+    // src+len access-faults and fails the run. dst is refilled sentinel-first.
+    // Aligned len 8 ending exactly at RAM_END (word path, no tail):
+    {
+        let edge: *u8 = (RAM_END - 8) as *u8;
+        fill_bytes(edge, 8, 90);
+        fill_bytes(dst_buf, DST_TOTAL, 238);
+        if __memcpy(dst, edge, 8) != dst {
+            return code;
+        }
+        code += 1;
+        i = 0;
+        while i < 8 {
+            if dst[i] != 90 {
+                return code;
+            }
+            i += 1;
+        }
+        code += 1;
+        i = 8;
+        while i < DST_LEN {
+            if dst[i] != 238 {
+                return code;
+            }
+            i += 1;
+        }
+        code += 1;
+    }
+    // Aligned len 5 ending exactly at RAM_END (one word + 1-byte tail; src addr
+    // RAM_END-5 is unaligned, so this exercises the byte loop to the last byte):
+    {
+        let edge: *u8 = (RAM_END - 5) as *u8;
+        fill_bytes(edge, 5, 91);
+        fill_bytes(dst_buf, DST_TOTAL, 238);
+        if __memcpy(dst, edge, 5) != dst {
+            return code;
+        }
+        code += 1;
+        i = 0;
+        while i < 5 {
+            if dst[i] != 91 {
+                return code;
+            }
+            i += 1;
+        }
+        code += 1;
+        i = 5;
+        while i < DST_LEN {
+            if dst[i] != 238 {
+                return code;
+            }
+            i += 1;
+        }
+        code += 1;
+    }
+    // len 0 with src == RAM_END: a correct copy reads nothing (no fault).
+    {
+        let edge: *u8 = RAM_END as *u8;
+        fill_bytes(dst_buf, DST_TOTAL, 238);
+        if __memcpy(dst, edge, 0) != dst {
+            return code;
+        }
+        code += 1;
+        i = 0;
+        while i < DST_LEN {
+            if dst[i] != 238 {
+                return code;
+            }
+            i += 1;
+        }
+        code += 1;
     }
 
     puts("runtime mem word ok\n");

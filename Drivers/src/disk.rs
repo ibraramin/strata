@@ -226,11 +226,10 @@ impl Device for Disk {
             self.window[index] = value;
             return;
         }
-        let word = offset & !3;
         let shift = (offset & 3) * 8;
-        let old = self.read_register(word);
+        let old = self.read_register(addr);
         let merged = (old & !(0xFFu32 << shift)) | (u32::from(value) << shift);
-        self.write_register(word, merged);
+        self.write_register(addr, merged);
     }
 
     fn read16(&mut self, addr: u32) -> u16 {
@@ -253,12 +252,11 @@ impl Device for Disk {
             }
             return;
         }
-        let word = offset & !3;
         let shift = (offset & 2) * 8;
         let mask = 0xFFFFu32 << shift;
-        let old = self.read_register(word);
+        let old = self.read_register(addr);
         let merged = (old & !mask) | ((u32::from(value) << shift) & mask);
-        self.write_register(word, merged);
+        self.write_register(addr, merged);
     }
 
     fn read32(&mut self, addr: u32) -> u32 {
@@ -525,5 +523,49 @@ mod tests {
             u32::from_le_bytes([sector1[0], sector1[1], sector1[2], sector1[3]]),
             0xDEAD_BEEF
         );
+    }
+
+    #[test]
+    fn write8_and_write16_at_a_custom_base_hit_only_the_custom_registers() {
+        let custom_base: u32 = 0x0070_4000;
+        let mut disk = Disk::with_image(custom_base, &image());
+
+        // write8 to the LBA low byte merges into the custom-base register word ...
+        disk.write8(custom_base + LBA, 2);
+        assert_eq!(disk.read32(custom_base + LBA), 2);
+        // ... without aliasing the same offset at DISK_BASE.
+        assert_eq!(disk.read32(DISK_BASE + LBA), 0);
+        // write16 to the LBA high half-word merges with the low half preserved.
+        disk.write16(custom_base + LBA + 2, 3);
+        assert_eq!(disk.read32(custom_base + LBA), 2 | (3 << 16));
+        assert_eq!(disk.read32(DISK_BASE + LBA), 0);
+        // STATUS is read-only: byte/half-word writes there via the custom base are
+        // ignored (write_register's default arm), leaving ready set and no error.
+        disk.write8(custom_base + STATUS, 0xFF);
+        disk.write16(custom_base + STATUS, 0xFFFF);
+        assert_eq!(disk.read32(custom_base + STATUS) & STATUS_READY, STATUS_READY);
+        assert!(!disk.error());
+
+        // Drive a read entirely with sub-word register writes at the custom base:
+        // LBA=1 via write16 (clearing the high half-word set above first),
+        // CMD=CMD_READ via write8.
+        disk.write16(custom_base + LBA + 2, 0);
+        disk.write16(custom_base + LBA, 1);
+        disk.write8(custom_base + CMD, CMD_READ as u8);
+        assert!(!disk.error());
+        let expected = disk.sector(1).expect("sector 1 exists").to_vec();
+        assert_eq!(disk.window(), expected.as_slice());
+
+        // Sub-word DATA writes at the custom base, then write the sector back out
+        // with CMD_WRITE via write8 at the custom base.
+        disk.write8(custom_base + DATA + 4, 0x5A);
+        disk.write16(custom_base + DATA + 6, 0x1234);
+        disk.write8(custom_base + CMD, CMD_WRITE as u8);
+        assert!(!disk.error());
+        let sector1 = disk.sector(1).expect("sector 1 exists");
+        assert_eq!(sector1[4], 0x5A);
+        assert_eq!(u16::from_le_bytes([sector1[6], sector1[7]]), 0x1234);
+        // The DISK_BASE alias still sees none of this state.
+        assert_eq!(disk.read32(DISK_BASE + LBA), 0);
     }
 }
