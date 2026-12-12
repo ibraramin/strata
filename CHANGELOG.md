@@ -5,6 +5,11 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Added — License texts (2026-12-12)
+
+- `LICENSE-MIT` and `LICENSE-APACHE` added (Copyright 2026 Ibrar Amin), matching the
+  `MIT OR Apache-2.0` declaration in `Cargo.toml` that previously had no texts in-tree.
+
 ### Changed — Frontend polish: performance, architecture revamp, human copy (2026-12-12)
 
 - Performance (`Showcase/web/app.js`): smaller step slices (100k, 10k for plasma) against a 10 ms

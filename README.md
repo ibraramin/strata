@@ -135,3 +135,8 @@ only from the ordered cut list in `docs/ROADMAP.md`.
 - Frozen contracts: [ISA](docs/specs/ISA.md) · [MEMORY-MAP](docs/specs/MEMORY-MAP.md) · [ABI](docs/specs/ABI.md) · [LANGUAGE](docs/specs/LANGUAGE.md) · [OS](docs/specs/OS.md)
 - [Showcase README](Showcase/README.md): the browser exhibit, its wasm exports, and the parity evidence
 - [North star](docs/NORTH-STAR.md) · [Roadmap](docs/ROADMAP.md)
+
+## License
+
+Licensed under either of [MIT](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE),
+at your option. Copyright 2026 Ibrar Amin.
