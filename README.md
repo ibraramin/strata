@@ -107,8 +107,10 @@ for the transcript/framebuffer hashes. That script fetches 41,159,421 instructio
 `steps` counter reads higher because it also counts WFI wake retires; the parity table
 explains the difference.
 
-**Status:** S9 is complete (hardening plus demo runbook). The v0.1.0 tag (`a648f81`) is
-applied and unmoved, and every never-cut metric is met. Details are in [CHANGELOG.md](CHANGELOG.md).
+**Status:** v0.1.0 is tagged (`a648f81`, unmoved) and every never-cut metric is met.
+Since then, post-release hardening, the Strata rename, and a frontend polish pass
+(performance, architecture flows, copy) have landed on `main`. Details are in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Honest limits
 
