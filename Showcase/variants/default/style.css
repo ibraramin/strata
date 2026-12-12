@@ -272,6 +272,40 @@ main { padding: 0 0 3.5rem; }
 }
 .steps li strong { color: var(--ink); }
 
+/* architecture flow strips: execution order, directly under Figure 1 */
+.flow-strip {
+  background: var(--card); border: 1.5px solid var(--ink); box-shadow: 5px 5px 0 #dcd2b4;
+  padding: 1.05rem 1.2rem; margin-top: 1.2rem; min-width: 0;
+}
+.flow-head { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; }
+.flow-head h3 { margin: 0; font-family: var(--serif); font-size: 1.2rem; }
+.flow-head .flow-no { font-family: var(--mono); font-weight: 800; font-size: .74rem; color: #fff; background: var(--amber); padding: .18rem .45rem; }
+.flow-head .flow-link { margin-left: auto; font-family: var(--mono); font-size: .72rem; }
+.flow-strip > p { margin: .45rem 0 0; color: var(--muted); font-size: .92rem; max-width: 78ch; }
+.flow-steps { counter-reset: flow; display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; margin: 1rem 0 0; padding: 0; }
+.flow-steps li {
+  counter-increment: flow; flex: 1 1 150px; min-width: 0; position: relative;
+  border: 1px solid var(--line); background: #fffef9; padding: .65rem .75rem .7rem; font-size: .86rem; color: var(--muted);
+}
+.flow-steps li::before { content: counter(flow, decimal-leading-zero); display: block; font-family: var(--mono); font-weight: 800; font-size: .72rem; color: var(--amber); margin-bottom: .3rem; }
+.flow-steps li:not(:last-child)::after { content: "→"; position: absolute; right: -.62rem; top: 50%; z-index: 1; color: var(--amber); font-weight: 700; }
+.flow-steps strong { display: block; color: var(--ink); font-size: .88rem; margin-bottom: .15rem; }
+.flow-note { margin: .8rem 0 0; font-size: .85rem; color: var(--muted); }
+.flow-note strong { color: var(--ink); }
+/* contrasting lane: browser compile runs outside V-OS, so it must not read as an in-machine path */
+.flow-strip.outside { border: 2px dashed var(--teal); background: #e2f2ef; box-shadow: 5px 5px 0 #b9d9d2; }
+.flow-strip.outside .flow-head .flow-no { background: var(--teal); }
+.flow-strip.outside .flow-steps li { border-color: var(--teal); background: #f4fbfa; }
+.flow-strip.outside .flow-steps li::before { color: var(--teal); }
+.flow-strip.outside .flow-steps li:not(:last-child)::after { color: var(--teal); }
+.flow-outside-tag { font-family: var(--mono); font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--teal); border: 1.5px solid var(--teal); padding: .2rem .5rem; }
+@media (max-width: 640px) {
+  .flow-steps { flex-direction: column; }
+  .flow-steps li { flex: none; width: 100%; }
+  .flow-steps li:not(:last-child)::after { content: "↓"; right: auto; left: 50%; top: auto; inset: auto; bottom: -.78rem; transform: translateX(-50%); }
+  .flow-head .flow-link { margin-left: 0; }
+}
+
 pre.code-block {
   margin: 0; background: var(--bench-2); color: var(--bench-ink); border: 1.5px solid var(--ink);
   padding: 1.1rem 1.2rem; font-family: var(--mono); font-size: .82rem; line-height: 1.6;

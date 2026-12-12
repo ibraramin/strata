@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Strata — boot a self-built computer in your browser</title>
-  <meta name="description" content="A custom 32-bit CPU, a GPU with a shader VM, a systems language and an operating system — compiled to WebAssembly and running live in this page.">
+  <meta name="description" content="A custom 32-bit CPU, a GPU with a shader VM, a systems language and an operating system, compiled to WebAssembly and running live in this page.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -26,14 +26,14 @@
     <div class="hero">
       <div class="hero-grid">
         <div>
-          <p class="eyebrow">vCPU · vGPU · V-lang · V-OS — one machine, from the ISA up</p>
+          <p class="eyebrow">vCPU · vGPU · V-lang · V-OS. One machine, built from the ISA up.</p>
           <h1 class="display">Boot a computer built <em>from scratch</em>, in this tab.</h1>
           <p class="lede-body" style="margin-top:1.1rem">
             This page runs a complete machine compiled to WebAssembly: a custom 32-bit RISC CPU, a
             memory-mapped GPU with its own shader VM, a compiler and assembler, and an operating
             system whose shell, filesystem and apps all execute inside the emulator. The picture on
             the screen is the machine's own framebuffer; the words in the terminal are its UART.
-            <strong>Nothing is pre-rendered, and no host code stands in for the machine.</strong>
+            <strong>Nothing is pre-rendered. No host code stands in for the machine.</strong>
           </p>
           <div class="hero-ctas">
             <a class="btn primary" href="#machine">Boot the machine ↓</a>
@@ -41,7 +41,7 @@
           </div>
           <ul class="try-list">
             <li>Press <strong>Boot</strong>, click the screen, type <code>help</code>.</li>
-            <li>Or skip the queue: <a href="index.html?app=plasma">launch plasma straight away</a> — it autostarts.</li>
+            <li>Or skip the queue: <a href="index.html?app=plasma">launch plasma straight away</a>. It autostarts.</li>
             <li>Then edit the V-lang snippet below and compile it, in your browser.</li>
           </ul>
         </div>
@@ -49,12 +49,12 @@
           <blockquote class="claim">
             “I designed the ISA, the machine, the toolchain, the language, the GPU, the kernel, the
             drivers, and the apps inside it — and you can boot it in your browser.”
-            <cite>The claim — test it below</cite>
+            <cite>The claim. Test it below.</cite>
           </blockquote>
           <div class="spec-card" style="margin-top:1.4rem">
             <h3>Exhibit at a glance</h3>
             <table class="spec-table">
-              <tr><th scope="row">Processor</th><td>Custom 32-bit fixed-width RISC, machine-mode only — no paging, no FPU</td></tr>
+              <tr><th scope="row">Processor</th><td>Custom 32-bit fixed-width RISC. Machine mode only. No paging, no FPU.</td></tr>
               <tr><th scope="row">Memory</th><td>4 MiB RAM; devices for timer, UART, keyboard and disk</td></tr>
               <tr><th scope="row">Graphics</th><td>640 × 480 framebuffer + synchronous command ring; spark shader VM</td></tr>
               <tr><th scope="row">Operating system</th><td>Single address space, preemptive scheduler, read-only VBFS disk</td></tr>
@@ -65,18 +65,18 @@
       </div>
 
       <div class="facts" aria-label="Key numbers">
-        <div><span class="n">400,000,000</span><span class="l">instruction session budget — the meter counts fetches and % used</span></div>
+        <div><span class="n">400,000,000</span><span class="l">instruction session budget. The meter counts fetches and % used</span></div>
         <div><span class="n">640 × 480</span><span class="l">RGBA8 framebuffer, drawn by the emulated GPU</span></div>
         <div><span class="n">41,159,421</span><span class="l">instructions fetched by the canonical script</span></div>
         <div><span class="n">270 / 8</span><span class="l">disk sectors / files on the VBFS image</span></div>
-        <div><span class="n">573</span><span class="l">workspace tests passing, 0 failed, 2 ignored (at time of writing)</span></div>
+        <div><span class="n">574</span><span class="l">workspace tests passing, 0 failed, 2 ignored</span></div>
       </div>
     </div>
 
     <section id="machine" aria-label="the running machine">
       <div class="sec-head">
         <span class="no">01</span><h2>The machine, live</h2>
-        <span class="note">click the screen, then type —<br>keystrokes queue on the emulated keyboard</span>
+        <span class="note">click the screen, then type.<br>Keystrokes queue on the emulated keyboard.</span>
       </div>
       <div class="exhibit-grid">
         <div class="screen-panel">
@@ -102,7 +102,7 @@
             <button type="button" data-run="edit">Run edit</button>
           </div>
           <p class="hint">
-            Boot the machine, click the screen and type — keystrokes are queued on the emulated
+            Boot the machine, click the screen and type. Keystrokes are queued on the emulated
             keyboard. Try <code>help</code>, <code>ls</code>, <code>cat /README</code>,
             <code>run vtext</code>, <code>exit</code>. Everything is deterministic: the same keystrokes
             always produce the same transcript, framebuffer and instruction count.
@@ -130,8 +130,8 @@
           </section>
           <div class="callout teal" style="margin-top:0">
             <h3>Deterministic, end to end</h3>
-            <p>No host clock, no threads, no randomness inside the machine. The same keystrokes always
-            produce the same transcript, the same framebuffer and the same instruction count — see
+            <p>The machine has no host clock and no randomness. It runs single-threaded. The same keystrokes always
+            produce the same transcript, the same framebuffer and the same instruction count. See
             <a href="proof.html">Proof</a> for how to check that yourself.</p>
           </div>
         </div>
@@ -148,7 +148,7 @@
           <h3>V-lang → assembly → the emulated CPU</h3>
           <span class="tag">edit it · nothing is saved</span>
         </div>
-        <p class="compile-honesty">Edit the preset V-lang snippet and run it. The Rust V-lang compiler, compiled to WebAssembly and running in this tab, compiles it on your machine; the result runs on the emulated vCPU in a halt-mode session (the tiny rt0-halt runtime, then HALT). <strong>This is not compiling inside V-OS</strong> — no kernel, shell, syscall or disk filesystem is involved, and <strong>nothing is saved</strong>.</p>
+        <p class="compile-honesty">Edit the preset V-lang snippet and run it. The Rust V-lang compiler, compiled to WebAssembly and running in this tab, compiles it on your machine; the result runs on the emulated vCPU in a halt-mode session (the tiny rt0-halt runtime, then HALT). <strong>This is not compiling inside V-OS.</strong> No kernel, shell, syscall or disk filesystem is involved. <strong>Nothing is saved.</strong></p>
         <textarea id="compile-source" rows="14" spellcheck="false" aria-label="V-lang snippet source">
 
 const UART_TX: u32 = 0x701000;
@@ -189,7 +189,7 @@ fn main() -> i32 {
 </textarea>
         <div class="compile-bar">
           <button id="compile-run" type="button" class="primary">Compile &amp; run</button>
-          <p id="compile-status" aria-live="polite">ready — the preset prints fib(10)</p>
+          <p id="compile-status" aria-live="polite">ready. The preset prints fib(10).</p>
         </div>
         <div class="compile-outputs">
           <div class="compile-output">
@@ -211,23 +211,33 @@ fn main() -> i32 {
     <section aria-label="where to go next">
       <div class="sec-head">
         <span class="no">03</span><h2>Go deeper</h2>
-        <span class="note">four short reads,<br>in any order</span>
+        <span class="note">five short reads,<br>in any order</span>
       </div>
       <div class="cols-3">
         <div class="principle">
           <span class="no">A</span>
           <h3><a href="architecture.html" style="color:inherit;text-decoration:none">Architecture</a></h3>
-          <p>How the CPU, GPU, kernel and toolchain fit together — including the stack diagram and the raw C ABI that carries the machine into this page.</p>
+          <p>How the CPU, GPU, kernel and toolchain fit together. The stack diagram is there, plus the raw C ABI that carries the machine into this page.</p>
         </div>
         <div class="principle">
           <span class="no">B</span>
           <h3><a href="language.html" style="color:inherit;text-decoration:none">Language</a></h3>
-          <p>The V-lang tour: strict C-like systems code, 32-bit integers only, explicit conversions, and the spark shader subset.</p>
+          <p>The V-lang tour. Strict C-like systems code, 32-bit integers only, explicit conversions, and the spark subset for shaders.</p>
         </div>
         <div class="principle">
           <span class="no">C</span>
           <h3><a href="programs.html" style="color:inherit;text-decoration:none">Programs</a></h3>
-          <p>Six programs that live inside the machine — paint, snake, plasma, vtext, gputest and edit — each one click from running here.</p>
+          <p>Six programs that live inside the machine: paint, snake, plasma, vtext, gputest and edit. Each runs here in one click.</p>
+        </div>
+        <div class="principle">
+          <span class="no">D</span>
+          <h3><a href="learn.html" style="color:inherit;text-decoration:none">Learn</a></h3>
+          <p>Build your own small computer, chapter by chapter. CPU first, then GPU, language, OS, toolchain.</p>
+        </div>
+        <div class="principle">
+          <span class="no">E</span>
+          <h3><a href="proof.html" style="color:inherit;text-decoration:none">Proof</a></h3>
+          <p>Run the same keystrokes twice and compare counts. Rebuild it from a clean clone with two commands.</p>
         </div>
       </div>
     </section>

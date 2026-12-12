@@ -2,6 +2,16 @@
 
 ## Current
 
+- **Frontend polish: perf + architecture revamp + human copy (2026-12-12):** alignment audit ran first (counter
+  10→0, EOL 1). Perf (`web/app.js`): 100k slices/10 ms deadline, per-vsync render, Uint32 fb hash, skip-unchanged
+  canvas/DOM, trace cache, delta-append transcript. Measured: idle 60.3 fps + snake 60.2 fps clean (0 long tasks);
+  **plasma 7.8→21.5 fps — NOT 60fps**: proven floor is one atomic 65–94 ms synchronous SHADE drain per guest frame
+  (~300k instr cadence, `perf-plasma-breakdown.log`); founder accepted floor + disclosure, ADR split-drain not
+  authorized. Architecture revamp: Figure 1 relabelled (build-time toolchain / vshow hosts whole machine) + four
+  spec-verified flow strips (Boot/Syscall/GPU/Browser-compile-outside lane). Human copy pass all pages + READMEs
+  (em-dashes 105→12 across pages, 573→574, GPU verbs unified, glossary cut, Showcase TL;DR). Gate 9/9 final,
+  pins unchanged; `screenshot.py` unchanged PASS; vision PASS ×3. Panel R1/R2 APPROVED, Q1/Q2 conditional
+  discharged (EOL disclosure + founder waiver), closures on final tree.
 - **Strata rename + Figure 1 + Learn (2026-12-12):** founder pick **Strata** (Atlas reserved, Vulcan rejected) —
   display-only sweep (wordmarks/titles/meta, root + Showcase READMEs, NORTH-STAR title line only; internal
   `vcpu`/`vlang`/`v-os` unchanged). Designer lane redrew Figure 1 in `variants/default/` (lab-bench, 16/16 labels

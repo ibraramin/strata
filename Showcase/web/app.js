@@ -14,12 +14,12 @@
 
 const WIDTH = 640;
 const HEIGHT = 480;
-const CHUNK_STEPS = 500_000;   // ~15–25 ms of emulation per call
-const PLASMA_SLICE_STEPS = 350_000; // plasma: cap each vshow_step slice so a paint lands between frames
+const CHUNK_STEPS = 100_000;   // smaller slices: deadline checked between slices, so slice time bounds overshoot
+const PLASMA_SLICE_STEPS = 10_000; // plasma steps are far costlier per step (measured ~7ms/10k): slice must fit the 10ms STEP_MS budget so a paint lands between frames
 const SNAKE_STEPS_PER_SEC = 120_000; // exhibit pacing: ~15–20k steps/turn => ~6–8 turns/sec
 const SNAKE_BURST_CAP = 40_000;      // snake allowance burst cap (steps)
-const STEP_MS = 28;            // emulation budget per animation frame
-const RENDER_MS = 60;          // repaint at most ~16 Hz
+const STEP_MS = 10;            // emulation budget per animation frame
+const RENDER_MS = 0;           // repaint every animation frame (vsync); render() is cheap when unchanged
 const IDLE_MS = 1000;          // stop stepping after this long without console output
 // Session cap shown by the budget meter. The cap is vshow's MAX_STEPS enforced on steps
 // (vshow/src/lib.rs) while the meter numerator is fetched words; the delta is tiny
@@ -69,6 +69,11 @@ let started = false;          // has the user pressed Boot / a run button
 let running = false;          // should animation frames execute steps
 let sessionStatus = -1;       // last vshow status code (0 = running)
 let renderedStatus = null;
+let renderedStateText = null; // last text/tone written by setState (skip unchanged DOM writes)
+let renderedStateTone = null;
+let lastFbText = null;        // last framebuffer size text written to el.fb
+let lastTraceInstr = null;    // instr count at last trace decode (skip unchanged)
+let transcriptPaneText = null; // exact text last shown in el.terminal (delta-append guard)
 
 let lastInstr = -1n;
 let lastFbSample = -1;
@@ -118,32 +123,52 @@ const COMPILE_STATUS_LABEL = {
 };
 
 function setState(text, tone) {
+  const nextTone = tone || '';
+  if (text === renderedStateText && nextTone === renderedStateTone) return;
+  renderedStateText = text;
+  renderedStateTone = nextTone;
   el.state.textContent = text;
-  el.state.dataset.tone = tone || '';
+  el.state.dataset.tone = nextTone;
 }
 
 function drawFrame() {
   if (!exportsRef) return;
   const len = exportsRef.vshow_fb_len();
   const ptr = exportsRef.vshow_fb_ptr();
-  el.fb.textContent = len
+  const fbText = len
     ? `${WIDTH} × ${HEIGHT} · ${len.toLocaleString('en-US')} B`
     : 'no session';
+  if (fbText !== lastFbText) {
+    el.fb.textContent = fbText;
+    lastFbText = fbText;
+  }
   if (!len || !ptr) return;
-  if (imageData.data.length !== len) imageData = ctx.createImageData(WIDTH, HEIGHT);
-  imageData.data.set(new Uint8Array(memory.buffer, ptr, len));
-  ctx.putImageData(imageData, 0, 0);
   // Sampled checksum over every pixel: the idle throttle below pauses only
   // when neither the transcript nor the framebuffer is making visible
   // progress. (A sparse stride was tried first and could miss small
-  // framebuffer-only changes; R1 review.)
+  // framebuffer-only changes; R1 review.) The checksum runs over a
+  // Uint32Array view of the guest bytes (full coverage, ~4x fewer
+  // iterations); equality/change-detection semantics are unchanged. When
+  // the sample is unchanged the canvas already shows these pixels, so the
+  // 1.23MB copy + putImageData are skipped entirely.
   let sample = 0;
-  for (let i = 0; i < imageData.data.length; i += 4) {
-    sample = (sample * 31 + imageData.data[i] + imageData.data[i + 1] * 3 + imageData.data[i + 2] * 7) >>> 0;
+  if (len % 4 === 0 && ptr % 4 === 0) {
+    const words = new Uint32Array(memory.buffer, ptr, len >>> 2);
+    for (let i = 0; i < words.length; i++) {
+      sample = (sample * 31 + words[i]) >>> 0;
+    }
+  } else {
+    const bytes = new Uint8Array(memory.buffer, ptr, len);
+    for (let i = 0; i < bytes.length; i += 4) {
+      sample = (sample * 31 + bytes[i] + bytes[i + 1] * 3 + bytes[i + 2] * 7) >>> 0;
+    }
   }
   if (sample !== lastFbSample) {
     lastFbSample = sample;
     lastFbAt = performance.now();
+    if (imageData.data.length !== len) imageData = ctx.createImageData(WIDTH, HEIGHT);
+    imageData.data.set(new Uint8Array(memory.buffer, ptr, len));
+    ctx.putImageData(imageData, 0, 0);
   }
 }
 
@@ -152,6 +177,8 @@ function readTranscript(force) {
   const len = exportsRef.vshow_transcript_len();
   if (!force && len === transcriptLen) return;
   const ptr = exportsRef.vshow_transcript_ptr();
+  const prevLen = transcriptLen;
+  const prevText = transcriptText;
   const progressed = len !== transcriptLen;
   transcriptLen = len;
   transcriptText = len && ptr
@@ -169,19 +196,46 @@ function readTranscript(force) {
     idle = false;
   }
   const pane = el.terminal;
+  const paneTarget = transcriptText || (started ? '' : '(press Boot)');
+  // Scroll is read once, before the single pane write (append or replace).
   const atBottom = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 24;
-  pane.textContent = transcriptText || (started ? '' : '(press Boot)');
+  // Append-only fast path for the pane: transcriptText above is still the
+  // full decode (all logic scans byte-identical); the pane delta is sliced
+  // from that same string, so the pane ends byte-identical to a full
+  // replace. Guarded to a pure append (same session prefix, pane known to
+  // show prevText, single text node) — anything else (force/reset/shrink/
+  // placeholder) falls back to the full replace.
+  let appended = false;
+  if (!force && prevLen >= 0 && len > prevLen
+      && transcriptPaneText === prevText && paneTarget.startsWith(prevText)) {
+    const delta = paneTarget.slice(prevText.length);
+    if (pane.childNodes.length === 1 && pane.firstChild.nodeType === 3) {
+      pane.firstChild.data += delta;
+      appended = true;
+    } else if (pane.childNodes.length === 0 && prevText === '') {
+      pane.appendChild(document.createTextNode(delta));
+      appended = true;
+    }
+  }
+  if (!appended) pane.textContent = paneTarget;
+  transcriptPaneText = paneTarget;
   if (atBottom) pane.scrollTop = pane.scrollHeight;
 }
 
 function readTrace() {
   if (!exportsRef) return;
+  // Trace content is a pure function of steps executed: unchanged instr
+  // count since the last decode means the pane text is already current.
+  const instrCount = exportsRef.vshow_instr_count();
+  if (instrCount === lastTraceInstr) return;
+  lastTraceInstr = instrCount;
   const len = exportsRef.vshow_trace_len();
   const ptr = exportsRef.vshow_trace_ptr();
   const text = len && ptr ? decoder.decode(new Uint8Array(memory.buffer, ptr, len)) : '';
   // Show whole lines only: the pane is sized for ten rows, so a scrolled box never clips one.
-  // The ring is always re-read: its formatted length is constant once full, so a length check
-  // would freeze the pane on the first 32 steps.
+  // The ring's formatted length is constant once full, so a length check
+  // would freeze the pane on the first 32 steps; the instr-count gate above
+  // is what skips re-reads, and it changes on every executed step.
   const lines = text.split('\n').filter((line) => line.length > 0).slice(-10);
   const next = lines.length ? lines.join('\n') : '(no steps yet)';
   if (next !== el.trace.textContent) el.trace.textContent = next;
@@ -368,6 +422,8 @@ function resetMachine() {
   lastFbSample = -1;
   lastFbAt = performance.now();
   el.terminal.textContent = '(press Boot)';
+  transcriptPaneText = '(press Boot)';
+  lastTraceInstr = null;
   el.trace.textContent = '(no steps yet)';
   render(true);
   if (sessionStatus !== 0) {

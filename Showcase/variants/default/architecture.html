@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Architecture — Strata</title>
-  <meta name="description" content="How Strata fits together: a custom 32-bit RISC vCPU, a GPU with a spark shader VM, V-OS, and a Rust toolchain that carries the whole machine into a browser tab.">
+  <meta name="description" content="How Strata fits together: a custom 32-bit RISC vCPU, a GPU with a spark shader VM, V-OS, and the Rust toolchain that builds the machine on the host and carries it into a browser tab.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -25,17 +25,17 @@
   <main class="wrap">
     <div class="page-head">
       <p class="eyebrow">Architecture</p>
-      <h1 class="display">Four layers, <em>one machine.</em></h1>
-      <p class="lede">Apps are written in V-lang. V-OS runs them. The vCPU and vGPU execute them. A Rust toolchain builds them — and the same toolchain, compiled to WebAssembly, is what puts the whole machine in your browser tab.</p>
+      <h1 class="display">Four layers. <em>One machine.</em></h1>
+      <p class="lede">I wrote the apps in V-lang. V-OS runs them on the vCPU and vGPU. The Rust toolchain builds them on your machine first. The same toolchain, compiled to WebAssembly, is also what puts the whole machine in this browser tab.</p>
     </div>
 
     <section aria-label="stack diagram">
       <figure class="figure-card">
         <svg class="diagram" viewBox="0 0 720 470" role="img" aria-labelledby="stack-title stack-desc">
           <title id="stack-title">The Strata stack, top to bottom</title>
-          <desc id="stack-desc">Applications written in V-lang run on V-OS; V-lang and vasm produce
-            the image; vCPU with devices and vGPU execute it; vshow exposes the whole machine as a
-            WebAssembly module to this page.</desc>
+          <desc id="stack-desc">Orientation map, not a timeline. At build time on the host, V-lang and vasm
+            produce the image. At run time, applications written in V-lang run on V-OS, executed by the
+            vCPU with devices and the vGPU. vshow hosts that whole machine as a WebAssembly module for this page.</desc>
           <defs>
             <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#9a3412"></path>
@@ -56,7 +56,7 @@
           <rect x="156" y="192" width="420" height="58" class="shadow"></rect>
           <rect x="150" y="186" width="420" height="58" class="box tool"></rect>
           <rect x="150" y="186" width="420" height="6" fill="#9a3412"></rect>
-          <text x="360" y="213" class="label" text-anchor="middle">toolchain — Rust host</text>
+          <text x="360" y="213" class="label" text-anchor="middle">toolchain — build-time (Rust host)</text>
           <text x="360" y="232" class="sub" text-anchor="middle">vlang → vasm → .vbin image</text>
           <line x1="360" y1="250" x2="360" y2="270" class="edge" marker-end="url(#arrow)"></line>
           <rect x="46" y="278" width="300" height="104" class="shadow"></rect>
@@ -78,73 +78,129 @@
           <rect x="156" y="416" width="420" height="50" class="shadow"></rect>
           <rect x="150" y="410" width="420" height="50" class="box wasm"></rect>
           <rect x="150" y="410" width="420" height="6" fill="#9a3412"></rect>
-          <text x="360" y="435" class="label" text-anchor="middle">vshow — wasm32, raw C ABI</text>
+          <text x="360" y="435" class="label" text-anchor="middle">vshow — wasm32 · hosts the whole machine</text>
           <text x="360" y="454" class="sub" text-anchor="middle">this page · no bindgen · no network</text>
         </svg>
-        <figcaption>Figure 1 — the stack, redrawn for this site with its facts unchanged. Read it bottom-up: hardware first, then the software that only that hardware can run.</figcaption>
+        <figcaption>Figure 1. Orientation map, not a timeline. The toolchain box is build-time work on the host. It does not run between the kernel and the CPU at run time. <code>vshow</code> is the other end: it hosts the whole machine (vCPU, vGPU, kernel, disk) as a wasm module for this page. The causal order is in the four flow strips directly below.</figcaption>
       </figure>
     </section>
 
-    <section aria-label="the four layers">
-      <div class="sec-head"><span class="no">01</span><h2>The vCPU — a small, strict processor</h2><span class="note">custom ISA<br>written for this machine</span></div>
+    <section aria-label="how execution flows">
+      <div class="sec-head"><span class="no">→</span><h2>How it actually runs</h2><span class="note">four flows,<br>checked against the specs</span></div>
+      <p class="lede-body">Figure 1 shows what the pieces are. These strips show the order things happen in. I checked every arrow against <code>docs/specs/OS.md</code>, <code>MEMORY-MAP.md</code> and <code>ABI.md</code>.</p>
+
+      <div class="flow-strip" id="flow-boot">
+        <div class="flow-head"><span class="flow-no">FLOW 1</span><h3>Boot</h3><a class="flow-link" href="#layer-os">OS, §03 ↓</a></div>
+        <p>From page load to a shell prompt you can type at.</p>
+        <ol class="flow-steps">
+          <li><strong>Page loads the wasm module</strong>with the embedded kernel and disk images, the same files <code>bash OS/build.sh</code> produces.</li>
+          <li><strong>Loader validates the kernel image</strong>magic and version, size caps, payload inside RAM. RAM is zeroed first.</li>
+          <li><strong>vCPU reset</strong>PC = image entry, <code>sp</code> = stack top, <code>a0</code> = 0, CSRs = 0.</li>
+          <li><strong>Kernel init runs</strong><code>_start</code> calls <code>kmain</code>: UART, framebuffer console, trap init, memory, timer, keyboard, GPU, disk, filesystem, syscalls, scheduler.</li>
+          <li><strong>Shell spawns</strong>pid 1, slot 0. It prints the <code>v-os&gt;</code> prompt.</li>
+          <li><strong><code>run &lt;app&gt;</code></strong>copies the app from VBFS into its compiled slot and starts it.</li>
+        </ol>
+      </div>
+
+      <div class="flow-strip" id="flow-syscall">
+        <div class="flow-head"><span class="flow-no">FLOW 2</span><h3>Syscall request</h3><a class="flow-link" href="#layer-os">OS, §03 ↓</a></div>
+        <p>How an app asks the kernel for something. The trap engine in <a href="#layer-cpu">§01</a> is the boundary.</p>
+        <ol class="flow-steps">
+          <li><strong>App calls an <code>extern</code> / libv builtin</strong>for example <code>syscall(n, a0, a1, a2, a3)</code>.</li>
+          <li><strong><code>ECALL</code> crosses into the kernel</strong>syscall number in <code>sn</code>, arguments in <code>a0</code>–<code>a3</code>.</li>
+          <li><strong>Trap handler saves the frame</strong>and dispatches by number.</li>
+          <li><strong>Kernel service runs</strong>console, GPU driver, filesystem, keyboard, timer, as the number requires.</li>
+          <li><strong>Device is touched through MMIO</strong>UART, GPU, disk, or the framebuffer console, at the addresses in the memory map.</li>
+          <li><strong>Result returns in <code>a0</code></strong>errors are negative values, except <code>alloc</code>, which returns 0.</li>
+        </ol>
+        <p class="flow-note"><strong>Preemption:</strong> the timer IRQ (line 0) fires at the slice boundary. Scheduling is round-robin with 10-tick slices, so a busy app gives way to the next slot, shell included.</p>
+      </div>
+
+      <div class="flow-strip" id="flow-gpu">
+        <div class="flow-head"><span class="flow-no">FLOW 3</span><h3>GPU submit</h3><a class="flow-link" href="#layer-gpu">GPU, §02 ↓</a></div>
+        <p>How a picture gets on screen. Apps go through the driver. They never write GPU registers directly.</p>
+        <ol class="flow-steps">
+          <li><strong>App calls the GPU driver</strong><code>gpu_submit</code> (syscall 13) with its command records.</li>
+          <li><strong>Driver copies the records into the ring</strong>each record is 32 bytes. If the submit flag is set, the driver appends PRESENT.</li>
+          <li><strong>Driver publishes the entries and writes SUBMIT</strong>the GPU takes every pending entry from TAIL to HEAD.</li>
+          <li><strong>Ring drains synchronously</strong>right after the submitting step, in order. The submit does not return early.</li>
+          <li><strong>Commands execute</strong>FILL, LINE, TRI and SPRITE draw into the framebuffer. SHADE runs a spark program per pixel.</li>
+          <li><strong>PRESENT flushes the frame</strong>to the display this page shows, and bumps the frame counter.</li>
+        </ol>
+      </div>
+
+      <div class="flow-strip outside" id="flow-compile">
+        <div class="flow-head"><span class="flow-no">FLOW 4</span><h3>Browser compile</h3><span class="flow-outside-tag">Outside V-OS</span><a class="flow-link" href="#layer-toolchain">Toolchain, §04 ↓</a></div>
+        <p><strong>This lane is separate.</strong> It does not run inside the machine above. Read it on its own terms.</p>
+        <ol class="flow-steps">
+          <li><strong>You edit V-lang source</strong>in the compile panel on the Machine page.</li>
+          <li><strong>Host-side Rust compiler runs in the tab</strong>it is compiled to WebAssembly. It compiles the source to assembly, then a halt-mode session runs on the emulated vCPU.</li>
+          <li><strong>Nothing is saved</strong>no kernel, no shell, no syscalls, no disk are involved in this lane.</li>
+        </ol>
+        <p class="flow-note">The <a href="index.html#compile">compile panel</a> is live. Try it there. This strip is the map for it, not a path inside V-OS.</p>
+      </div>
+    </section>
+
+    <section aria-label="the four layers" id="layer-cpu">
+      <div class="sec-head"><span class="no">01</span><h2>The vCPU: small and strict</h2><span class="note">custom ISA<br>written for this machine</span></div>
       <div class="layer"><div class="layer-in">
         <h3>vCPU + bus <span class="tag">hardware layer</span></h3>
-        <p>A <strong>custom 32-bit, fixed-width RISC</strong> processor that runs in <strong>machine mode only</strong> — there is no paging and no FPU, deliberately. Simplicity is the spec: every instruction is the same width, and the trap engine is the one path from an app into the kernel.</p>
+        <p>A <strong>custom 32-bit, fixed-width RISC</strong> processor. Machine mode only. No paging. No FPU. Every instruction is the same width, and the trap engine is the one path from an app into the kernel (see Flow 2 above).</p>
         <div class="table-wrap"><table>
           <tr><th scope="row">Address space</th><td>4 MiB of RAM, shared by the kernel and its apps in a single address space</td></tr>
-          <tr><th scope="row">Devices</th><td>Timer, UART (the terminal), keyboard, and disk — memory-mapped, like the real thing</td></tr>
+          <tr><th scope="row">Devices</th><td>Timer, UART (the terminal), keyboard, and disk. All memory-mapped, like the real thing.</td></tr>
           <tr><th scope="row">Traps</th><td>A trap engine handles syscalls and exceptions; the kernel's trap shims are the one place assembly is used</td></tr>
-          <tr><th scope="row">Time</th><td>The timer advances from retired instructions — there is no host clock inside the machine, which is what makes every run reproducible</td></tr>
+          <tr><th scope="row">Time</th><td>The timer advances from retired instructions. There is no host clock inside the machine. That is what makes every run reproducible.</td></tr>
         </table></div>
       </div></div>
     </section>
 
-    <section aria-label="the graphics processor">
-      <div class="sec-head"><span class="no">02</span><h2>The vGPU — drawing by command</h2><span class="note">640 × 480 RGBA8<br>synchronous ring</span></div>
+    <section aria-label="the graphics processor" id="layer-gpu">
+      <div class="sec-head"><span class="no">02</span><h2>The vGPU: drawing by command</h2><span class="note">640 × 480 RGBA8<br>synchronous ring</span></div>
       <div class="layer"><div class="layer-in">
         <h3>vGPU <span class="tag">hardware layer</span></h3>
-        <p>The GPU owns a <strong>640 × 480 RGBA8 framebuffer</strong>. Software never paints pixels directly: it writes commands into a <strong>32-byte synchronous command ring</strong>, and the GPU executes them in order before the next submit returns. A <strong>spark fragment shader VM</strong> shades individual pixels for effects like plasma.</p>
-        <p style="margin-top:.9rem"><strong>The command set</strong> — six verbs, one ring:</p>
+        <p>The GPU owns a <strong>640 × 480 RGBA8 framebuffer</strong>. Software never paints pixels directly. It writes commands into a <strong>32-byte synchronous command ring</strong>. The GPU executes them in order before the submit returns (Flow 3 above). A <strong>spark fragment shader VM</strong> shades individual pixels for effects like plasma.</p>
+        <p style="margin-top:.9rem"><strong>The command set.</strong> Five verbs carry the drawing. PRESENT is a sixth ring record, but the driver appends it on submit when the flag is set:</p>
         <div class="command-ring" aria-label="GPU commands"><span>FILL</span><span>LINE</span><span>TRI</span><span>SPRITE</span><span>SHADE</span><span>PRESENT</span></div>
         <div class="table-wrap"><table>
-          <tr><th scope="row">FILL / LINE / TRI</th><td>Solid fills, lines and triangles — the paint program's four scenes are built from these</td></tr>
+          <tr><th scope="row">FILL / LINE / TRI</th><td>Solid fills, lines and triangles. Paint's four scenes are built from these.</td></tr>
           <tr><th scope="row">SPRITE</th><td>Blits a sprite; paint's fourth scene is a sprite gallery</td></tr>
-          <tr><th scope="row">SHADE</th><td>Runs a spark fragment program over a region — plasma's shader is compiled to spark at build time and uploaded through the GPU driver</td></tr>
-          <tr><th scope="row">PRESENT</th><td>Flushes the frame to the framebuffer the page displays</td></tr>
+          <tr><th scope="row">SHADE</th><td>Runs a spark fragment program over a region. Plasma's shader is compiled to spark at build time and uploaded through the GPU driver.</td></tr>
+          <tr><th scope="row">PRESENT</th><td>Appended by the driver on submit when the flag is set. Flushes the frame to the display the page shows.</td></tr>
         </table></div>
       </div></div>
     </section>
 
-    <section aria-label="the operating system">
-      <div class="sec-head"><span class="no">03</span><h2>V-OS — a small kernel with a shell</h2><span class="note">8 slots × 64 KiB<br>10-tick slices</span></div>
+    <section aria-label="the operating system" id="layer-os">
+      <div class="sec-head"><span class="no">03</span><h2>V-OS: a small kernel with a shell</h2><span class="note">8 slots × 64 KiB<br>10-tick slices</span></div>
       <div class="layer"><div class="layer-in">
         <h3>V-OS <span class="tag">system software</span></h3>
-        <p>V-OS is written in V-lang (plus small trap shims) and runs everything in <strong>one address space</strong>. It offers <strong>8 app slots of 64 KiB</strong> and preempts between them with <strong>round-robin 10-tick slices'</strong> worth of timer ticks, so a busy app cannot starve the shell.</p>
+        <p>V-OS is written in V-lang, plus small trap shims. Everything runs in <strong>one address space</strong>. There are <strong>8 app slots of 64 KiB</strong>. The scheduler preempts between them on 10-tick slices, so a busy app cannot starve the shell.</p>
         <div class="table-wrap"><table>
           <tr><th scope="row">Scheduler</th><td>Preemptive round-robin, 10-tick slices across the 8 app slots</td></tr>
-          <tr><th scope="row">Filesystem</th><td>VBFS — a <strong>read-only, flat</strong> filesystem on a 270-sector disk image with 8 files. Read-only is a design choice, and <code>edit</code> respects it: its dumps go to the terminal, never to disk</td></tr>
-          <tr><th scope="row">Syscall surface</th><td>Console and UART output, GPU submission through the driver, filesystem reads, keyboard and timer — reached from apps through <code>extern</code> builtins (see <a href="language.html">Language</a>)</td></tr>
-          <tr><th scope="row">Shell</th><td><code>help</code>, <code>ls</code>, <code>cat /README</code>, <code>run &lt;app&gt;</code> (a bare app name also works), <code>exit</code> — with line editing including backspace</td></tr>
+          <tr><th scope="row">Filesystem</th><td>VBFS: a <strong>read-only, flat</strong> filesystem on a 270-sector disk image with 8 files. <code>edit</code> respects that. Its dumps go to the terminal, never to disk.</td></tr>
+          <tr><th scope="row">Syscall surface</th><td>Console and UART output, GPU submission through the driver, filesystem reads, keyboard and timer. Apps reach these through <code>extern</code> builtins (see <a href="language.html">Language</a> and Flow 2 above).</td></tr>
+          <tr><th scope="row">Shell</th><td><code>help</code>, <code>ls</code>, <code>cat /README</code>, <code>run &lt;app&gt;</code> (a bare app name also works), and <code>exit</code>. Line editing includes backspace.</td></tr>
         </table></div>
-        <p style="margin-top:1rem">Every program in this exhibit — the shell included — is on the <a href="programs.html">Programs</a> page, each launchable in one click.</p>
+        <p style="margin-top:1rem">Every program in this exhibit is on the <a href="programs.html">Programs</a> page. The shell is included. Each one launches in one click.</p>
       </div></div>
     </section>
 
-    <section aria-label="the toolchain">
-      <div class="sec-head"><span class="no">04</span><h2>The toolchain — Rust on the host, wasm in the tab</h2><span class="note">vlang → vasm<br>.vbin image</span></div>
+    <section aria-label="the toolchain" id="layer-toolchain">
+      <div class="sec-head"><span class="no">04</span><h2>The toolchain: Rust on the host, wasm in the tab</h2><span class="note">vlang → vasm<br>.vbin image</span></div>
       <div class="layer"><div class="layer-in">
         <h3>Toolchain <span class="tag">build-time</span></h3>
-        <p>V-lang source is compiled by the in-repo Rust compiler to assembly, assembled by <code>vasm</code> into a <strong><code>.vbin</code> image</strong> — kernel and apps alike. At load time the loader checks the image before anything runs; the browser build embeds the exact kernel and disk images that <code>bash OS/build.sh</code> produces.</p>
+        <p>V-lang source is compiled by the in-repo Rust compiler to assembly. <code>vasm</code> assembles it into a <strong><code>.vbin</code> image</strong>, kernel and apps alike. The loader check is step 2 of the Boot flow above. The browser build embeds the exact kernel and disk images that <code>bash OS/build.sh</code> produces.</p>
         <div class="table-wrap"><table>
           <tr><th scope="row">Pipeline</th><td><code>vlang</code> → <code>vasm</code> → <code>.vbin</code> image, loaded after validation</td></tr>
-          <tr><th scope="row">In the browser</th><td>The <code>vshow</code> module exposes the machine over a <strong>raw C ABI — thirteen machine functions plus nine compile functions — and imports nothing</strong>. No wasm-bindgen, no JS glue beyond copying byte ranges out of linear memory</td></tr>
+          <tr><th scope="row">In the browser</th><td>The <code>vshow</code> module exposes the machine over a <strong>raw C ABI: thirteen machine functions plus nine compile functions. It imports nothing.</strong> No wasm-bindgen. The page only copies byte ranges out of linear memory.</td></tr>
           <tr><th scope="row">Native parity</th><td>The page drives the same step loop as the native runner: the timer advances from retired instructions, GPU submits drain synchronously, and WFI fast-forwards the timer</td></tr>
-          <tr><th scope="row">Deployment</th><td>One static page set + one <code>.wasm</code>. A static file server is the whole deployment story — no CDN, no bundler, no network after load</td></tr>
+          <tr><th scope="row">Deployment</th><td>One static page set plus one <code>.wasm</code>. Serve it with any static file server. No CDN, no bundler, and no network after load.</td></tr>
         </table></div>
         <ol class="steps">
           <li><strong>Build the machine.</strong> <code>bash OS/build.sh</code> compiles the kernel and the disk image.</li>
           <li><strong>Build the exhibit.</strong> <code>bash Showcase/build.sh</code> compiles <code>vshow</code> to wasm and copies the static pages beside it.</li>
-          <li><strong>Serve and boot.</strong> Any static server over <code>Showcase/dist/</code> — then press Boot on the <a href="index.html#machine">Machine page</a>.</li>
+          <li><strong>Serve it, then boot.</strong> Any static server over <code>Showcase/dist/</code>. Press Boot on the <a href="index.html#machine">Machine page</a>.</li>
         </ol>
       </div></div>
     </section>

@@ -25,33 +25,33 @@
   <main class="wrap">
     <div class="page-head">
       <p class="eyebrow">Language</p>
-      <h1 class="display">V-lang: <em>strict, small,</em> and honest about types.</h1>
-      <p class="lede">V-lang is the language the whole stack is written in — kernel, drivers, shell and every app on this site. It looks like C, behaves like a contract, and refuses to guess. Below: the five rules that define it, then a real snippet you can run.</p>
-      <p style="margin-top:1.2rem"><a class="btn primary" href="index.html#compile">Run the snippet in the live compile panel →</a></p>
+      <h1 class="display">V-lang: <em>strict and small.</em></h1>
+      <p class="lede">I wrote the whole stack in V-lang: kernel, drivers, shell, and every app on this site. It looks like C. The compiler is strict about types and conversions, and it will not fill gaps for you. Below are the five rules, then a real snippet you can run.</p>
+      <p style="margin-top:1.2rem"><a class="btn primary" href="index.html#compile">Run the snippet in the live compile panel</a></p>
     </div>
 
     <section aria-label="language principles">
-      <div class="sec-head"><span class="no">01</span><h2>The five rules</h2><span class="note">if it compiles,<br>it means it</span></div>
+      <div class="sec-head"><span class="no">01</span><h2>The five rules</h2><span class="note">the rules,<br>checked at compile time</span></div>
       <div class="cols-3">
         <div class="principle">
           <span class="no">RULE 1</span>
           <h3>Integers only</h3>
-          <p>Arithmetic is <strong>32-bit integers</strong> — <code>i32</code> and <code>u32</code>. There is no floating point in the language, matching a CPU with no FPU. If you need a fraction, you carry a scale factor yourself.</p>
+          <p>Arithmetic is <strong>32-bit integers</strong>: <code>i32</code> and <code>u32</code>. There is no floating point in the language, matching a CPU with no FPU. If you need a fraction, you carry a scale factor yourself.</p>
         </div>
         <div class="principle">
           <span class="no">RULE 2</span>
           <h3>No implicit conversions</h3>
-          <p>Nothing widens or narrows behind your back. A byte becomes an integer only when you write the cast — <code>(n % 10 + 48) as u8</code> in the snippet below — so every conversion is visible in the source.</p>
+          <p>Nothing widens or narrows behind your back. A byte becomes an integer only when you write the cast (<code>(n % 10 + 48) as u8</code> in the snippet below). Every conversion stays visible in the source.</p>
         </div>
         <div class="principle">
           <span class="no">RULE 3</span>
           <h3>Pointers, structs, arrays</h3>
-          <p>The building blocks are explicit: <strong>pointers</strong> (<code>*u8</code>), <strong>structs</strong> and <strong>arrays</strong> you declare yourself. <code>s[i]</code> walks a string by hand; there is no hidden allocation underneath.</p>
+          <p>You declare the building blocks yourself: <strong>pointers</strong> (<code>*u8</code>), <strong>structs</strong>, and <strong>arrays</strong>. <code>s[i]</code> walks a string by hand. Nothing allocates behind your back.</p>
         </div>
         <div class="principle">
           <span class="no">RULE 4</span>
           <h3><code>extern</code> reaches the machine</h3>
-          <p>Syscalls and memory-mapped I/O are <strong><code>extern</code> builtins</strong> — <code>mmio_write8</code> writes a byte to a device register; other builtins take you into the kernel's console, GPU and filesystem services.</p>
+          <p>Syscalls and memory-mapped I/O go through <strong><code>extern</code> builtins</strong>. <code>mmio_write8</code> writes a byte to a device register. Other builtins call into the kernel console, GPU and filesystem services.</p>
         </div>
         <div class="principle">
           <span class="no">RULE 5</span>
@@ -61,7 +61,7 @@
         <div class="principle" style="background:#fdf1d7">
           <span class="no">TRY IT</span>
           <h3>Read it, then run it</h3>
-          <p>The snippet on this page is the <strong>exact preset</strong> loaded in the compile panel on the Machine page. Read the annotations, then compile the original — and break it on purpose to meet the diagnostics.</p>
+          <p>The snippet below is the <strong>exact preset</strong> from the compile panel. Read the notes, then compile it. Break it on purpose and read the diagnostic.</p>
         </div>
       </div>
     </section>
@@ -105,19 +105,19 @@ fn main() -&gt; i32 {
     putc('\n');
     return 0;
 }</pre>
-          <p class="mono" style="font-size:.74rem;color:var(--dim);margin-top:.8rem">Source: the preset in the compile panel — <a href="index.html#compile">open it live</a>.</p>
+          <p class="mono" style="font-size:.74rem;color:var(--dim);margin-top:.8rem">Source: the preset in the compile panel. <a href="index.html#compile">Open it live</a>.</p>
         </div>
         <div>
           <ul class="annotate">
-            <li><strong>A device address is just a constant.</strong> <code>UART_TX</code> is the UART's transmit register; writing a byte there is how the program prints. No driver call, no syscall — the memory map <em>is</em> the API.</li>
+            <li><strong>A device address is a constant.</strong> <code>UART_TX</code> is the UART transmit register. Writing a byte there prints it. No driver call and no syscall. The memory map is the API here.</li>
             <li><strong>Strings are <code>*u8</code> and a zero byte.</strong> <code>puts</code> walks the pointer until it meets <code>0</code>. The <code>\0</code> terminator is yours to respect.</li>
-            <li><strong>Recursion prints digits backwards-in-order.</strong> <code>putu</code> recurses on <code>n / 10</code> first, so the most significant digit lands first — and the cast <code>as u8</code> is written out, every time, per Rule 2.</li>
+            <li><strong><code>putu</code> recurses before it prints.</strong> It calls itself on <code>n / 10</code> first, so the leading digit prints first. The cast <code>as u8</code> is written out in full. That is Rule 2.</li>
             <li><strong><code>#[entry]</code> marks the start.</strong> <code>main</code> returns an <code>i32</code> exit status; the halt-mode runtime then halts the machine with that status.</li>
-            <li><strong>What runs is not V-OS.</strong> This snippet compiles on the host-side Rust compiler (in WebAssembly, in your tab) and runs as a halt-mode session on the emulated vCPU — <strong>not inside V-OS</strong>. No kernel, shell, syscall or disk is involved, and nothing is saved. That is stated plainly so the demo never oversells itself.</li>
+            <li><strong>What runs is not V-OS.</strong> The host-side Rust compiler, compiled to WebAssembly in your tab, compiles this snippet. It runs as a halt-mode session on the emulated vCPU. <strong>Not inside V-OS.</strong> No kernel, shell, syscall or disk is involved, and nothing is saved.</li>
           </ul>
           <div class="callout">
             <h3>Run it yourself</h3>
-            <p>Two honest experiments: change the loop bound <code>0..10</code> and watch the output change; or delete a semicolon and read the diagnostic. The generated assembly appears next to the output. <a href="index.html#compile">Open the compile panel →</a></p>
+            <p>Try two things. Change the loop bound <code>0..10</code> and watch the output. Or delete a semicolon and read the diagnostic. The generated assembly appears beside the output. <a href="index.html#compile">Open the compile panel</a>.</p>
           </div>
         </div>
       </div>
@@ -127,9 +127,9 @@ fn main() -&gt; i32 {
       <div class="sec-head"><span class="no">03</span><h2>V-lang at a glance</h2><span class="note">the whole contract<br>on one card</span></div>
       <div class="table-wrap"><table>
         <tr><th scope="row">Kind</th><td>Strict, C-like <strong>systems language</strong> for the kernel, drivers and apps</td></tr>
-        <tr><th scope="row">Numbers</th><td>32-bit integers only (<code>i32</code> / <code>u32</code> / <code>u8</code>); no floats, no implicit conversions — casts are explicit</td></tr>
+        <tr><th scope="row">Numbers</th><td>32-bit integers only (<code>i32</code> / <code>u32</code> / <code>u8</code>). No floats. No implicit conversions. Casts are explicit.</td></tr>
         <tr><th scope="row">Data</th><td>Pointers, structs and arrays, declared by the programmer</td></tr>
-        <tr><th scope="row">Machine access</th><td><code>extern</code> builtins for syscalls and MMIO — e.g. <code>mmio_write8(0x701000, c)</code> writes the UART</td></tr>
+        <tr><th scope="row">Machine access</th><td><code>extern</code> builtins for syscalls and MMIO. For example, <code>mmio_write8(0x701000, c)</code> writes to the UART.</td></tr>
         <tr><th scope="row">Shaders</th><td>Spark subset: straight-line arithmetic for GPU fragment programs, compiled at build time</td></tr>
         <tr><th scope="row">Output of the compiler</th><td>Assembly for <code>vasm</code>, assembled to a <code>.vbin</code> image and checked by the loader (see <a href="architecture.html">Architecture §04</a>)</td></tr>
       </table></div>

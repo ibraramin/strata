@@ -1,11 +1,15 @@
 # Showcase/ — the Strata browser exhibit (S8)
 
-The whole machine — `vcpu`, `vdev`, `vgpu`, the V-OS kernel and the VBFS disk — compiled to
-`wasm32-unknown-unknown` and driven by a plain HTML page. No framework, no bundler, no
-wasm-bindgen, no CDN, no WASI, no network requests after the page loads. One `.wasm` file plus
-the static page assets is the entire deployment. The exhibit is a small multi-page site (adopted
-from the 2026-12-12 bake-off round 2, `default` rendition): `index.html` (live machine + compile
-panel), `architecture.html`, `language.html`, `programs.html`, `proof.html`, `learn.html`.
+The whole machine (`vcpu`, `vdev`, `vgpu`, the V-OS kernel and the VBFS disk) compiled to
+`wasm32-unknown-unknown`, driven by a plain HTML page. No framework, bundler, wasm-bindgen,
+CDN or WASI, and no network requests after the page loads. One `.wasm` file plus the static
+pages is the whole deployment. The site has six pages (adopted from the 2026-12-12 bake-off
+round 2 `default` rendition): `index.html` (live machine and compile panel), `architecture.html`,
+`language.html`, `programs.html`, `proof.html`, and `learn.html`, which walks through building
+your own machine layer by layer.
+
+**TL;DR:** native and wasm agree byte for byte. The canonical run fetches 41,159,421
+instructions. `vshow.wasm` is 953,067 B. Six pages. No network after load.
 
 ```
 Showcase/
@@ -152,6 +156,8 @@ wrappers supplying only their own policies (slice/cumulative budgets and status 
 `--max-instr`, trace file and diagnostics in `vrun`). The wasm smoke and the native
 `parity_golden` test pin the same transcript/framebuffer FNV-1a constants and fetched count.
 
+### History: how the fetched count got here
+
 Evidence (canonical script `help\nls\ncat /README\nexit\n`; fetched counts updated after the
 console-scroll optimisation and, +2,848, after wait pid generation — both left transcript and
 framebuffer byte-identical — +31,766 after word-wise `__memcpy`, whose runtime growth makes
@@ -203,7 +209,8 @@ handler. Unknown/missing values are ignored; a plain `index.html` load behaves e
 
 - instantiates the machine module once and calls `vshow_create(0, 0, 0, 0)` (embedded images)
   (plus a second, lazily instantiated compile-only instance — see the compile panel above);
-- pumps `vshow_step(500_000)` in `requestAnimationFrame` slices for at most ~28 ms per frame;
+- pumps `vshow_step` in `requestAnimationFrame` slices of 100,000 steps (10,000 while plasma is
+  foreground) for at most ~10 ms of stepping per frame, then renders in the same callback;
 - copies the framebuffer into an `ImageData`, the transcript bytes into the terminal, and the
   trace text into the trace pane;
 - forwards keystrokes (printable ASCII, Enter, Backspace, Tab, Escape, arrows as `ESC [ A/B/C/D`)
@@ -271,7 +278,7 @@ Reset+Boot session asserting the six run buttons in shell order, the budget-mete
 session, then one session each for the slash-form, dump, quit-confirm, and partial-line cases) covering
 manual `run edit`/`run /edit` tracking, manual-quit stale clearing, Ctrl+S dump/quit-confirm
 gating, and a partial shell line cleared by a Run button (`p4-residual-paint.png`). It fails on any
-page/console error — the screenshot gate is evidence, not decoration.
+page or console error. Keep the screenshots it captures; they are the record of the run.
 
 Native unit tests (`cargo test -p vshow`) pin terminal status paths 2 (halt-nonzero), 3 (unhandled trap) and 4 (deadlock) with synthetic `vasm`-assembled images, while the status-5 budget test is `#[ignore]`d because it runs 400M steps and must be run explicitly in the release profile (`cargo test --release -p vshow --lib tests::budget_exhaustion_reports_status_5 -- --ignored --exact --nocapture`).
 

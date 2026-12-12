@@ -1,18 +1,17 @@
 # Strata
 
-A complete computer built from scratch — its own processor, graphics chip, compiler,
-operating system and apps — that boots in your browser.
+I built a small computer from scratch and made it boot in your browser. Processor,
+graphics chip, compiler, operating system, apps: all of it is in this repo.
 
 ![The V-OS shell lists its apps; paint draws GPU scenes; a compiled shader fills the screen.](docs/assets/hero.gif)
 
-Frames from the emulated machine's own framebuffer — the same bytes the browser canvas shows — driven by real keystrokes to the emulated keyboard. Boot/wait time trimmed by holding stills (no speed-up). Nothing in the footage is pre-rendered (the tour's chapter title cards are labelled titles, not machine output).
+Frames from the emulated machine's own framebuffer. Those are the same bytes the browser canvas shows, driven by real keystrokes to the emulated keyboard. Boot/wait time was trimmed by holding stills (no speed-up). Nothing in the footage is pre-rendered. The tour's chapter title cards are labelled titles, not machine output.
 
 ▶ 75-second chaptered tour: [docs/assets/tour.mp4](docs/assets/tour.mp4)
 
 ## Try it
 
-Build it for the browser (WebAssembly — abbreviated `wasm32` below, the browser's
-machine-code format):
+Build it for the browser (WebAssembly, abbreviated `wasm32` below):
 
 ```bash
 rustup target add wasm32-unknown-unknown   # once; no toolchain version change
@@ -23,7 +22,7 @@ python3 -m http.server -d Showcase/dist 8000
 ```
 
 One wasm module, six static HTML pages (the live exhibit plus Architecture, Language, Programs,
-Proof and Learn pages), one CSS file, one JS file — no wasm-bindgen, no bundler, no CDN, no
+Proof and Learn pages), one CSS file, one JS file. No wasm-bindgen, no bundler, no CDN, and no
 network requests after load. Boot, then type `help`, `ls`, `cat /README`, `run plasma`, `exit` on
 the emulated keyboard; the framebuffer, terminal and trace panes are the machine's own screen
 memory, terminal bytes and step log. The Programs page cards deep-link into the exhibit
@@ -51,28 +50,14 @@ V-lang programs + V-OS kernel
 Browser exhibit: screen + terminal + trace inspector
 ```
 
-In plain words, layer by layer:
+V-lang programs and the V-OS kernel are compiled by `vlang`, assembled by `vasm` into
+`.vbin` images, and run on the `vCPU` (RAM, bus, timer, UART, keyboard, disk) with the
+`vGPU` framebuffer, command ring and `spark` shader VM. Built as `wasm32`, the same machine
+drives the browser exhibit: screen, terminal and trace inspector. The browser compile panel
+is a host-side exception (see Honest limits), and the exact definitions live in
+[`docs/specs/`](docs/specs/).
 
-- **V-lang programs + V-OS kernel** — the apps and the operating system kernel, written in
-  V-lang, a language defined in this repo (the browser page's compile panel is a separate,
-  host-side exception — see Honest limits).
-- **compiled by vlang** — the compiler turns those programs into assembly text.
-- **vasm assembler** — the assembler turns assembly text into `.vbin` images, the raw
-  machine-code files the processor loads.
-- **vCPU** — the custom 32-bit processor (CPU = central processing unit; RISC = a small,
-  fixed set of basic instructions), with RAM and the bus (the shared wiring devices sit on),
-  a timer, a UART (the serial link behind the terminal), a keyboard, and a disk device read
-  by PIO (programmed input/output: the processor itself moves the bytes).
-- **vGPU** — the graphics processor (GPU = graphics processing unit): a framebuffer (the
-  pixel memory the screen shows, reached as MMIO — memory-mapped registers), a command ring
-  (a queue of drawing commands), and `spark`, a small virtual machine that runs shader
-  programs (per-pixel maths).
-- **wasm32 build** — the same machine compiled to WebAssembly so a browser can run it.
-- **Browser exhibit** — a static page showing the machine's screen, terminal and trace
-  inspector (the trace is a log of recently executed instructions).
-
-Nothing is borrowed from an existing ISA (instruction set architecture), assembler, compiler,
-GPU model, or OS. The host toolchain is Rust; everything that runs *inside* the machine is
+Nothing is borrowed from an existing ISA, assembler, compiler, GPU model, or OS. The host toolchain is Rust; everything that runs *inside* the machine is
 built in this repo.
 
 ## Demos
@@ -90,7 +75,9 @@ All six run from the shell (`run paint`, or the `paint` alias). Headless capture
 browser (release build; plasma's full-screen SHADE is host-heavy in a debug build) is
 documented in [`docs/DEMO.md`](docs/DEMO.md).
 
-## What I built — repo map
+## What I built
+
+Here's the repo, layer by layer.
 
 | Path | Contents |
 |---|---|
@@ -115,14 +102,13 @@ node Showcase/test/capture.mjs               # regenerates the GIF/MP4 above (ne
 ```
 
 The native command-line runner and the wasm module agree byte for byte on the canonical
-script — see the [parity table in `Showcase/README.md`](Showcase/README.md#machine-parity-with-the-native-runner)
-for the transcript/framebuffer hashes. The canonical boot-to-`exit` script fetches
-41,159,421 instructions (**fetched** words; the `steps` counter also includes WFI
-(wait-for-interrupt) wake retires, so it reads higher — the parity table explains the
-difference).
+script. See the [parity table in `Showcase/README.md`](Showcase/README.md#machine-parity-with-the-native-runner)
+for the transcript/framebuffer hashes. That script fetches 41,159,421 instructions. The
+`steps` counter reads higher because it also counts WFI wake retires; the parity table
+explains the difference.
 
-**Status:** S9 complete — hardening + demo runbook; the v0.1.0 tag (`a648f81`) is applied
-and unmoved, and every never-cut metric is met. Details in [CHANGELOG.md](CHANGELOG.md).
+**Status:** S9 is complete (hardening plus demo runbook). The v0.1.0 tag (`a648f81`) is
+applied and unmoved, and every never-cut metric is met. Details are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Honest limits
 
@@ -140,11 +126,10 @@ and unmoved, and every never-cut metric is met. Details in [CHANGELOG.md](CHANGE
 
 ## Docs and contracts
 
-Contracts in `docs/specs/` are frozen — a change needs an ADR (architecture decision
-record) — and scope cuts come only from the ordered cut list in `docs/ROADMAP.md`; every
-claim above links to one of those contracts or to a runnable check in Verify.
+The contracts in `docs/specs/` are frozen. Changing one takes an ADR. Scope cuts come
+only from the ordered cut list in `docs/ROADMAP.md`.
 
-- [Demo runbook](docs/DEMO.md) — the presenter script and its fallbacks (including the headless capture command)
+- [Demo runbook](docs/DEMO.md): the presenter script and its fallbacks, including the headless capture command
 - Frozen contracts: [ISA](docs/specs/ISA.md) · [MEMORY-MAP](docs/specs/MEMORY-MAP.md) · [ABI](docs/specs/ABI.md) · [LANGUAGE](docs/specs/LANGUAGE.md) · [OS](docs/specs/OS.md)
-- [Showcase README](Showcase/README.md) — the browser exhibit, its wasm exports, and the parity evidence
+- [Showcase README](Showcase/README.md): the browser exhibit, its wasm exports, and the parity evidence
 - [North star](docs/NORTH-STAR.md) · [Roadmap](docs/ROADMAP.md)

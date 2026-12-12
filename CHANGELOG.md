@@ -5,6 +5,30 @@ Format: Keep a Changelog. Versioning: 0.x until the showcase is frozen.
 
 ## [Unreleased]
 
+### Changed — Frontend polish: performance, architecture revamp, human copy (2026-12-12)
+
+- Performance (`Showcase/web/app.js`): smaller step slices (100k, 10k for plasma) against a 10 ms
+  deadline, render every vsync instead of a 60 ms cap, framebuffer hashed through a Uint32 view,
+  canvas/DOM writes only on change, trace decode cached, transcript pane appended incrementally.
+  Measured in a real browser harness: idle and snake hold a clean 60 fps with zero long tasks.
+  Plasma improves 7.8 → 21.5 fps (median frame 116.7 → 66.6 ms) but is **not** 60 fps: each guest
+  plasma frame lands one atomic synchronous full-screen SHADE drain (65–94 ms, once per ~300k
+  instructions) inside a single wasm step, which page-side slicing cannot split without changing
+  the frozen synchronous-submit contract. Recorded as accepted floor with this disclosure;
+  an ADR to split the drain was not authorized.
+- `architecture.html` fully revamped: Figure 1 is now a relabelled orientation map (toolchain =
+  build-time host work; vshow hosts the whole machine) with four spec-verified flow strips under
+  it — Boot, Syscall request, GPU submit, and Browser compile drawn as a separate lane explicitly
+  outside V-OS — each linked to its section below.
+- Copy rewritten in a plainer first-person voice across all six pages and both READMEs:
+  em-dashes cut from 105 to 12 across the pages, templated headings varied, self-praising
+  "honesty" announcements removed (the locked honesty facts unchanged), stale 573-test counts
+  corrected to the canonical 574/0/2, GPU verbs stated consistently (five ring records, PRESENT
+  appended by the driver on submit), root README glossary cut in favour of the specs, Showcase
+  README given a TL;DR with its fetched-count history kept as an appendix.
+- Gate 9/9; pins unchanged (fetched 41,159,421, transcript `92d2be68…`, wasm 953,067 B
+  `c6c43a8f…`); contracts and tag untouched.
+
 ### Changed — Renamed to Strata; Figure 1 redrawn; Learn page (2026-12-12)
 
 - Display-name rename **VL Stack → Strata** (founder pick; Atlas reserved, Vulcan rejected): page

@@ -24,103 +24,103 @@
 
   <main class="wrap">
     <div class="page-head">
-      <p class="eyebrow">Learn — build your own</p>
+      <p class="eyebrow">Learn: build your own</p>
       <h1 class="display">Build your own <em>small computer.</em></h1>
-      <p class="lede">This exhibit is a whole machine built from scratch: a processor, a GPU, a language, an operating system and a toolchain, each one small enough to hold in your head. This page walks those five pieces in the order they were built, says what the key decision in each was, and shows how you would start — with the running machine one click away at every step.</p>
+      <p class="lede">I built this machine from scratch: a processor, a GPU, a language, an operating system, and a toolchain. Each piece is small. This page walks through them in the order I built them. For each one I say what the key decision was and how I would start again. The live machine is one click away at every step.</p>
       <blockquote class="claim" style="margin-top:1.4rem">
         I designed the ISA, the machine, the toolchain, the language, the GPU, the kernel, the drivers, and the apps inside it — and you can boot it in your browser.
         <cite>The aim of this project, in the founder&rsquo;s words</cite>
       </blockquote>
       <div class="callout">
-        <h3>How to read the try-it links honestly</h3>
-        <p>Every <strong>compile panel</strong> link goes to the host-side Rust V-lang compiler compiled to WebAssembly in your tab. It produces a halt-mode session on the emulated vCPU — it is <strong>not compiling inside V-OS</strong>: no kernel, shell, syscall or disk is involved, and <strong>nothing is saved</strong>.</p>
-        <p><strong>edit is RAM-only</strong> — its dumps go to the terminal, never to disk, because the filesystem is read-only. And the exhibit&rsquo;s pacing (snake and plasma slowed to human speed) is <strong>page-side only</strong>; guest timing is unchanged on the native runner.</p>
+        <h3>Before you click a Try it link</h3>
+        <p>Every <strong>compile panel</strong> link goes to the host-side Rust V-lang compiler compiled to WebAssembly in your tab. It produces a halt-mode session on the emulated vCPU. It is <strong>not compiling inside V-OS</strong>. No kernel, shell, syscall or disk is involved. <strong>Nothing is saved.</strong></p>
+        <p><strong>edit is RAM-only.</strong> Its dumps go to the terminal, never to disk. The filesystem is read-only. The exhibit&rsquo;s pacing is <strong>page-side only</strong>: snake and plasma are slowed to human speed in the browser. Guest timing is unchanged on the native runner.</p>
       </div>
     </div>
 
     <section aria-label="chapter one, the CPU">
-      <div class="sec-head"><span class="no">01</span><h2>CPU — start with the processor</h2><span class="note">S1 vCPU core<br>S2 devices</span></div>
+      <div class="sec-head"><span class="no">01</span><h2>CPU: start with the processor</h2><span class="note">S1 vCPU core<br>S2 devices</span></div>
       <div class="layer"><div class="layer-in">
         <h3>The vCPU <span class="tag">chapter 1 · CPU</span></h3>
-        <p><strong>What was built.</strong> A custom 32-bit, fixed-width RISC processor (S1, the vCPU core) with memory-mapped devices — timer, UART, keyboard and disk — and a trap engine (S2 added those devices alongside the assembler). It runs in machine mode only, with 4 MiB of RAM shared in a single address space.</p>
-        <p><strong>The key decision.</strong> Deliberately leave things out: no paging, no FPU. And let time come from the machine itself — the timer advances from retired instructions, never from a host clock — so the same keystrokes always produce the same transcript, framebuffer and instruction count. The session budget is a cap of <strong>400,000,000</strong> instructions; the canonical script fetches <strong>41,159,421</strong>.</p>
-        <p><strong>How you would start.</strong></p>
+        <p><strong>What I built.</strong> A custom 32-bit, fixed-width RISC processor (S1, the vCPU core) with memory-mapped devices (timer, UART, keyboard and disk) and a trap engine (S2 added those devices alongside the assembler). It runs in machine mode only, with 4 MiB of RAM shared in a single address space.</p>
+        <p><strong>The choice that mattered.</strong> Leave things out on purpose. No paging. No FPU. Time comes from the machine itself: the timer advances from retired instructions, never from a host clock. So the same keystrokes always produce the same transcript, framebuffer and instruction count. The session budget caps at <strong>400,000,000</strong> instructions. The canonical script fetches <strong>41,159,421</strong>.</p>
+        <p><strong>If I started again:</strong></p>
         <ol class="steps">
           <li><strong>Write the ISA down first.</strong> One fixed instruction width, machine mode only, and a memory map before any code.</li>
-          <li><strong>Build the core step loop.</strong> Fetch, decode, execute, retire — with the trap engine as the one path out of an app.</li>
+          <li><strong>Build the core step loop.</strong> Fetch, decode, execute, retire. The trap engine is the one path out of an app.</li>
           <li><strong>Add one device at a time.</strong> UART first (it is just a register you write a byte to), then timer, keyboard and disk.</li>
-          <li><strong>Prove determinism early.</strong> Same input, same instruction count, every run. That check is the foundation everything else stands on.</li>
+          <li><strong>Check determinism early.</strong> Same input, same count, every run. Everything else rests on that check.</li>
         </ol>
-        <p style="margin-top:1rem"><strong>Try it:</strong> boot the <a class="btn" href="index.html">Machine</a> and watch the meters and trace count real fetched instructions — or launch <a class="btn" href="index.html?app=snake">snake</a>, which is paced by the machine&rsquo;s timer (slowed page-side only, as noted above).</p>
+        <p style="margin-top:1rem"><strong>Try it:</strong> boot the <a class="btn" href="index.html">Machine</a> and watch the meters and trace count real fetched instructions. Or launch <a class="btn" href="index.html?app=snake">snake</a>, which is paced by the machine&rsquo;s timer (slowed page-side only, as noted above).</p>
       </div></div>
     </section>
 
     <section aria-label="chapter two, the GPU">
-      <div class="sec-head"><span class="no">02</span><h2>GPU — drawing by command</h2><span class="note">S5 GPU + spark<br>try it live</span></div>
+      <div class="sec-head"><span class="no">02</span><h2>GPU: drawing by command</h2><span class="note">S5 GPU + spark<br>try it live</span></div>
       <div class="layer"><div class="layer-in">
         <h3>The vGPU <span class="tag">chapter 2 · GPU</span></h3>
-        <p><strong>What was built.</strong> A GPU (S5) that owns a <strong>640 &times; 480 RGBA8</strong> framebuffer, plus the spark fragment shader VM. Software never paints pixels directly: it writes commands into a synchronous 32-byte command ring — FILL, LINE, TRI, SPRITE, SHADE, PRESENT — and the GPU executes them in order.</p>
-        <p><strong>The key decision.</strong> Draw by command, not by pixel-poking, and make the ring synchronous: a submit returns only when its commands have executed. Effects like plasma then become a program (a spark shader) uploaded through the driver, rather than a special case in the hardware.</p>
-        <p><strong>How you would start.</strong></p>
+        <p><strong>The result.</strong> A GPU (S5) with a <strong>640 &times; 480 RGBA8</strong> framebuffer, plus the spark fragment shader VM. Software never paints pixels directly. It writes commands into a synchronous 32-byte command ring and the GPU runs them in order. Five verbs carry the drawing: FILL, LINE, TRI, SPRITE and SHADE. PRESENT is appended by the driver on submit when the flag is set.</p>
+        <p><strong>One call I made.</strong> Draw by command, not by poking pixels. Make the ring synchronous, so a submit returns only after its commands have run. Plasma then becomes a program: a spark shader uploaded through the driver. No special case in the hardware.</p>
+        <p><strong>Start here:</strong></p>
         <ol class="steps">
           <li><strong>Framebuffer first.</strong> One flat 640 &times; 480 RGBA8 surface the page can display.</li>
           <li><strong>One command, end to end.</strong> FILL through the ring, then add LINE, TRI and SPRITE the same way.</li>
-          <li><strong>Then the shader VM.</strong> Spark is straight-line arithmetic only — no loops — which keeps the VM small enough to reason about.</li>
+          <li><strong>Then the shader VM.</strong> Spark is straight-line arithmetic only. No loops. That keeps the VM small enough to reason about.</li>
         </ol>
         <p style="margin-top:1rem"><strong>Try it:</strong> <a class="btn" href="index.html?app=paint">paint</a> <a class="btn" href="index.html?app=plasma">plasma</a> <a class="btn" href="index.html?app=gputest">gputest</a></p>
       </div></div>
     </section>
 
     <section aria-label="chapter three, the language">
-      <div class="sec-head"><span class="no">03</span><h2>Language — a compiler that refuses to guess</h2><span class="note">S3 frontend<br>S4 backend</span></div>
+      <div class="sec-head"><span class="no">03</span><h2>Language: a compiler that refuses to guess</h2><span class="note">S3 frontend<br>S4 backend</span></div>
       <div class="layer"><div class="layer-in">
         <h3>V-lang <span class="tag">chapter 3 · Language</span></h3>
-        <p><strong>What was built.</strong> V-lang (S3, the frontend; S4, the backend) is a strict, C-like systems language with 32-bit integers only, no implicit conversions, and pointers, structs and arrays declared by the programmer. <code>extern</code> builtins reach syscalls and memory-mapped I/O; a spark subset covers GPU shaders.</p>
-        <p><strong>The key decision.</strong> Strictness over convenience. There is no floating point because the CPU has no FPU, and there are no implicit conversions because a cast you can see in the source is a cast you can trust. The backend emits assembly for the assembler rather than inventing a second machine model.</p>
-        <p><strong>How you would start.</strong></p>
+        <p><strong>What exists now.</strong> V-lang (S3 frontend, S4 backend) is a strict, C-like systems language. Integers are 32-bit only. There are no implicit conversions. You declare pointers, structs and arrays yourself. <code>extern</code> builtins reach syscalls and memory-mapped I/O. A spark subset covers GPU shaders.</p>
+        <p><strong>Strictness was deliberate.</strong> No floating point, because the CPU has no FPU. No implicit conversions, because a cast written in the source is a cast you can trust. The backend emits assembly for the assembler. I did not invent a second machine model for it.</p>
+        <p><strong>A practical order:</strong></p>
         <ol class="steps">
-          <li><strong>Pick a small subset and enforce it.</strong> Integers, explicit casts, declared data — then make the checker refuse everything else.</li>
+          <li><strong>Pick a small subset and enforce it.</strong> Integers, explicit casts, declared data. Then make the checker refuse everything else.</li>
           <li><strong>Compile to assembly first.</strong> Readable output you can diff against hand-written code while you learn.</li>
           <li><strong>Let <code>extern</code> be the only door to the machine.</strong> Syscalls and device registers stay visible at the call site.</li>
         </ol>
-        <p style="margin-top:1rem"><strong>Try it:</strong> the <a class="btn" href="index.html#compile">compile panel</a> runs the host-side Rust V-lang compiler compiled to WebAssembly in your tab, as a halt-mode session on the emulated vCPU — not inside V-OS, and nothing is saved. Change the fib preset&rsquo;s loop bound, or break a line on purpose and read the diagnostic. The <a href="language.html">Language page</a> annotates the same snippet.</p>
+        <p style="margin-top:1rem"><strong>Try it:</strong> the <a class="btn" href="index.html#compile">compile panel</a> runs the host-side Rust V-lang compiler, compiled to WebAssembly in your tab. It is a halt-mode session on the emulated vCPU. Not inside V-OS. Nothing is saved. Change the fib loop bound, or break a line on purpose and read the diagnostic. The <a href="language.html">Language page</a> annotates the same snippet.</p>
       </div></div>
     </section>
 
     <section aria-label="chapter four, the operating system">
-      <div class="sec-head"><span class="no">04</span><h2>OS — a kernel, a shell, and a read-only disk</h2><span class="note">S6 kernel + syscalls<br>S7 disk, FS + apps</span></div>
+      <div class="sec-head"><span class="no">04</span><h2>OS: a kernel, a shell, and a read-only disk</h2><span class="note">S6 kernel + syscalls<br>S7 disk, FS + apps</span></div>
       <div class="layer"><div class="layer-in">
         <h3>V-OS <span class="tag">chapter 4 · OS</span></h3>
-        <p><strong>What was built.</strong> V-OS (S6: kernel and syscalls; S7: disk, filesystem and apps) is written in V-lang plus small trap shims. It runs everything in one address space: 8 app slots of 64 KiB, preemptive round-robin with 10-tick slices, a console/GPU/filesystem syscall surface, and a shell (<code>help</code>, <code>ls</code>, <code>cat /README</code>, <code>run &lt;app&gt;</code>, <code>exit</code>). The disk image holds <strong>270 sectors / 8 files</strong>.</p>
-        <p><strong>The key decision.</strong> VBFS is read-only and flat — a constraint, chosen on purpose. It keeps the filesystem small and trustworthy, and every program respects it: <strong>edit is RAM-only</strong>, and its dumps go to the terminal, never to disk. Preemption matters equally: a busy app cannot starve the shell.</p>
-        <p><strong>How you would start.</strong></p>
+        <p><strong>The system.</strong> V-OS (S6: kernel and syscalls. S7: disk, filesystem and apps) is written in V-lang plus small trap shims. Everything runs in one address space. There are 8 app slots of 64 KiB and a preemptive round-robin scheduler with 10-tick slices. Syscalls cover console, GPU and filesystem. The shell offers <code>help</code>, <code>ls</code>, <code>cat /README</code>, <code>run &lt;app&gt;</code> and <code>exit</code>. The disk image holds <strong>270 sectors / 8 files</strong>.</p>
+        <p><strong>One constraint shaped it.</strong> VBFS is read-only and flat. I chose that on purpose. It keeps the filesystem small, and every program respects it. <strong>edit is RAM-only.</strong> Its dumps go to the terminal, never to disk. Preemption matters just as much: a busy app cannot starve the shell.</p>
+        <p><strong>Build it in this order:</strong></p>
         <ol class="steps">
           <li><strong>Trap shim and syscall table first.</strong> One entry path from apps into the kernel, checked before anything runs.</li>
           <li><strong>Scheduler next.</strong> Fixed slots and fixed slices make fairness easy to verify.</li>
-          <li><strong>Shell last.</strong> A prompt with line editing is the smallest useful operating system — everything after it is apps.</li>
+          <li><strong>Shell last.</strong> A prompt with line editing is the smallest useful operating system. Everything after it is apps.</li>
         </ol>
         <p style="margin-top:1rem"><strong>Try it:</strong> boot to the <a class="btn" href="index.html">shell</a> <a class="btn" href="index.html?app=vtext">vtext</a> reads <code>/README</code> from that read-only disk; <a class="btn" href="index.html?app=edit">edit</a> shows the RAM-only side of the same rule.</p>
       </div></div>
     </section>
 
     <section aria-label="chapter five, the toolchain">
-      <div class="sec-head"><span class="no">05</span><h2>Toolchain — Rust on the host, wasm in the tab</h2><span class="note">S2 assembler · S8 wasm<br>showcase</span></div>
+      <div class="sec-head"><span class="no">05</span><h2>Toolchain: Rust on the host, wasm in the tab</h2><span class="note">S2 assembler · S8 wasm<br>showcase</span></div>
       <div class="layer"><div class="layer-in">
         <h3>Toolchain <span class="tag">chapter 5 · Toolchain</span></h3>
-        <p><strong>What was built.</strong> The pipeline is V-lang &rarr; vasm &rarr; a <code>.vbin</code> image whose loader checks it before anything runs (the assembler arrived in S2, alongside the devices). For the browser (S8), the <code>vshow</code> module carries the whole machine into a tab over a raw C ABI — thirteen machine functions plus nine compile functions — and imports nothing. That module is <strong>953,067 B</strong> of wasm.</p>
-        <p><strong>The key decision.</strong> One machine, two hosts. The page drives the same step loop as the native runner, so behaviour matches instead of being re-implemented; deployment stays one static page set plus one <code>.wasm</code> file, with no network requests after load. The workspace suite currently stands at <strong>574 / 0 / 2</strong> (passed / failed / ignored).</p>
-        <p><strong>How you would start.</strong></p>
+        <p><strong>How it ships.</strong> The pipeline is V-lang &rarr; vasm &rarr; a <code>.vbin</code> image. The loader checks it before anything runs. The assembler arrived in S2, alongside the devices. For the browser (S8), the <code>vshow</code> module carries the whole machine into a tab over a raw C ABI. Thirteen machine functions. Nine compile functions. It imports nothing. The module is <strong>953,067 B</strong> of wasm.</p>
+        <p><strong>I kept one machine for both hosts.</strong> The page drives the same step loop as the native runner, so behaviour matches. I did not re-implement it for the browser. Deployment is one static page set plus one <code>.wasm</code> file, with no network requests after load. The workspace suite stands at <strong>574 / 0 / 2</strong> (passed / failed / ignored).</p>
+        <p><strong>To reproduce it:</strong></p>
         <ol class="steps">
           <li><strong>Make it run natively first.</strong> <code>bash OS/build.sh</code> builds the kernel and disk image; check apps there before touching a browser.</li>
           <li><strong>Build the exhibit second.</strong> <code>bash Showcase/build.sh</code> compiles <code>vshow</code> to wasm beside the static pages.</li>
-          <li><strong>Serve it statically.</strong> Any static server over <code>Showcase/dist/</code>, then boot — the whole deployment story.</li>
+          <li><strong>Serve it statically.</strong> Any static server over <code>Showcase/dist/</code>. Then press Boot.</li>
         </ol>
-        <p style="margin-top:1rem"><strong>Try it:</strong> the <a class="btn" href="index.html#compile">compile panel</a> is this chapter in miniature — host-side Rust compiling V-lang to wasm in your tab, running halt-mode on the emulated vCPU, not inside V-OS, with nothing saved. For the measured numbers behind every chapter, see <a href="architecture.html">Architecture</a> and <a href="proof.html">Proof</a>.</p>
+        <p style="margin-top:1rem"><strong>Try it:</strong> the <a class="btn" href="index.html#compile">compile panel</a> is this chapter in miniature. Host-side Rust compiles V-lang to wasm in your tab. It runs halt-mode on the emulated vCPU. Not inside V-OS. Nothing is saved. For the measured numbers behind every chapter, see <a href="architecture.html">Architecture</a> and <a href="proof.html">Proof</a>.</p>
       </div></div>
     </section>
 
     <section aria-label="the numbers on this page">
-      <div class="sec-head"><span class="no">06</span><h2>Every number, accounted for</h2><span class="note">no other metrics<br>are claimed</span></div>
+      <div class="sec-head"><span class="no">06</span><h2>Every number, accounted for</h2><span class="note">every number<br>listed here</span></div>
       <div class="facts" aria-label="locked figures used on this page">
         <div><span class="n">400,000,000</span><span class="l">instruction cap per session</span></div>
         <div><span class="n">41,159,421</span><span class="l">instructions fetched by the canonical script</span></div>
@@ -128,8 +128,8 @@
         <div><span class="n">270 / 8</span><span class="l">disk sectors / files on the read-only VBFS image</span></div>
         <div><span class="n">953,067 B</span><span class="l">the wasm module, imports nothing</span></div>
       </div>
-      <p class="lede-body" style="margin-top:1.2rem">That is the whole trick, and it is not a trick: a small CPU, a GPU that draws by command, a strict little language, a read-only OS, and a toolchain honest enough to say where each demo actually runs. Start with the chapter that tempts you most — the machine is already booted.</p>
-      <p style="margin-top:1.2rem"><a class="btn primary" href="index.html">Boot the machine →</a> <a class="btn" href="programs.html">Browse the programs</a></p>
+      <p class="lede-body" style="margin-top:1.2rem">Start with the chapter you want. The machine does not boot itself: press Boot on the Machine page and it is running. Boot it and check anything on this page.</p>
+      <p style="margin-top:1.2rem"><a class="btn primary" href="index.html">Boot the machine</a> <a class="btn" href="programs.html">Browse the programs</a></p>
     </section>
   </main>
 
